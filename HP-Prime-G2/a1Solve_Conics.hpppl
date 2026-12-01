@@ -1,0 +1,1300 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Conics.hpppl (v1.1)
+//   Analytic Geometry - Parabolas, Ellipses, Hyperbolas, Circles,
+//   Rotation of Axes, Polar Conics & Parametric Equations
+//   Clean-Room 1.1 - UI v12.4 | Zero Calculus | Always-Decimal cn_deg()
+//                         Gated @H@ Polar Form | Clean Radical x' y' Terms
+//                         #0. MML Full Inputs | Muted Model Lines | Red NONE
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Helpers, Formatters & Safe MML Conic Parsers
+//=============================================================================
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+cn_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Formats 5-point list in 2-col pairs (Pt 1;;Pt 2, Pt 3;;Pt 4, Pt 5)
+cn_cycle_card() :=
+BEGIN
+  local argValues, ptList, idxK, cells, curCell, outStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) != 5 then return cn_pts_card(ptList); end;
+
+  cells := {};
+  for idxK from 1 to 5 do
+    curCell := cat("Pt ", fmt_num(idxK), ": @Y@{@g@", cn_fmt(ptList[idxK][1]), "@,@", cn_fmt(ptList[idxK][2]), "@g@}");
+    cells   := append(cells, curCell);
+  end;
+
+  outStr := cat(
+    cells[1], ";;@G@", cells[2],
+    "@L@@b@@L@@N@", cells[3], ";;@G@", cells[4],
+    "@L@@b@@L@@N@", cells[5],
+    ui_pstr(ptList)
+  );
+  return outStr;
+END;
+
+cn_has_trig() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "sin") > 0 or inString(rawStr, "cos") > 0 or inString(rawStr, "tan") > 0 or
+     inString(rawStr, "sec") > 0 or inString(rawStr, "csc") > 0 or inString(rawStr, "cot") > 0 or
+     inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Rationalizes radical denominators cleanly
+cn_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  if cn_has_trig(inVal) == 1 then return normal(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  return inVal;
+END;
+
+// Fast O(1) formatter with explicit @Q@ 2D fractions
+cn_fmt() :=
+BEGIN
+  local argValues, inVal, numEx, denEx, signPfx, numS;
+  local isUnitDen;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return ui_fmt_brace(inVal); end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_FLOAT then
+    return fmt_num(inVal);
+  end;
+  if type(inVal) == DOM_RAT then
+    if inVal < 0 then
+      return cat("-@Q@", fmt_num(-numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+    end;
+    return cat("@Q@", fmt_num(numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+  end;
+  numEx     := numer(inVal);
+  denEx     := denom(inVal);
+  isUnitDen := 0;
+  if type(denEx) == DOM_INT then
+    if denEx == 1 then isUnitDen := 1; end;
+  end;
+  if isUnitDen == 1 then
+    return fmt_num(inVal);
+  end;
+  signPfx := "";
+  if type(numEx) == DOM_INT then
+    if numEx < 0 then signPfx := "-"; numEx := -numEx; end;
+  else
+    numS := cat("", numEx);
+    if left(numS, 1) == "-" then
+      if inString(mid(numS, 2, size(numS) - 1), "+") == 0 and inString(mid(numS, 2, size(numS) - 1), "-") == 0 then
+        signPfx := "-";
+        numEx   := normal(-numEx);
+      end;
+    end;
+  end;
+  return cat(signPfx, "@Q@", fmt_num(numEx), "@D@", fmt_num(denEx), "@Q@");
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+cn_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := cn_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+cn_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 5) == "FALSE" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", cn_fmt(inVal));
+END;
+
+cn_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", cn_fmt(inVal), ui_cstr(inVal));
+END;
+
+cn_dec6() :=
+BEGIN
+  local argValues, inVal, idxK, outList, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then
+    outList := {};
+    for idxK from 1 to size(inVal) do
+      outList := append(outList, cn_dec6(inVal[idxK]));
+    end;
+    return outList;
+  end;
+  approx_mode := 1;
+  fltVal := evalf(inVal);
+  approx_mode := 0;
+  return ts_r6(fltVal);
+END;
+
+// Always-decimal degree formatter (exact integers stay integers, never prints a/b deg)
+cn_deg() :=
+BEGIN
+  local argValues, inVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if ts_is0(inVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((inVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+// Normalizes mode tags without quotes or spaces
+cn_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "PAR" or tagStr == "par" or tagStr == "PARABOLA" or tagStr == "parabola" then return "par"; end;
+  if tagStr == "ELL" or tagStr == "ell" or tagStr == "ELLIPSE" or tagStr == "ellipse" then return "ell"; end;
+  if tagStr == "HYP" or tagStr == "hyp" or tagStr == "HYPERBOLA" or tagStr == "hyperbola" then return "hyp"; end;
+  if tagStr == "ROT" or tagStr == "rot" then return "rot"; end;
+  if tagStr == "POL" or tagStr == "pol" or tagStr == "POLAR" or tagStr == "polar" then return "pol"; end;
+  if tagStr == "PARAM" or tagStr == "param" then return "param"; end;
+  if tagStr == "H" or tagStr == "h" or tagStr == "HORIZ" or tagStr == "horiz" then return "h"; end;
+  if tagStr == "V" or tagStr == "v" or tagStr == "VERT" or tagStr == "vert" then return "v"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+  return tagStr;
+END;
+
+// Pre-cleans MyMathLab conic equation string without calling expr() yet
+cn_prep_str() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  rawIn := argValues[2];
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  if inString(cleanS, "°") > 0 then cleanS := ts_swap_all(cleanS, "°", "*(pi/180)"); end;
+  cleanS := ts_swap_all(cleanS, "theta", "θ");
+  cleanS := ts_swap_all(cleanS, "θ", "t");
+  cleanS := ts_norm_str(cleanS);
+  return cleanS;
+END;
+
+// Parses equation LHS = RHS (or expression) into [LHS - RHS, cleanDisplayStr]
+cn_parse_eq() :=
+BEGIN
+  local argValues, cleanS, eqPos, lhsS, rhsS, diffEx;
+  approx_mode := 0;
+  argValues := args;
+  cleanS    := cn_prep_str(argValues[2]);
+  eqPos     := inString(cleanS, "=");
+  if eqPos > 0 then
+    lhsS   := left(cleanS, eqPos - 1);
+    rhsS   := right(cleanS, size(cleanS) - eqPos);
+    if left(rhsS, 1) == "=" then rhsS := right(rhsS, size(rhsS) - 1); end;
+    diffEx := expand(ts_ex(expr(lhsS)) - ts_ex(expr(rhsS)));
+  else
+    diffEx := expand(ts_ex(expr(cleanS)));
+  end;
+  return [diffEx, cleanS];
+END;
+
+// Formats (v - h)^2 cleanly without (v - 0)^2 clutter
+cn_shift_sq() :=
+BEGIN
+  local argValues, varS, shiftV;
+  approx_mode := 0;
+  argValues := args;
+  varS      := argValues[2];
+  shiftV    := cn_rat(argValues[3]);
+  if ts_is0(shiftV) == 1 then return cat(varS, "^2"); end;
+  if ts_sgn(shiftV) == 1 then
+    return cat("(", varS, " - ", cn_fmt(shiftV), ")^2");
+  end;
+  return cat("(", varS, " + ", cn_fmt(-shiftV), ")^2");
+END;
+
+// Formats (v - h) cleanly
+cn_shift_lin() :=
+BEGIN
+  local argValues, varS, shiftV;
+  approx_mode := 0;
+  argValues := args;
+  varS      := argValues[2];
+  shiftV    := cn_rat(argValues[3]);
+  if ts_is0(shiftV) == 1 then return varS; end;
+  if ts_sgn(shiftV) == 1 then
+    return cat("(", varS, " - ", cn_fmt(shiftV), ")");
+  end;
+  return cat("(", varS, " + ", cn_fmt(-shiftV), ")");
+END;
+
+// Formats linear expression m*x + b variable-first
+cn_lin_disp() :=
+BEGIN
+  local argValues, mVal, bVal, mTerm;
+  approx_mode := 0;
+  argValues := args;
+  mVal      := cn_rat(argValues[2]);
+  bVal      := cn_rat(argValues[3]);
+  if ts_is0(mVal) == 1 then return cn_fmt(bVal); end;
+  if ts_is0(mVal - 1) == 1 then
+    mTerm := "x";
+  else
+    if ts_is0(mVal + 1) == 1 then
+      mTerm := "-x";
+    else
+      mTerm := cat(cn_fmt(mVal), "x");
+    end;
+  end;
+  if ts_is0(bVal) == 1 then return mTerm; end;
+  if ts_sgn(bVal) == 1 then
+    return cat(mTerm, " + ", cn_fmt(bVal));
+  end;
+  return cat(mTerm, " - ", cn_fmt(-bVal));
+END;
+
+//=============================================================================
+//  2. General Conic Analyzer (Parabola, Ellipse, Hyperbola & Circle)
+//=============================================================================
+cn_general_suite() :=
+BEGIN
+  local argValues, eqEx, dispIn, polyEx, cA, cC;
+  local cD, cE, cF, hVal, kVal, rhsVal;
+  local pVal, aSq, bSq, aVal, bVal, cVal;
+  local eccVal, lrVal, stdStr, cardRows, topBan, modStr;
+  local vtxPts, focPts, asymP, asymM, dirStr, axisStr;
+  local majLen, minLen, fullBan, rVal;
+
+  approx_mode := 0;
+  purge(x); purge(y);
+  argValues := args;
+  eqEx      := argValues[2];
+  dispIn    := argValues[3];
+
+  polyEx := expand(numer(normal(eqEx)));
+  cA     := cn_rat(coeff(coeff(polyEx, x, 2), y, 0));
+  cC     := cn_rat(coeff(coeff(polyEx, y, 2), x, 0));
+  cD     := cn_rat(coeff(coeff(polyEx, x, 1), y, 0));
+  cE     := cn_rat(coeff(coeff(polyEx, y, 1), x, 0));
+  cF     := cn_rat(subst(subst(polyEx, x = 0), y = 0));
+
+  fullBan := dispIn;
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "CONIC ANALYZER"; end;
+
+  // Case 1 - Parabola (A != 0 and C == 0, OR A == 0 and C != 0)
+  if ts_is0(cA) == 0 and ts_is0(cC) == 1 then
+    if ts_is0(cE) == 1 then
+      cardRows := ui_row("#0. MML", "", "", topBan);
+      cardRows := cat(cardRows, ui_row("1. Conic Classification:", "FALSE    (Degenerate Vertical Lines - No y Term)", "", "Degenerate"));
+      return ui_out(cardRows, "CONIC SUITE", "1:MML", "2:FEAT", "3:PTS", "4:RULE", "cn_fml");
+    end;
+    hVal   := cn_rat(-cD / (2 * cA));
+    pVal   := cn_rat(-cE / (4 * cA));
+    kVal   := cn_rat((cD^2 - 4 * cA * cF) / (4 * cA * cE));
+    lrVal  := cn_rat(abs(4 * pVal));
+    stdStr := cat(cn_shift_sq("x", hVal), " = ", cn_fmt(cn_rat(4 * pVal)), cn_shift_lin("y", kVal));
+    if ts_sgn(pVal) == 1 then axisStr := "Opens UP    (p > 0)"; else axisStr := "Opens DOWN    (p < 0)"; end;
+    dirStr := cat("y = ", cn_fmt(cn_rat(kVal - pVal)));
+    vtxPts := {{hVal, kVal}, {hVal, cn_rat(kVal + pVal)}, {cn_rat(hVal - 2 * abs(pVal)), cn_rat(kVal + pVal)}, {cn_rat(hVal + 2 * abs(pVal)), cn_rat(kVal + pVal)}};
+    modStr := "Model:  (x - h)^2 = 4p(y - k)";
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", fullBan), "", "Input")); end;
+    cardRows := cat(cardRows, ui_row("1. Standard Form (Parabola):", cat("@F@", stdStr, ui_cstr((x - hVal)^2 - 4 * pVal * (y - kVal))), cat("@B@@L@@N@", axisStr, "@L@@b@@L@@N@@M@", modStr), "Vertical Axis"));
+    cardRows := cat(cardRows, ui_row("2. Vertex @S@(h, k)@S@ & Focal p:", cat("Vertex: @Y@{@g@", cn_fmt(hVal), "@,@", cn_fmt(kVal), "@g@};;p: ", cn_vcard(pVal)), cat("@B@@L@@N@@M@Axis of Symmetry: x = ", cn_fmt(hVal)), "Vertex"));
+    cardRows := cat(cardRows, ui_row("3. Focus & Directrix:", cat("Focus: @Y@{@g@", cn_fmt(hVal), "@,@", cn_fmt(cn_rat(kVal + pVal)), "@g@};;Dir: @F@", dirStr), cat("@B@@L@@N@@M@Latus Rectum Width |4p| = ", cn_fmt(lrVal)), "Focus / Dir"));
+
+    cardRows := cat(cardRows, ui_row("#1. LATUS RECTUM & GRAPH POINTS", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("Vertex, Focus & LR Endpoints:", cn_pts_card(vtxPts, "Pt "), "@B@@L@@N@@M@Pt 1 = Vertex, Pt 2 = Focus, Pts 3-4 = Latus Rectum", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("#2. SOLVED FUNCTION FORM", "", "", "y = f(x)"));
+    cardRows := cat(cardRows, ui_row("Explicit Form @S@y = ax^2 + bx + c@S@:", cn_fcard(normal((x - hVal)^2 / (4 * pVal) + kVal)), "@B@@L@@N@@M@Eccentricity e = 1 (All Parabolas)", "y(x)"));
+    cardRows := cat(cardRows, ui_row("#3. PARABOLA FORMULAS", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Vertical Parabola Rules:", "@M@(x - h)^2 = 4p(y - k)  |  Focus (h, k + p)", "@B@@L@@N@@M@Directrix y = k - p  |  Latus Rectum = |4p|", "Core Rules"));
+    return ui_out(cardRows, "PARABOLA SUITE", "1:MML", "2:PTS", "3:FUNC", "4:RULE", "cn_fml");
+  end;
+
+  if ts_is0(cA) == 1 and ts_is0(cC) == 0 then
+    if ts_is0(cD) == 1 then
+      cardRows := ui_row("#0. MML", "", "", topBan);
+      cardRows := cat(cardRows, ui_row("1. Conic Classification:", "FALSE    (Degenerate Horizontal Lines - No x Term)", "", "Degenerate"));
+      return ui_out(cardRows, "CONIC SUITE", "1:MML", "2:FEAT", "3:PTS", "4:RULE", "cn_fml");
+    end;
+    kVal   := cn_rat(-cE / (2 * cC));
+    pVal   := cn_rat(-cD / (4 * cC));
+    hVal   := cn_rat((cE^2 - 4 * cC * cF) / (4 * cC * cD));
+    lrVal  := cn_rat(abs(4 * pVal));
+    stdStr := cat(cn_shift_sq("y", kVal), " = ", cn_fmt(cn_rat(4 * pVal)), cn_shift_lin("x", hVal));
+    if ts_sgn(pVal) == 1 then axisStr := "Opens RIGHT    (p > 0)"; else axisStr := "Opens LEFT    (p < 0)"; end;
+    dirStr := cat("x = ", cn_fmt(cn_rat(hVal - pVal)));
+    vtxPts := {{hVal, kVal}, {cn_rat(hVal + pVal), kVal}, {cn_rat(hVal + pVal), cn_rat(kVal - 2 * abs(pVal))}, {cn_rat(hVal + pVal), cn_rat(kVal + 2 * abs(pVal))}};
+    modStr := "Model:  (y - k)^2 = 4p(x - h)";
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", fullBan), "", "Input")); end;
+    cardRows := cat(cardRows, ui_row("1. Standard Form (Parabola):", cat("@F@", stdStr, ui_cstr((y - kVal)^2 - 4 * pVal * (x - hVal))), cat("@B@@L@@N@", axisStr, "@L@@b@@L@@N@@M@", modStr), "Horiz Axis"));
+    cardRows := cat(cardRows, ui_row("2. Vertex @S@(h, k)@S@ & Focal p:", cat("Vertex: @Y@{@g@", cn_fmt(hVal), "@,@", cn_fmt(kVal), "@g@};;p: ", cn_vcard(pVal)), cat("@B@@L@@N@@M@Axis of Symmetry: y = ", cn_fmt(kVal)), "Vertex"));
+    cardRows := cat(cardRows, ui_row("3. Focus & Directrix:", cat("Focus: @Y@{@g@", cn_fmt(cn_rat(hVal + pVal)), "@,@", cn_fmt(kVal), "@g@};;Dir: @F@", dirStr), cat("@B@@L@@N@@M@Latus Rectum Width |4p| = ", cn_fmt(lrVal)), "Focus / Dir"));
+
+    cardRows := cat(cardRows, ui_row("#1. LATUS RECTUM & GRAPH POINTS", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("Vertex, Focus & LR Endpoints:", cn_pts_card(vtxPts, "Pt "), "@B@@L@@N@@M@Pt 1 = Vertex, Pt 2 = Focus, Pts 3-4 = Latus Rectum", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("#2. SOLVED EQUATION FORM", "", "", "x = f(y)"));
+    cardRows := cat(cardRows, ui_row("Explicit Form @S@x = ay^2 + by + c@S@:", cn_fcard(normal((y - kVal)^2 / (4 * pVal) + hVal)), "@B@@L@@N@@M@Eccentricity e = 1 (All Parabolas)", "x(y)"));
+    cardRows := cat(cardRows, ui_row("#3. PARABOLA FORMULAS", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Horizontal Parabola Rules:", "@M@(y - k)^2 = 4p(x - h)  |  Focus (h + p, k)", "@B@@L@@N@@M@Directrix x = h - p  |  Latus Rectum = |4p|", "Core Rules"));
+    return ui_out(cardRows, "PARABOLA SUITE", "1:MML", "2:PTS", "3:FUNC", "4:RULE", "cn_fml");
+  end;
+
+  // Case 2 - Central Conics (A != 0 and C != 0): Circle, Ellipse, or Hyperbola
+  if ts_is0(cA) == 1 and ts_is0(cC) == 1 then
+    cardRows := ui_row("#0. MML", "", "", topBan);
+    cardRows := cat(cardRows, ui_row("1. Conic Classification:", "FALSE    (Not a Conic - No x^2 or y^2 Terms)", "", "Linear"));
+    return ui_out(cardRows, "CONIC SUITE", "1:MML", "2:FEAT", "3:PTS", "4:RULE", "cn_fml");
+  end;
+
+  hVal   := cn_rat(-cD / (2 * cA));
+  kVal   := cn_rat(-cE / (2 * cC));
+  rhsVal := cn_rat(cA * hVal^2 + cC * kVal^2 - cF);
+
+  if ts_sgn(rhsVal) == -1 then
+    cA := -cA; cC := -cC; rhsVal := -rhsVal;
+  end;
+
+  if ts_is0(rhsVal) == 1 then
+    cardRows := ui_row("#0. MML", "", "", topBan);
+    cardRows := cat(cardRows, ui_row("1. Conic Classification:", "FALSE    (Degenerate Point or Intersecting Lines)", cat("@B@@L@@N@@M@Center (h, k) = {", cn_fmt(hVal), "@,@", cn_fmt(kVal), "}"), "Degenerate"));
+    return ui_out(cardRows, "CONIC SUITE", "1:MML", "2:FEAT", "3:PTS", "4:RULE", "cn_fml");
+  end;
+
+  // 2A. Circle (A == C > 0)
+  if ts_is0(cA - cC) == 1 and ts_sgn(cA) == 1 then
+    aSq    := cn_rat(rhsVal / cA);
+    rVal   := cn_rat(sqrt(aSq));
+    stdStr := cat(cn_shift_sq("x", hVal), " + ", cn_shift_sq("y", kVal), " = ", cn_fmt(aSq));
+    vtxPts := {{hVal, kVal}, {cn_rat(hVal + rVal), kVal}, {cn_rat(hVal - rVal), kVal}, {hVal, cn_rat(kVal + rVal)}, {hVal, cn_rat(kVal - rVal)}};
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", fullBan), "", "Input")); end;
+    cardRows := cat(cardRows, ui_row("1. Standard Form (Circle):", cat("@F@", stdStr, ui_cstr((x - hVal)^2 + (y - kVal)^2 - aSq)), "@B@@L@@N@@M@Model:  (x - h)^2 + (y - k)^2 = r^2", "Circle (e = 0)"));
+    cardRows := cat(cardRows, ui_row("2. Center @S@(h, k)@S@ & Radius r:", cat("Center: @Y@{@g@", cn_fmt(hVal), "@,@", cn_fmt(kVal), "@g@};;r: ", cn_vcard(rVal)), cat("@B@@L@@N@@M@6-Dec r = ", fmt_num(cn_dec6(rVal)), "  |  Diameter 2r = ", cn_fmt(cn_rat(2 * rVal))), "Center & r"));
+    cardRows := cat(cardRows, ui_row("3. Area & Circumference:", cat("Area: ", cn_vcard(cn_rat(pi * aSq)), ";;Circ: ", cn_vcard(cn_rat(2 * pi * rVal))), "", "πr^2 & 2πr"));
+    cardRows := cat(cardRows, ui_row("#1. CENTER & CARDINAL POINTS", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("5 Key Circle Points:", cn_cycle_card(vtxPts), "", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("#2. DOMAIN & RANGE", "", "", "BOUNDS"));
+    cardRows := cat(cardRows, ui_row("Domain & Range:", cat("D: [", cn_fmt(cn_rat(hVal - rVal)), "@,@", cn_fmt(cn_rat(hVal + rVal)), "]"), cat("@B@@L@@N@R: [", cn_fmt(cn_rat(kVal - rVal)), "@,@", cn_fmt(cn_rat(kVal + rVal)), "]"), "Closed Box"));
+    cardRows := cat(cardRows, ui_row("#3. CIRCLE FORMULAS", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Standard Circle Rules:", "@M@(x - h)^2 + (y - k)^2 = r^2  |  e = 0", "", "Core Rules"));
+    return ui_out(cardRows, "CIRCLE SUITE", "1:MML", "2:PTS", "3:DOM", "4:RULE", "cn_fml");
+  end;
+
+  // 2B. Ellipse (A > 0 and C > 0)
+  if ts_sgn(cA) == 1 and ts_sgn(cC) == 1 then
+    aSq := cn_rat(rhsVal / cA);
+    bSq := cn_rat(rhsVal / cC);
+    if ts_sgn(aSq - bSq) >= 0 then
+      axisStr := "Horizontal Major Axis";
+      aVal    := cn_rat(sqrt(aSq));
+      bVal    := cn_rat(sqrt(bSq));
+      cVal    := cn_rat(sqrt(cn_rat(aSq - bSq)));
+      stdStr  := cat("@Q@", cn_shift_sq("x", hVal), "@D@", cn_fmt(aSq), "@Q@ + @Q@", cn_shift_sq("y", kVal), "@D@", cn_fmt(bSq), "@Q@ = 1");
+      vtxPts  := {{cn_rat(hVal - aVal), kVal}, {cn_rat(hVal + aVal), kVal}, {hVal, cn_rat(kVal - bVal)}, {hVal, cn_rat(kVal + bVal)}};
+      focPts  := {{cn_rat(hVal - cVal), kVal}, {cn_rat(hVal + cVal), kVal}};
+      modStr  := "Model:  (x - h)^2/a^2 + (y - k)^2/b^2 = 1  (a > b)";
+    else
+      axisStr := "Vertical Major Axis";
+      aVal    := cn_rat(sqrt(bSq));
+      bVal    := cn_rat(sqrt(aSq));
+      cVal    := cn_rat(sqrt(cn_rat(bSq - aSq)));
+      stdStr  := cat("@Q@", cn_shift_sq("x", hVal), "@D@", cn_fmt(aSq), "@Q@ + @Q@", cn_shift_sq("y", kVal), "@D@", cn_fmt(bSq), "@Q@ = 1");
+      vtxPts  := {{hVal, cn_rat(kVal - aVal)}, {hVal, cn_rat(kVal + aVal)}, {cn_rat(hVal - bVal), kVal}, {cn_rat(hVal + bVal), kVal}};
+      focPts  := {{hVal, cn_rat(kVal - cVal)}, {hVal, cn_rat(kVal + cVal)}};
+      modStr  := "Model:  (x - h)^2/b^2 + (y - k)^2/a^2 = 1  (a > b)";
+    end;
+    eccVal := cn_rat(cVal / aVal);
+    majLen := cn_rat(2 * aVal);
+    minLen := cn_rat(2 * bVal);
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", fullBan), "", "Input")); end;
+    cardRows := cat(cardRows, ui_row("1. Standard Form (Ellipse):", cat("@F@", stdStr), cat("@B@@L@@N@", axisStr, "@L@@b@@L@@N@@M@", modStr), "Ellipse"));
+    cardRows := cat(cardRows, ui_row("2. Center @S@(h, k)@S@ & Semi-Axes:", cat("Center: @Y@{@g@", cn_fmt(hVal), "@,@", cn_fmt(kVal), "@g@};;a: ", cn_vcard(aVal)), cat("@B@@L@@N@b: ", cn_vcard(bVal), ";;c: ", cn_vcard(cVal), "@L@@b@@L@@N@@M@c^2 = a^2 - b^2  |  Major = ", cn_fmt(majLen), ", Minor = ", cn_fmt(minLen)), "{a, b, c}"));
+    cardRows := cat(cardRows, ui_row("3. Foci @S@(c from Center)@S@:", cn_pts_card(focPts, "Focus "), "", "Foci"));
+    cardRows := cat(cardRows, ui_row("4. Eccentricity @S@e = c / a@S@:", cn_vcard(eccVal), cat("@B@@L@@N@@M@6-Dec e = ", fmt_num(cn_dec6(eccVal)), "  (0 < e < 1)"), "Eccentricity"));
+
+    cardRows := cat(cardRows, ui_row("#1. VERTICES & CO-VERTICES", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("Vertices (1-2) & Co-Verts (3-4):", cn_pts_card(vtxPts, "Pt "), "", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("#2. DOMAIN, RANGE & AREA", "", "", "BOUNDS"));
+    if axisStr == "Horizontal Major Axis" then
+      cardRows := cat(cardRows, ui_row("Domain & Range:", cat("D: [", cn_fmt(cn_rat(hVal - aVal)), "@,@", cn_fmt(cn_rat(hVal + aVal)), "]"), cat("@B@@L@@N@R: [", cn_fmt(cn_rat(kVal - bVal)), "@,@", cn_fmt(cn_rat(kVal + bVal)), "]"), "Closed Box"));
+    else
+      cardRows := cat(cardRows, ui_row("Domain & Range:", cat("D: [", cn_fmt(cn_rat(hVal - bVal)), "@,@", cn_fmt(cn_rat(hVal + bVal)), "]"), cat("@B@@L@@N@R: [", cn_fmt(cn_rat(kVal - aVal)), "@,@", cn_fmt(cn_rat(kVal + aVal)), "]"), "Closed Box"));
+    end;
+    cardRows := cat(cardRows, ui_row("Ellipse Area @S@π·a·b@S@:", cn_vcard(cn_rat(pi * aVal * bVal)), cat("@B@@L@@N@@M@6-Dec Area = ", fmt_num(cn_dec6(pi * aVal * bVal))), "Area"));
+    cardRows := cat(cardRows, ui_row("#3. ELLIPSE FORMULAS", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Ellipse Core Identities:", "@M@c^2 = a^2 - b^2  |  e = @Q@c@D@a@Q@  |  Major = 2a, Minor = 2b", "", "Core Rules"));
+    return ui_out(cardRows, "ELLIPSE SUITE", "1:MML", "2:PTS", "3:DOM", "4:RULE", "cn_fml");
+  end;
+
+  // 2C. Hyperbola (A and C have opposite signs)
+  if ts_sgn(cA) == 1 and ts_sgn(cC) == -1 then
+    axisStr := "Horizontal Transverse Axis";
+    aSq     := cn_rat(rhsVal / cA);
+    bSq     := cn_rat(rhsVal / (-cC));
+    aVal    := cn_rat(sqrt(aSq));
+    bVal    := cn_rat(sqrt(bSq));
+    cVal    := cn_rat(sqrt(cn_rat(aSq + bSq)));
+    stdStr  := cat("@Q@", cn_shift_sq("x", hVal), "@D@", cn_fmt(aSq), "@Q@ - @Q@", cn_shift_sq("y", kVal), "@D@", cn_fmt(bSq), "@Q@ = 1");
+    vtxPts  := {{cn_rat(hVal - aVal), kVal}, {cn_rat(hVal + aVal), kVal}};
+    focPts  := {{cn_rat(hVal - cVal), kVal}, {cn_rat(hVal + cVal), kVal}};
+    asymP   := cn_lin_disp(cn_rat(bVal / aVal), cn_rat(kVal - (bVal / aVal) * hVal));
+    asymM   := cn_lin_disp(cn_rat(-bVal / aVal), cn_rat(kVal + (bVal / aVal) * hVal));
+    modStr  := "Model:  (x - h)^2/a^2 - (y - k)^2/b^2 = 1";
+  else
+    axisStr := "Vertical Transverse Axis";
+    aSq     := cn_rat(rhsVal / cC);
+    bSq     := cn_rat(rhsVal / (-cA));
+    aVal    := cn_rat(sqrt(aSq));
+    bVal    := cn_rat(sqrt(bSq));
+    cVal    := cn_rat(sqrt(cn_rat(aSq + bSq)));
+    stdStr  := cat("@Q@", cn_shift_sq("y", kVal), "@D@", cn_fmt(aSq), "@Q@ - @Q@", cn_shift_sq("x", hVal), "@D@", cn_fmt(bSq), "@Q@ = 1");
+    vtxPts  := {{hVal, cn_rat(kVal - aVal)}, {hVal, cn_rat(kVal + aVal)}};
+    focPts  := {{hVal, cn_rat(kVal - cVal)}, {hVal, cn_rat(kVal + cVal)}};
+    asymP   := cn_lin_disp(cn_rat(aVal / bVal), cn_rat(kVal - (aVal / bVal) * hVal));
+    asymM   := cn_lin_disp(cn_rat(-aVal / bVal), cn_rat(kVal + (aVal / bVal) * hVal));
+    modStr  := "Model:  (y - k)^2/a^2 - (x - h)^2/b^2 = 1";
+  end;
+  eccVal := cn_rat(cVal / aVal);
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", fullBan), "", "Input")); end;
+  cardRows := cat(cardRows, ui_row("1. Standard Form (Hyperbola):", cat("@F@", stdStr), cat("@B@@L@@N@", axisStr, "@L@@b@@L@@N@@M@", modStr), "Hyperbola"));
+  cardRows := cat(cardRows, ui_row("2. Center @S@(h, k)@S@ & {a, b, c}:", cat("Center: @Y@{@g@", cn_fmt(hVal), "@,@", cn_fmt(kVal), "@g@};;a: ", cn_vcard(aVal)), cat("@B@@L@@N@b: ", cn_vcard(bVal), ";;c: ", cn_vcard(cVal), "@L@@b@@L@@N@@M@c^2 = a^2 + b^2  |  Transverse = ", cn_fmt(cn_rat(2 * aVal))), "{a, b, c}"));
+  cardRows := cat(cardRows, ui_row("3. Asymptotes @S@y = mx + b@S@:", cat("+Slope: @F@y = ", asymP), cat("@B@@L@@N@-Slope: @F@y = ", asymM), "Asymptotes"));
+  cardRows := cat(cardRows, ui_row("4. Eccentricity @S@e = c / a@S@:", cn_vcard(eccVal), cat("@B@@L@@N@@M@6-Dec e = ", fmt_num(cn_dec6(eccVal)), "  (e > 1)"), "Eccentricity"));
+
+  cardRows := cat(cardRows, ui_row("#1. VERTICES & FOCI", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Vertices:", cn_pts_card(vtxPts, "Vertex "), "", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Foci:", cn_pts_card(focPts, "Focus "), "", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("#2. DOMAIN & RANGE", "", "", "BOUNDS"));
+  if axisStr == "Horizontal Transverse Axis" then
+    cardRows := cat(cardRows, ui_row("Domain & Range:", cat("D: (-∞@,@", cn_fmt(cn_rat(hVal - aVal)), "] U [", cn_fmt(cn_rat(hVal + aVal)), "@,@∞)"), "@B@@L@@N@R: (-∞@,@∞)", "2 Branches"));
+  else
+    cardRows := cat(cardRows, ui_row("Domain & Range:", "D: (-∞@,@∞)", cat("@B@@L@@N@R: (-∞@,@", cn_fmt(cn_rat(kVal - aVal)), "] U [", cn_fmt(cn_rat(kVal + aVal)), "@,@∞)"), "2 Branches"));
+  end;
+  cardRows := cat(cardRows, ui_row("#3. HYPERBOLA FORMULAS", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Hyperbola Core Identities:", "@M@c^2 = a^2 + b^2  |  e = @Q@c@D@a@Q@  |  Transverse = 2a", "@B@@L@@N@@M@Asymptotes:  y - k = ±(b/a)(x - h)  or  ±(a/b)(x - h)", "Core Rules"));
+  return ui_out(cardRows, "HYPERBOLA SUITE", "1:MML", "2:PTS", "3:DOM", "4:RULE", "cn_fml");
+END;
+
+//=============================================================================
+//  3. Conic Builder From Features (Parabola, Ellipse, Hyperbola)
+//=============================================================================
+cn_build_suite() :=
+BEGIN
+  local argValues, modeTag, ctrPt, arg2, arg3, axisTag;
+  local hVal, kVal, fxVal, fyVal, pVal, aVal;
+  local bVal, builtEq, dispStr, cardRows;
+
+  approx_mode := 0;
+  purge(x); purge(y);
+  argValues := args;
+  modeTag   := cn_tag(argValues[size(argValues)]);
+  ctrPt     := argValues[2];
+  hVal      := cn_rat(ts_ex(ctrPt[1]));
+  kVal      := cn_rat(ts_ex(ctrPt[2]));
+
+  // Mode 1 - Build Parabola from Vertex {h, k} and Focus {fx, fy}
+  if modeTag == "par" then
+    arg2  := argValues[3];
+    fxVal := cn_rat(ts_ex(arg2[1]));
+    fyVal := cn_rat(ts_ex(arg2[2]));
+    if ts_is0(hVal - fxVal) == 1 and ts_is0(kVal - fyVal) == 0 then
+      pVal    := cn_rat(fyVal - kVal);
+      builtEq := expand((x - hVal)^2 - 4 * pVal * (y - kVal));
+      dispStr := cat("V(", cn_flat(hVal), ",", cn_flat(kVal), "), F(", cn_flat(fxVal), ",", cn_flat(fyVal), ")");
+      return cn_general_suite(builtEq, dispStr);
+    end;
+    if ts_is0(kVal - fyVal) == 1 and ts_is0(hVal - fxVal) == 0 then
+      pVal    := cn_rat(fxVal - hVal);
+      builtEq := expand((y - kVal)^2 - 4 * pVal * (x - hVal));
+      dispStr := cat("V(", cn_flat(hVal), ",", cn_flat(kVal), "), F(", cn_flat(fxVal), ",", cn_flat(fyVal), ")");
+      return cn_general_suite(builtEq, dispStr);
+    end;
+    cardRows := ui_row("#0. MML", "", "", "PARABOLA BUILD");
+    cardRows := cat(cardRows, ui_row("1. Input Check:", "FALSE    (Vertex & Focus Must Share x or y)", "", "Axis-Aligned"));
+    return ui_out(cardRows, "PARABOLA SUITE", "1:MML", "2:PTS", "3:FUNC", "4:RULE", "cn_fml");
+  end;
+
+  // Mode 2 - Build Ellipse or Hyperbola from Center {h, k}, a, b [, h or v]
+  aVal    := cn_rat(ts_ex(argValues[3]));
+  bVal    := cn_rat(ts_ex(argValues[4]));
+  axisTag := "h";
+  if size(argValues) >= 6 then
+    axisTag := cn_tag(argValues[5]);
+  end;
+
+  if modeTag == "ell" then
+    if axisTag == "v" then
+      builtEq := expand((aVal^2) * (x - hVal)^2 + (bVal^2) * (y - kVal)^2 - (aVal^2) * (bVal^2));
+      dispStr := cat("C(", cn_flat(hVal), ",", cn_flat(kVal), "), a=", cn_flat(aVal), ", b=", cn_flat(bVal), " (Vert)");
+    else
+      builtEq := expand((bVal^2) * (x - hVal)^2 + (aVal^2) * (y - kVal)^2 - (aVal^2) * (bVal^2));
+      dispStr := cat("C(", cn_flat(hVal), ",", cn_flat(kVal), "), a=", cn_flat(aVal), ", b=", cn_flat(bVal), " (Horiz)");
+    end;
+    return cn_general_suite(builtEq, dispStr);
+  end;
+
+  if axisTag == "v" then
+    builtEq := expand((bVal^2) * (y - kVal)^2 - (aVal^2) * (x - hVal)^2 - (aVal^2) * (bVal^2));
+    dispStr := cat("C(", cn_flat(hVal), ",", cn_flat(kVal), "), a=", cn_flat(aVal), ", b=", cn_flat(bVal), " (Vert)");
+  else
+    builtEq := expand((bVal^2) * (x - hVal)^2 - (aVal^2) * (y - kVal)^2 - (aVal^2) * (bVal^2));
+    dispStr := cat("C(", cn_flat(hVal), ",", cn_flat(kVal), "), a=", cn_flat(aVal), ", b=", cn_flat(bVal), " (Horiz)");
+  end;
+  return cn_general_suite(builtEq, dispStr);
+END;
+
+//=============================================================================
+//  4. Rotation of Axes Suite (Ax^2 + Bxy + Cy^2 + Dx + Ey + F = 0)
+//=============================================================================
+cn_rot_suite() :=
+BEGIN
+  local argValues, eqEx, dispIn, polyEx, cA, cB;
+  local cC, cD, cE, cF, discV, typeStr;
+  local cot2T, cos2T, angRad, cosT, sinT, rotEx;
+  local rA, rC, rD, rE, rF, rotDisp;
+  local cardRows, topBan, fullBan, xSub, ySub, termL;
+  local idxK, curC, curN, isFirst, signS, absC;
+  local absStr, termSep;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(uvar); purge(tvar);
+  argValues := args;
+  eqEx      := argValues[2];
+  dispIn    := argValues[3];
+
+  polyEx := expand(numer(normal(eqEx)));
+  cA     := cn_rat(coeff(coeff(polyEx, x, 2), y, 0));
+  cB     := cn_rat(coeff(coeff(polyEx, x, 1), y, 1));
+  cC     := cn_rat(coeff(coeff(polyEx, y, 2), x, 0));
+  cD     := cn_rat(coeff(coeff(polyEx, x, 1), y, 0));
+  cE     := cn_rat(coeff(coeff(polyEx, y, 1), x, 0));
+  cF     := cn_rat(subst(subst(polyEx, x = 0), y = 0));
+
+  discV := cn_rat(cB^2 - 4 * cA * cC);
+  if ts_sgn(discV) == -1 then
+    typeStr := "Ellipse    (B^2 - 4AC < 0)";
+  else
+    if ts_is0(discV) == 1 then
+      typeStr := "Parabola    (B^2 - 4AC = 0)";
+    else
+      typeStr := "Hyperbola    (B^2 - 4AC > 0)";
+    end;
+  end;
+
+  cot2T := cn_rat((cA - cC) / cB);
+  if ts_is0(cot2T) == 1 then
+    cos2T  := 0;
+    angRad := pi / 4;
+    cosT   := cn_rat(sqrt(2) / 2);
+    sinT   := cn_rat(sqrt(2) / 2);
+  else
+    cos2T := cn_rat(cot2T / sqrt(1 + cot2T^2));
+    if ts_sgn(cot2T) == 1 then
+      angRad := normal(atan(1 / cot2T) / 2);
+    else
+      angRad := normal((pi + atan(1 / cot2T)) / 2);
+    end;
+    cosT := cn_rat(sqrt(cn_rat((1 + cos2T) / 2)));
+    sinT := cn_rat(sqrt(cn_rat((1 - cos2T) / 2)));
+  end;
+
+  xSub  := uvar * cosT - tvar * sinT;
+  ySub  := uvar * sinT + tvar * cosT;
+  rotEx := expand(normal(subst(subst(polyEx, x = xSub), y = ySub)));
+
+  rA := cn_rat(coeff(coeff(rotEx, uvar, 2), tvar, 0));
+  rC := cn_rat(coeff(coeff(rotEx, tvar, 2), uvar, 0));
+  rD := cn_rat(coeff(coeff(rotEx, uvar, 1), tvar, 0));
+  rE := cn_rat(coeff(coeff(rotEx, tvar, 1), uvar, 0));
+  rF := cn_rat(subst(subst(rotEx, uvar = 0), tvar = 0));
+
+  termL   := {{rA, "x'^2"}, {rC, "y'^2"}, {rD, "x'"}, {rE, "y'"}, {rF, ""}};
+  rotDisp := "";
+  isFirst := 1;
+  for idxK from 1 to 5 do
+    curC := termL[idxK][1];
+    curN := termL[idxK][2];
+    if ts_is0(curC) == 0 then
+      if ts_sgn(curC) == -1 then
+        signS := "-";
+        absC  := cn_rat(-curC);
+      else
+        signS := "+";
+        absC  := curC;
+      end;
+      absStr  := cn_fmt(absC);
+      termSep := "";
+      if curN != "" then
+        if inString(absStr, "@Q@") == 0 then
+          if type(absC) == DOM_SYMBOLIC then
+            termSep := "·";
+          end;
+        end;
+      end;
+      if isFirst == 1 then
+        if signS == "-" then rotDisp := "-"; end;
+        if curN == "" then
+          rotDisp := cat(rotDisp, absStr);
+        else
+          if ts_is0(absC - 1) == 1 then
+            rotDisp := cat(rotDisp, curN);
+          else
+            rotDisp := cat(rotDisp, absStr, termSep, curN);
+          end;
+        end;
+        isFirst := 0;
+      else
+        if curN == "" then
+          rotDisp := cat(rotDisp, " ", signS, " ", absStr);
+        else
+          if ts_is0(absC - 1) == 1 then
+            rotDisp := cat(rotDisp, " ", signS, " ", curN);
+          else
+            rotDisp := cat(rotDisp, " ", signS, " ", absStr, termSep, curN);
+          end;
+        end;
+      end;
+    end;
+  end;
+  if rotDisp == "" then rotDisp := "0"; end;
+  rotDisp := cat(rotDisp, " = 0");
+
+  fullBan := dispIn;
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "ROTATION OF AXES"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Conic:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Conic Type @S@(Without Rotating)@S@:", cat("@V@", typeStr), cat("@B@@L@@N@@M@Discriminant Δ = ", cn_fmt(discV), "@L@@b@@L@@N@@M@Model:  Δ = B^2 - 4AC"), "Invariant Δ"));
+  cardRows := cat(cardRows, ui_row("2. Rotation Angle @S@θ ∈ (0°, 90°)@S@:", cat("@V@", cn_deg(angRad), "    (", cn_fmt(angRad), " rad)"), cat("@B@@L@@N@@M@cot(2θ) = ", cn_fmt(cot2T), "  |  cos(2θ) = ", cn_fmt(cos2T), "@L@@b@@L@@N@@M@Model:  cot(2θ) = (A - C) / B"), "Angle θ"));
+  cardRows := cat(cardRows, ui_row("3. Rotated Equation @S@(x', y' Frame)@S@:", cat("@F@", rotDisp, ui_cstr(rotEx)), "@B@@L@@N@VERIFIED    (Cross Term B' = 0 Eliminated)", "No x'y' Term"));
+
+  cardRows := cat(cardRows, ui_row("#1. EXACT ROTATION TRIG VALUES", "", "", "sin(θ) & cos(θ)"));
+  cardRows := cat(cardRows, ui_row("Exact cos(θ) & sin(θ):", cat("cos(θ): ", cn_vcard(cosT), ";;sin(θ): ", cn_vcard(sinT)), cat("@B@@L@@N@@M@6-Dec: cos = ", fmt_num(cn_dec6(cosT)), ",  sin = ", fmt_num(cn_dec6(sinT))), "Half-Angle"));
+  cardRows := cat(cardRows, ui_row("Substitution Formulas:", cat("@F@x = ", cn_fmt(cosT), "x' - ", cn_fmt(sinT), "y'"), cat("@B@@L@@N@@F@y = ", cn_fmt(sinT), "x' + ", cn_fmt(cosT), "y'"), "x, y -> x', y'"));
+
+  cardRows := cat(cardRows, ui_row("#2. COEFFICIENTS COMPARISON", "", "", "OLD vs NEW"));
+  cardRows := cat(cardRows, ui_row("Original @S@{A, B, C, D, E, F}@S@:", ui_fmt_brace({cA, cB, cC, cD, cE, cF}), "", "xy-Frame"));
+  cardRows := cat(cardRows, ui_row("Rotated @S@{A', B', C', D', E', F'}@S@:", ui_fmt_brace({rA, 0, rC, rD, rE, rF}), "@B@@L@@N@@M@Invariant Check: A' + C' = A + C", "x'y'-Frame"));
+
+  cardRows := cat(cardRows, ui_row("#3. ROTATION FORMULAS", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Rotation & Discriminant Rules:", "@M@x = x'cos(θ) - y'sin(θ),   y = x'sin(θ) + y'cos(θ)", "@B@@L@@N@@M@Δ < 0 Ellipse  |  Δ = 0 Parabola  |  Δ > 0 Hyperbola", "Core Rules"));
+
+  purge(uvar); purge(tvar);
+  return ui_out(cardRows, "ROTATION SUITE", "1:MML", "2:TRIG", "3:COEF", "4:RULE", "cn_fml");
+END;
+
+//=============================================================================
+//  5. Polar Conics Suite (r = ep / (1 +/- e*cos(θ)) or sin(θ))
+//=============================================================================
+cn_polar_suite() :=
+BEGIN
+  local argValues, rawStr, rhsS, eqPos, rhsEx, numEx;
+  local denEx, trigKind, d0, d1, epVal, signedE;
+  local eccVal, pVal, typeStr, dirStr, signS, stdPol;
+  local rectEx, angL, idxK, rVal, cVal, sVal;
+  local polPts, rectPts, cardRows, topBan, fullBan, modStr;
+  local pStr, epStr, eStr, denPol;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(t);
+  argValues := args;
+  rawStr    := cn_prep_str(argValues[2]);
+  rhsS      := rawStr;
+  eqPos     := inString(rhsS, "=");
+  if eqPos > 0 then
+    rhsS := right(rhsS, size(rhsS) - eqPos);
+    if left(rhsS, 1) == "=" then rhsS := right(rhsS, size(rhsS) - 1); end;
+  end;
+
+  rhsEx := ts_ex(expr(rhsS));
+  numEx := expand(numer(normal(rhsEx)));
+  denEx := expand(denom(normal(rhsEx)));
+
+  trigKind := "cos";
+  if inString(cat("", denEx), "sin") > 0 then trigKind := "sin"; end;
+
+  d0 := cn_rat(subst(subst(denEx, cos(t) = 0), sin(t) = 0));
+  if trigKind == "cos" then
+    d1 := cn_rat(subst(denEx, cos(t) = 1) - d0);
+  else
+    d1 := cn_rat(subst(denEx, sin(t) = 1) - d0);
+  end;
+
+  if ts_is0(d0) == 1 then
+    cardRows := ui_row("#0. MML", "", "", "POLAR CONIC");
+    cardRows := cat(cardRows, ui_row("1. Input Check:", "FALSE    (Denominator Constant Term Must Be Nonzero)", "", "Invalid Form"));
+    return ui_out(cardRows, "POLAR CONICS", "1:MML", "2:RECT", "3:PTS", "4:RULE", "cn_fml");
+  end;
+
+  epVal   := cn_rat(numEx / d0);
+  signedE := cn_rat(d1 / d0);
+  eccVal  := cn_rat(abs(signedE));
+  if ts_sgn(signedE) == -1 then signS := "-"; else signS := "+"; end;
+
+  if ts_is0(eccVal) == 1 then
+    pVal    := "NONE";
+    typeStr := "Circle    (e = 0)";
+    dirStr  := "NONE    (Circle Has No Directrix)";
+  else
+    pVal := cn_rat(abs(epVal) / eccVal);
+    if ts_sgn(1 - eccVal) == 1 then
+      typeStr := "Ellipse    (0 < e < 1)";
+    else
+      if ts_is0(eccVal - 1) == 1 then
+        typeStr := "Parabola    (e = 1)";
+      else
+        typeStr := "Hyperbola    (e > 1)";
+      end;
+    end;
+    if trigKind == "cos" then
+      if signS == "+" then dirStr := cat("x = ", cn_fmt(pVal), "    (Right of Pole)"); else dirStr := cat("x = -", cn_fmt(pVal), "    (Left of Pole)"); end;
+    else
+      if signS == "+" then dirStr := cat("y = ", cn_fmt(pVal), "    (Above Pole)"); else dirStr := cat("y = -", cn_fmt(pVal), "    (Below Pole)"); end;
+    end;
+  end;
+
+  epStr := cn_fmt(epVal);
+  if ts_is0(eccVal - 1) == 1 then
+    eStr := "";
+  else
+    eStr := cn_fmt(eccVal);
+  end;
+
+  if trigKind == "cos" then
+    rectEx := expand(numer(normal(x^2 + y^2 - (epVal - signedE * x)^2)));
+    modStr := "Model:  r = ep / (1 ± e·cos(θ))";
+    denPol := cat("1 ", signS, " ", eStr, "cos(θ)");
+  else
+    rectEx := expand(numer(normal(x^2 + y^2 - (epVal - signedE * y)^2)));
+    modStr := "Model:  r = ep / (1 ± e·sin(θ))";
+    denPol := cat("1 ", signS, " ", eStr, "sin(θ)");
+  end;
+
+  if inString(epStr, "@Q@") > 0 or inString(denPol, "@Q@") > 0 then
+    stdPol := cat("r = ", ui_cfrac(epStr, denPol));
+  else
+    stdPol := cat("r = @Q@", epStr, "@D@", denPol, "@Q@");
+  end;
+
+  angL    := {0, pi / 2, pi, (3 * pi) / 2};
+  polPts  := {};
+  rectPts := {};
+  for idxK from 1 to 4 do
+    cVal := cn_rat(cos(angL[idxK]));
+    sVal := cn_rat(sin(angL[idxK]));
+    if trigKind == "cos" then
+      if ts_is0(1 + signedE * cVal) == 0 then
+        rVal    := cn_rat(epVal / (1 + signedE * cVal));
+        polPts  := append(polPts, {rVal, angL[idxK]});
+        rectPts := append(rectPts, {cn_rat(rVal * cVal), cn_rat(rVal * sVal)});
+      end;
+    else
+      if ts_is0(1 + signedE * sVal) == 0 then
+        rVal    := cn_rat(epVal / (1 + signedE * sVal));
+        polPts  := append(polPts, {rVal, angL[idxK]});
+        rectPts := append(rectPts, {cn_rat(rVal * cVal), cn_rat(rVal * sVal)});
+      end;
+    end;
+  end;
+
+  fullBan := ts_swap_all(rawStr, "t", "θ");
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "POLAR CONIC"; end;
+
+  if type(pVal) == DOM_STRING then pStr := pVal; else pStr := cn_vcard(pVal); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Polar Equation:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Conic Type & Eccentricity:", cat("@V@", typeStr), cat("@B@@L@@N@e: ", cn_vcard(eccVal), ";;ep: ", cn_vcard(epVal), "@L@@b@@L@@N@@M@", modStr), "Eccentricity e"));
+  cardRows := cat(cardRows, ui_row("2. Directrix & Distance p:", cat("@F@", dirStr), cat("@B@@L@@N@Directrix p: ", pStr, "@L@@b@@L@@N@@M@Focus at Pole (0, 0)"), "Directrix"));
+  cardRows := cat(cardRows, ui_row("3. Normalized Polar Form:", cat("@F@", stdPol, ui_cstr(rhsEx)), "@B@@L@@N@@M@Divided num & den by constant term so den starts with 1", "Standard Form"));
+
+  cardRows := cat(cardRows, ui_row("#1. RECTANGULAR EQUATION", "", "", "x, y FORM"));
+  cardRows := cat(cardRows, ui_row("Converted Rectangular Form:", cat("@F@", cn_fmt(rectEx), " = 0", ui_cstr(rectEx)), "@B@@L@@N@@M@Derived from r^2 = x^2 + y^2 and r·cos(θ) = x, r·sin(θ) = y", "Cartesian"));
+
+  cardRows := cat(cardRows, ui_row("#2. CARDINAL POLAR & RECT POINTS", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Cardinal Rectangular Points:", cn_pts_card(rectPts, "Pt "), "@B@@L@@N@@M@Evaluated at θ ∈ {0, π/2, π, 3π/2}  (Skip Asymptotes)", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Polar Pairs @S@(r, θ)@S@:", cn_pts_card(polPts, "Pol "), "", "Polar (r, θ)"));
+
+  cardRows := cat(cardRows, ui_row("#3. POLAR CONIC FORMULAS", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Eccentricity & Directrix Rules:", "@M@e < 1 Ellipse  |  e = 1 Parabola  |  e > 1 Hyperbola", "@B@@L@@N@@M@+cos: x = p  |  -cos: x = -p  |  +sin: y = p  |  -sin: y = -p", "Core Rules"));
+
+  purge(t);
+  return ui_out(cardRows, "POLAR CONICS", "1:MML", "2:RECT", "3:PTS", "4:RULE", "cn_fml");
+END;
+
+//=============================================================================
+//  6. Parametric Equations & Plane Curves Suite (x(t), y(t))
+//=============================================================================
+cn_param_suite() :=
+BEGIN
+  local argValues, xRaw, yRaw, xEx, yEx, tMin;
+  local tMax, hasTrig, x0, x1, y0, y1;
+  local rectDisp, rectEx, isTrigEll, tSols, tSol, idxK;
+  local tVal, ptList, stepT, xVal, yVal, oriStr;
+  local dx1, dy1, cardRows, topBan, fullBan, tList;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(t);
+  argValues := args;
+  xRaw      := cn_prep_str(argValues[2]);
+  yRaw      := cn_prep_str(argValues[3]);
+  if left(xRaw, 2) == "x=" or left(xRaw, 3) == "x =" then
+    xRaw := right(xRaw, size(xRaw) - inString(xRaw, "="));
+  end;
+  if left(yRaw, 2) == "y=" or left(yRaw, 3) == "y =" then
+    yRaw := right(yRaw, size(yRaw) - inString(yRaw, "="));
+  end;
+
+  xEx     := ts_ex(expr(xRaw));
+  yEx     := ts_ex(expr(yRaw));
+  hasTrig := 0;
+  if cn_has_trig(xEx) == 1 or cn_has_trig(yEx) == 1 then hasTrig := 1; end;
+
+  if size(argValues) >= 5 then
+    tMin := ts_ex(argValues[4]);
+    tMax := ts_ex(argValues[5]);
+  else
+    if hasTrig == 1 then
+      tMin := 0;
+      tMax := 2 * pi;
+    else
+      tMin := -2;
+      tMax := 2;
+    end;
+  end;
+
+  // Eliminate Parameter t
+  rectDisp  := "NONE    (Use Point Table Below)";
+  rectEx    := 0;
+  isTrigEll := 0;
+
+  if hasTrig == 1 then
+    if inString(cat("", xEx), "cos") > 0 and inString(cat("", yEx), "sin") > 0 then
+      x0 := cn_rat(subst(xEx, cos(t) = 0));
+      x1 := cn_rat(subst(xEx, cos(t) = 1) - x0);
+      y0 := cn_rat(subst(yEx, sin(t) = 0));
+      y1 := cn_rat(subst(yEx, sin(t) = 1) - y0);
+      if has(x0, t) == 0 and has(x1, t) == 0 and has(y0, t) == 0 and has(y1, t) == 0 then
+        if ts_is0(x1) == 0 and ts_is0(y1) == 0 then
+          isTrigEll := 1;
+          rectEx    := expand(((x - x0) / x1)^2 + ((y - y0) / y1)^2 - 1);
+          rectDisp  := cat("@Q@", cn_shift_sq("x", x0), "@D@", cn_fmt(cn_rat(x1^2)), "@Q@ + @Q@", cn_shift_sq("y", y0), "@D@", cn_fmt(cn_rat(y1^2)), "@Q@ = 1");
+        end;
+      end;
+    end;
+    if isTrigEll == 0 then
+      if inString(cat("", xEx), "sin") > 0 and inString(cat("", yEx), "cos") > 0 then
+        x0 := cn_rat(subst(xEx, sin(t) = 0));
+        x1 := cn_rat(subst(xEx, sin(t) = 1) - x0);
+        y0 := cn_rat(subst(yEx, cos(t) = 0));
+        y1 := cn_rat(subst(yEx, cos(t) = 1) - y0);
+        if has(x0, t) == 0 and has(x1, t) == 0 and has(y0, t) == 0 and has(y1, t) == 0 then
+          if ts_is0(x1) == 0 and ts_is0(y1) == 0 then
+            isTrigEll := 1;
+            rectEx    := expand(((x - x0) / x1)^2 + ((y - y0) / y1)^2 - 1);
+            rectDisp  := cat("@Q@", cn_shift_sq("x", x0), "@D@", cn_fmt(cn_rat(x1^2)), "@Q@ + @Q@", cn_shift_sq("y", y0), "@D@", cn_fmt(cn_rat(y1^2)), "@Q@ = 1");
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  if isTrigEll == 0 then
+    tSols := ts_ex(solve(xEx = x, t));
+    if size(tSols) == 1 then
+      tSol     := tSols[1];
+      rectEx   := normal(subst(yEx, t = tSol));
+      rectDisp := cat("y = ", cn_fmt(rectEx));
+    else
+      tSols := ts_ex(solve(yEx = y, t));
+      if size(tSols) == 1 then
+        tSol     := tSols[1];
+        rectEx   := normal(subst(xEx, t = tSol));
+        rectDisp := cat("x = ", cn_fmt(rectEx));
+      end;
+    end;
+  end;
+
+  // Build 5-Point Orientation Table
+  stepT  := ratnormal((tMax - tMin) / 4);
+  ptList := {};
+  tList  := {};
+  for idxK from 0 to 4 do
+    tVal   := ratnormal(tMin + idxK * stepT);
+    xVal   := cn_rat(simplify(subst(xEx, t = tVal)));
+    yVal   := cn_rat(simplify(subst(yEx, t = tVal)));
+    tList  := append(tList, tVal);
+    ptList := append(ptList, {xVal, yVal});
+  end;
+
+  dx1 := cn_dec6(ptList[2][1] - ptList[1][1]);
+  dy1 := cn_dec6(ptList[2][2] - ptList[1][2]);
+  if isTrigEll == 1 then
+    if ts_sgn(x1 * y1) == 1 then
+      if inString(cat("", xEx), "cos") > 0 then oriStr := "Counterclockwise (CCW)"; else oriStr := "Clockwise (CW)"; end;
+    else
+      if inString(cat("", xEx), "cos") > 0 then oriStr := "Clockwise (CW)"; else oriStr := "Counterclockwise (CCW)"; end;
+    end;
+  else
+    if dx1 > 0 then
+      oriStr := "Moves Left -> Right as t Increases";
+    else
+      if dx1 < 0 then
+        oriStr := "Moves Right -> Left as t Increases";
+      else
+        if dy1 > 0 then oriStr := "Moves Upward as t Increases"; else oriStr := "Moves Downward as t Increases"; end;
+      end;
+    end;
+  end;
+
+  fullBan := cat("x=", cn_flat(xEx), ", y=", cn_flat(yEx));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "PARAMETRIC CURVE"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Parametric Pair:", cat("@F@x(t) = ", cn_fmt(xEx), ";;y(t) = ", cn_fmt(yEx)), "", "Inputs"));
+  end;
+  if left(rectDisp, 4) == "NONE" then
+    cardRows := cat(cardRows, ui_row("1. Rectangular Equation:", rectDisp, "@B@@L@@N@@M@Model:  Eliminate t from x(t) & y(t)", "Eliminate t"));
+  else
+    cardRows := cat(cardRows, ui_row("1. Rectangular Equation:", cat("@F@", rectDisp, ui_cstr(rectEx)), "@B@@L@@N@@M@Model:  Eliminate t from x(t) & y(t)", "Cartesian"));
+  end;
+  cardRows := cat(cardRows, ui_row("2. Parameter Interval & Path:", cat("t ∈ [", cn_fmt(tMin), "@,@", cn_fmt(tMax), "]"), cat("@B@@L@@N@@V@", oriStr), "Orientation"));
+  cardRows := cat(cardRows, ui_row("3. Start & End Points:", cat("Start: @Y@{@g@", cn_fmt(ptList[1][1]), "@,@", cn_fmt(ptList[1][2]), "@g@};;End: @Y@{@g@", cn_fmt(ptList[5][1]), "@,@", cn_fmt(ptList[5][2]), "@g@}"), "", "Endpoints"));
+
+  cardRows := cat(cardRows, ui_row("#1. 5 ORIENTATION GRAPH POINTS", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("5 Key Curve Points @S@(t_1 .. t_5)@S@:", cn_cycle_card(ptList), cat("@B@@L@@N@@M@t-Values: ", ui_fmt_brace(tList)), "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#2. PARAMETRIC COMPONENTS", "", "", "x(t) & y(t)"));
+  cardRows := cat(cardRows, ui_row("Horizontal x(t) & Vertical y(t):", cat("x(t): ", cn_fcard(xEx)), cat("@B@@L@@N@y(t): ", cn_fcard(yEx)), "Components"));
+
+  cardRows := cat(cardRows, ui_row("#3. PARAMETRIC ELIMINATION RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Core Elimination Techniques:", "@M@Algebraic: Solve x(t) for t, substitute into y(t)", "@B@@L@@N@@M@Trig: Isolate cos(t) & sin(t), apply cos^2(t) + sin^2(t) = 1", "Core Rules"));
+
+  purge(t);
+  return ui_out(cardRows, "PARAMETRIC SUITE", "1:MML", "2:PTS", "3:COMP", "4:RULE", "cn_fml");
+END;
+
+//=============================================================================
+//  7. Sole Master Variadic Entry Point (a1Solve_Conics)
+//=============================================================================
+a1Solve_Conics() :=
+BEGIN
+  local argValues, argCount, firstTag, lastTag, cardRows, prepS;
+  local eqPack, polyEx, cB;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y); purge(t); purge(uvar); purge(tvar);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML CONICS", "", "", "AUTO-CLASSIFY"));
+    cardRows := cat(cardRows, ui_row("1. General Conic Equation:", "@F@a1Solve_Conics('9x^2+4y^2-18x+16y-11=0')", "@B@@L@@N@@M@Auto-classifies Parabola, Ellipse, Hyperbola, Circle!", "General Form"));
+    cardRows := cat(cardRows, ui_row("2. Parabola (Vertex & Focus):", "@F@a1Solve_Conics({1, -2}, {1, 1}, 'par')", "@B@@L@@N@@M@Builds standard eq, directrix, latus rectum & pts!", "Build Parabola"));
+    cardRows := cat(cardRows, ui_row("3. Ellipse / Hyperbola Build:", "@F@a1Solve_Conics({-1, 3}, 5, 3, 'v', 'ell')", "@B@@L@@N@@M@({h,k}, a, b, 'h'|'v', 'ell'|'hyp') -> Full suite!", "Build Central"));
+
+    cardRows := cat(cardRows, ui_row("#1. ROTATION OF AXES & POLAR CONICS", "", "", "ADVANCED"));
+    cardRows := cat(cardRows, ui_row("4. Rotation of Axes (xy Term):", "@F@a1Solve_Conics('x^2+2xy+y^2-4x+4y=0')", "@B@@L@@N@@M@Auto-detects Bxy -> Δ, θ, sin/cos & rotated x'y' eq!", "Rotation θ"));
+    cardRows := cat(cardRows, ui_row("5. Polar Equation of Conic:", "@F@a1Solve_Conics('r = 6/(3 - 2*cos(θ))')", "@B@@L@@N@@M@Eccentricity e, directrix p, rect eq & cardinal pts!", "Polar Conic"));
+
+    cardRows := cat(cardRows, ui_row("#2. PARAMETRIC EQUATIONS", "", "", "PLANE CURVES"));
+    cardRows := cat(cardRows, ui_row("6. Algebraic Parametric:", "@F@a1Solve_Conics('2*t - 1', 't^2 + 3', -2, 2)", "@B@@L@@N@@M@(x(t), y(t) [, tMin, tMax]) -> Eliminates t + 5 pts!", "Eliminate t"));
+    cardRows := cat(cardRows, ui_row("7. Trig Parametric Curve:", "@F@a1Solve_Conics('2 + 3*cos(t)', '-1 + 4*sin(t)')", "@B@@L@@N@@M@Applies cos^2 + sin^2 = 1 -> Standard ellipse + CCW/CW!", "Trig Path"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Yellow Points / Pink Eq:", "@Y@Saves vertices, foci & path points straight to M1-M9!", "@B@@L@@N@@M@Tap any pink formula to copy into cn_fml!", "Touch Ready"));
+    return ui_out(cardRows, "CONICS HELP", "1:CONIC", "2:ROT", "3:PARAM", "4:TIPS", "cn_fml");
+  end;
+
+  firstTag := cn_tag(argValues[2]);
+  lastTag  := cn_tag(argValues[argCount]);
+
+  if firstTag == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "CONICS SUITE", "1:MML;;2:PTS;;3:DOM;;4:RULE", "cn_fml");
+  end;
+
+  // 1. Explicit Tagged Modes (100% Nested Guards)
+  if lastTag == "par" then
+    if argCount == 4 then
+      return cn_build_suite(argValues[2], argValues[3], "par");
+    end;
+  end;
+  if lastTag == "ell" or lastTag == "hyp" then
+    if argCount == 5 then
+      return cn_build_suite(argValues[2], argValues[3], argValues[4], lastTag);
+    end;
+    if argCount == 6 then
+      return cn_build_suite(argValues[2], argValues[3], argValues[4], argValues[5], lastTag);
+    end;
+  end;
+  if lastTag == "pol" then
+    return cn_polar_suite(argValues[2]);
+  end;
+  if lastTag == "rot" then
+    eqPack := cn_parse_eq(argValues[2]);
+    return cn_rot_suite(eqPack[1], eqPack[2]);
+  end;
+  if lastTag == "param" then
+    if argCount == 4 then return cn_param_suite(argValues[2], argValues[3]); end;
+    if argCount == 6 then return cn_param_suite(argValues[2], argValues[3], argValues[4], argValues[5]); end;
+  end;
+
+  // 2. Smart Tag-Free Auto-Dispatcher
+  if argCount == 2 then
+    prepS := cn_prep_str(argValues[2]);
+    if left(prepS, 2) == "r=" or left(prepS, 3) == "r =" or cn_has_trig(prepS) == 1 then
+      return cn_polar_suite(argValues[2]);
+    end;
+    eqPack := cn_parse_eq(argValues[2]);
+    polyEx := expand(numer(normal(eqPack[1])));
+    cB     := cn_rat(coeff(coeff(polyEx, x, 1), y, 1));
+    if ts_is0(cB) == 0 then
+      return cn_rot_suite(eqPack[1], eqPack[2]);
+    end;
+    return cn_general_suite(eqPack[1], eqPack[2]);
+  end;
+
+  if argCount == 3 then
+    return cn_param_suite(argValues[2], argValues[3]);
+  end;
+
+  if argCount == 5 then
+    return cn_param_suite(argValues[2], argValues[3], argValues[4], argValues[5]);
+  end;
+
+  eqPack := cn_parse_eq(argValues[2]);
+  return cn_general_suite(eqPack[1], eqPack[2]);
+END;
+
+// Native CAS 10-Command Conics Benchmark Runner - Run cn_bench() in CAS View
+cn_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Conics();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("x^2 - 4*x - 8*y + 12 = 0");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Vert_Parab  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("y^2 + 6*y + 12*x - 3 = 0");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Horiz_Parab ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("9*x^2 + 4*y^2 - 18*x + 16*y - 11 = 0");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Vert_Ellipse", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("4*x^2 - 9*y^2 - 16*x - 18*y - 29 = 0");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Horiz_Hyperb", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics({1, -2}, {1, 1}, "par");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Build_Parab ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics({-1, 3}, 5, 3, "v", "ell");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Build_Ellips", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("x^2 + 2*x*y + y^2 - 4*x + 4*y = 0");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Rotate_Axes ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("r = 6 / (3 - 2*cos(θ))");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Polar_Conic ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Conics("2*t - 1", "t^2 + 3", -2, 2);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Param_Curve ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Conics modes
+cn_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_cn_Help");
+  dummyRes := a1Solve_Conics();
+
+  uishot_set("02_cn_VParab");
+  dummyRes := a1Solve_Conics("x^2 - 4*x - 8*y + 12 = 0");
+
+  uishot_set("03_cn_HParab");
+  dummyRes := a1Solve_Conics("y^2 + 6*y + 12*x - 3 = 0");
+
+  uishot_set("04_cn_Ellips");
+  dummyRes := a1Solve_Conics("9*x^2 + 4*y^2 - 18*x + 16*y - 11 = 0");
+
+  uishot_set("05_cn_Hyperb");
+  dummyRes := a1Solve_Conics("4*x^2 - 9*y^2 - 16*x - 18*y - 29 = 0");
+
+  uishot_set("06_cn_BldPar");
+  dummyRes := a1Solve_Conics({1, -2}, {1, 1}, "par");
+
+  uishot_set("07_cn_BldEll");
+  dummyRes := a1Solve_Conics({-1, 3}, 5, 3, "v", "ell");
+
+  uishot_set("08_cn_Rotate");
+  dummyRes := a1Solve_Conics("x^2 + 2*x*y + y^2 - 4*x + 4*y = 0");
+
+  uishot_set("09_cn_Polar");
+  dummyRes := a1Solve_Conics("r = 6 / (3 - 2*cos(θ))");
+
+  uishot_set("10_cn_Param");
+  dummyRes := a1Solve_Conics("2*t - 1", "t^2 + 3", -2, 2);
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

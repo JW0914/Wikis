@@ -1,0 +1,317 @@
+//=============================================================================
+//   HP Prime G2 | h0Hw_Diag.hpppl (v1.2)
+//   Pure Home PPL Hardware & NAND Persistence Diagnostic (0 B in CAS Vars)
+//   v1.2 - Adds Bounded 1.00 MB (16 x 65,568 B) Multi-File AFiles Test
+//          Streams 1 Chunk at a Time to Keep Home PPL RAM Flat
+//   Strict Rules - Max 6 Locals Per Line | Pure Home PPL | Zero GROB Usage
+//=============================================================================
+
+// Generates a random 2-letter uppercase Tag ID (AA..ZZ)
+h0_rand_tag()
+BEGIN
+  RETURN CHAR(RANDINT(65, 90)) + CHAR(RANDINT(65, 90));
+END;
+
+// Formats integer 1..16 as 2-digit string "01".."16"
+h0_pad2(num_val)
+BEGIN
+  IF num_val < 10 THEN RETURN "0" + STRING(num_val); END;
+  RETURN STRING(num_val);
+END;
+
+// Builds deterministic 252-byte payload for quick AFiles persistence check
+h0_make_252(tag_id)
+BEGIN
+  LOCAL pat_16, body_s, k_idx;
+  pat_16 := "0123456789ABCDEF";
+  body_s := "";
+  FOR k_idx FROM 1 TO 14 DO
+    body_s := body_s + pat_16;
+  END;
+  RETURN "HWDIAG:" + tag_id + ":OK" + body_s + "01234567" + ":" + tag_id + ":END!";
+END;
+
+// Builds deterministic 65,568-byte (~64 KB) payload for bounded 1 MB NAND test
+h0_make_64k(tag_id, idx_str)
+BEGIN
+  LOCAL blk_s, k_idx, hdr_s, ftr_s;
+  blk_s := "0123456789ABCDEFfedcba9876543210GHIJKLMNOPQRSTUVwxyz0123456789+/";
+  FOR k_idx FROM 1 TO 10 DO
+    blk_s := blk_s + blk_s;
+  END;
+  hdr_s := "HWT:" + tag_id + ":" + idx_str + ":BEGIN!";
+  ftr_s := "!END:" + idx_str + ":" + tag_id + ":HWT!!";
+  RETURN hdr_s + blk_s + ftr_s;
+END;
+
+// Option 1: Unplugged CPU ALU + RAM 2000-List Benchmark
+h0_cpu_ram()
+BEGIN
+  LOCAL t0, cpu_ms, acc_val, k_idx, ram_ms, err_cnt;
+  LOCAL ram_lst;
+
+  t0      := TICKS;
+  acc_val := 0;
+  FOR k_idx FROM 1 TO 25000 DO
+    acc_val := acc_val + (k_idx MOD 97);
+  END;
+  cpu_ms := TICKS - t0;
+
+  t0      := TICKS;
+  ram_lst := MAKELIST(k_idx * 3 - 7, k_idx, 1, 2000);
+  err_cnt := 0;
+  FOR k_idx FROM 1 TO 2000 DO
+    IF ram_lst(k_idx) <> (k_idx * 3 - 7) THEN
+      err_cnt := err_cnt + 1;
+    END;
+  END;
+  ram_ms  := TICKS - t0;
+  ram_lst := {};
+
+  MSGBOX(
+    "CPU ALU: " + cpu_ms + " ms (Sum: " + acc_val + ")" + CHAR(10) +
+    "RAM 2000-List: " + ram_ms + " ms | Err: " + err_cnt
+  );
+  RETURN "Done";
+END;
+
+// Option 2: Small 252 B NAND Write + Immediate Verify
+h0_small_write()
+BEGIN
+  LOCAL tag_id, pay_s, t0, wr_ms, rd_s, ok_flag;
+  tag_id  := h0_rand_tag();
+  pay_s   := h0_make_252(tag_id);
+  ok_flag := 0;
+  t0      := TICKS;
+  IFERR
+    AFiles("hw_test.txt") := pay_s;
+    wr_ms := TICKS - t0;
+    rd_s  := AFiles("hw_test.txt");
+    IF (TYPE(rd_s) == 2) AND (rd_s == pay_s) THEN ok_flag := 1; END;
+  THEN
+    wr_ms := TICKS - t0;
+  END;
+  IF ok_flag == 1 THEN
+    MSGBOX(
+      "NAND WRITE + VERIFY: OK" + CHAR(10) +
+      "Tag ID: " + tag_id + " (record this!)" + CHAR(10) +
+      "Size: " + DIM(pay_s) + " B | Write: " + wr_ms + " ms"
+    );
+  ELSE
+    MSGBOX("NAND WRITE FAILED (" + wr_ms + " ms)");
+  END;
+  RETURN "Done";
+END;
+
+// Option 3: Small 252 B NAND Read + Integrity Verify
+h0_small_read()
+BEGIN
+  LOCAL t0, rd_ms, rd_s, rd_type, tag_id, exp_s;
+  t0      := TICKS;
+  rd_type := -2;
+  rd_s    := "";
+  IFERR
+    rd_s    := AFiles("hw_test.txt");
+    rd_type := TYPE(rd_s);
+  THEN
+    rd_type := -2;
+  END;
+  rd_ms := TICKS - t0;
+
+  IF rd_type <> 2 THEN
+    MSGBOX("NAND READ: FILE NOT FOUND" + CHAR(10) + "(Read TYPE: " + rd_type + ")");
+    RETURN "Done";
+  END;
+  IF DIM(rd_s) < 12 THEN
+    MSGBOX("NAND READ: CORRUPT / TRUNCATED" + CHAR(10) + "Size: " + DIM(rd_s) + " / 252 B");
+    RETURN "Done";
+  END;
+
+  tag_id := MID(rd_s, 8, 2);
+  exp_s  := h0_make_252(tag_id);
+  IF rd_s == exp_s THEN
+    MSGBOX(
+      "NAND READ: OK (" + rd_ms + " ms)" + CHAR(10) +
+      "Tag ID: " + tag_id + " | Size: " + DIM(rd_s) + " / 252 B" + CHAR(10) +
+      "Integrity: EXACT MATCH"
+    );
+  ELSE
+    MSGBOX(
+      "NAND READ: MISMATCH (" + rd_ms + " ms)" + CHAR(10) +
+      "Tag ID: " + tag_id + " | Size: " + DIM(rd_s) + " / 252 B"
+    );
+  END;
+  RETURN "Done";
+END;
+
+// Option 4: Small 252 B NAND Delete
+h0_small_del()
+BEGIN
+  LOCAL ok_flag;
+  ok_flag := 0;
+  IFERR
+    DelAFiles("hw_test.txt");
+    ok_flag := 1;
+  THEN
+    ok_flag := 0;
+  END;
+  IF ok_flag == 1 THEN
+    MSGBOX("Deleted hw_test.txt from AFiles." + CHAR(10) + "Run Shift+Off -> ON+SYMB -> Option 3 to confirm.");
+  ELSE
+    MSGBOX("hw_test.txt not found or delete failed.");
+  END;
+  RETURN "Done";
+END;
+
+// Option 5: Bounded 1.00 MB (16 x 65,568 B) Multi-File Write + Immediate Verify
+h0_1mb_write()
+BEGIN
+  LOCAL tag_id, f_idx, idx_s, f_name, pay_s, rd_s;
+  LOCAL t0, tot_ms, ok_cnt, fail_i;
+
+  tag_id := h0_rand_tag();
+  ok_cnt := 0;
+  fail_i := 0;
+  t0     := TICKS;
+
+  FOR f_idx FROM 1 TO 16 DO
+    idx_s  := h0_pad2(f_idx);
+    f_name := "hwt_" + idx_s + ".txt";
+    pay_s  := h0_make_64k(tag_id, idx_s);
+    IFERR
+      AFiles(f_name) := pay_s;
+      rd_s           := AFiles(f_name);
+      IF (TYPE(rd_s) == 2) AND (rd_s == pay_s) THEN
+        ok_cnt := ok_cnt + 1;
+      ELSE
+        IF fail_i == 0 THEN fail_i := f_idx; END;
+      END;
+    THEN
+      IF fail_i == 0 THEN fail_i := f_idx; END;
+    END;
+    pay_s := "";
+    rd_s  := "";
+  END;
+
+  tot_ms := TICKS - t0;
+  IF ok_cnt == 16 THEN
+    MSGBOX(
+      "1 MB WRITE + VERIFY: OK (16 / 16)" + CHAR(10) +
+      "Tag ID: " + tag_id + " (record this!)" + CHAR(10) +
+      "Total: 1,049,088 B | Time: " + tot_ms + " ms"
+    );
+  ELSE
+    MSGBOX(
+      "1 MB WRITE FAILED: " + ok_cnt + " / 16 OK" + CHAR(10) +
+      "First Fail: hwt_" + h0_pad2(fail_i) + ".txt (" + tot_ms + " ms)"
+    );
+  END;
+  RETURN "Done";
+END;
+
+// Option 6: Bounded 1.00 MB Multi-File Read + Integrity Verify (Post-Sleep/Reboot)
+h0_1mb_read()
+BEGIN
+  LOCAL f_idx, idx_s, f_name, rd_s, exp_s, tag_id;
+  LOCAL t0, tot_ms, ok_cnt, miss_cnt, bad_i;
+
+  ok_cnt   := 0;
+  miss_cnt := 0;
+  bad_i    := 0;
+  tag_id   := "";
+  t0       := TICKS;
+
+  FOR f_idx FROM 1 TO 16 DO
+    idx_s  := h0_pad2(f_idx);
+    f_name := "hwt_" + idx_s + ".txt";
+    rd_s   := "";
+    IFERR
+      rd_s := AFiles(f_name);
+      IF TYPE(rd_s) <> 2 THEN
+        miss_cnt := miss_cnt + 1;
+      ELSE
+        IF DIM(rd_s) >= 16 THEN
+          IF tag_id == "" THEN tag_id := MID(rd_s, 5, 2); END;
+          exp_s := h0_make_64k(tag_id, idx_s);
+          IF rd_s == exp_s THEN
+            ok_cnt := ok_cnt + 1;
+          ELSE
+            IF bad_i == 0 THEN bad_i := f_idx; END;
+          END;
+        ELSE
+          IF bad_i == 0 THEN bad_i := f_idx; END;
+        END;
+      END;
+    THEN
+      miss_cnt := miss_cnt + 1;
+    END;
+    rd_s  := "";
+    exp_s := "";
+  END;
+
+  tot_ms := TICKS - t0;
+  IF miss_cnt == 16 THEN
+    MSGBOX("1 MB READ: ALL 16 FILES NOT FOUND" + CHAR(10) + "(Clean Delete Confirmed | " + tot_ms + " ms)");
+    RETURN "Done";
+  END;
+  IF ok_cnt == 16 THEN
+    MSGBOX(
+      "1 MB READ: EXACT MATCH (16 / 16)" + CHAR(10) +
+      "Tag ID: " + tag_id + " | Size: 1,049,088 B" + CHAR(10) +
+      "Read + Verify Time: " + tot_ms + " ms"
+    );
+  ELSE
+    MSGBOX(
+      "1 MB READ ISSUE: " + ok_cnt + "/16 OK | " + miss_cnt + " Missing" + CHAR(10) +
+      "Tag ID: " + tag_id + " | First Bad: #" + bad_i + " (" + tot_ms + " ms)"
+    );
+  END;
+  RETURN "Done";
+END;
+
+// Option 7: Bounded 1.00 MB Multi-File Cleanup (Deletes hwt_01..hwt_16)
+h0_1mb_del()
+BEGIN
+  LOCAL f_idx, f_name, del_cnt;
+  del_cnt := 0;
+  FOR f_idx FROM 1 TO 16 DO
+    f_name := "hwt_" + h0_pad2(f_idx) + ".txt";
+    IFERR
+      DelAFiles(f_name);
+      del_cnt := del_cnt + 1;
+    THEN
+    END;
+  END;
+  MSGBOX(
+    "Deleted " + del_cnt + " / 16 test files from AFiles." + CHAR(10) +
+    "Run Shift+Off -> ON+SYMB -> Option 6 to confirm 0 ghosts."
+  );
+  RETURN "Done";
+END;
+
+// Main Menu Entry Point
+EXPORT h0Hw_Diag()
+BEGIN
+  LOCAL pick_id;
+  pick_id := 1;
+  IF CHOOSE(
+    pick_id,
+    "HW Diag v1.2 (Pure Home PPL)",
+    "1: CPU ALU + RAM 2000-List",
+    "2: Small NAND Write (252 B)",
+    "3: Small NAND Verify (252 B)",
+    "4: Small NAND Delete (252 B)",
+    "5: 1 MB NAND Write (16 x 64 KB)",
+    "6: 1 MB NAND Verify (16 x 64 KB)",
+    "7: 1 MB NAND Delete (16 Files)"
+  ) THEN
+    IF pick_id == 1 THEN RETURN h0_cpu_ram(); END;
+    IF pick_id == 2 THEN RETURN h0_small_write(); END;
+    IF pick_id == 3 THEN RETURN h0_small_read(); END;
+    IF pick_id == 4 THEN RETURN h0_small_del(); END;
+    IF pick_id == 5 THEN RETURN h0_1mb_write(); END;
+    IF pick_id == 6 THEN RETURN h0_1mb_read(); END;
+    IF pick_id == 7 THEN RETURN h0_1mb_del(); END;
+  END;
+  RETURN "Cancelled";
+END;

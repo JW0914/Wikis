@@ -1,0 +1,336 @@
+//=============================================================================
+//   HP Prime G2 | a00System_Maintenance.hpppl (v2.0)
+//   Unified Env Sanitizer, Memory Cleaner & Hardened CAS Auto-Recompiler
+//   Modes:
+//     1: Quick Env Reset (Flags + Safe CAS Var Purge; keeps Suites & M0-M9)
+//     2: Safe Scratch Clean + Env (Home M/L/A-Z/Z/G + Env Reset; keeps Suites)
+//     3: Recompile Single CAS Suite (Pick 1 file; zero writes to others)
+//     4: Clean CAS Restart + Recompile All CAS (Skips pure Home PPL scripts)
+//     5: Full Wipe (Home/HVars/CAS) + Recompile All CAS + Env Reset
+//   Safety Guards:
+//     - Verifies TYPE == 2 and DIM > 0 before Programs(name) := src (never "")
+//     - Content-based self-exclusion (SM_SELF_GUARD) works under any filename
+//     - Skips active App programs ((App)) and pure Home PPL scripts (no CAS)
+//     - Wraps all Programs(), HVars, and CAS() calls in IFERR
+//   Strict Rules - Max 6 Locals Per Line
+//=============================================================================
+
+// Instant CAS & Home Environment Sanitizer (merged from a0Reset_Env)
+// Preserves all compiled CAS functions and reserved constants e, i, I
+sm_reset_env()
+BEGIN
+  HAngle := 0;
+  IFERR
+    CAS("approx_mode := 0");
+    CAS("angle_radian := 1");
+    CAS("complex_mode := 0");
+    CAS("complex_variables := 0");
+  THEN
+  END;
+
+  // 1. Purge all 24 non-constant lowercase symbolic letters (excludes e, i)
+  IFERR
+    CAS("purge(a, b, c, d, f, g, h, j, k, l, m, n, o, p, q, r, s, t, u, v, w, x, y, z)");
+  THEN
+  END;
+
+  // 2. Purge all 25 safe uppercase CAS shadow variables (excludes I)
+  IFERR
+    CAS("purge(A, B, C, D, E, F, G, H, J, K, L, M, N, O, P, Q, R, S, T, U, V, W, X, Y, Z)");
+  THEN
+  END;
+
+  // 3. Purge Greek trig symbols, temp script vars & suite *_fml copy buffers
+  IFERR
+    CAS("purge(α, β, θ, ω, φ, phi, pivar, uvar, tvar, rvar, svar, vvar, ivar, jvar, kvar)");
+    CAS("purge(y_tmp, xv, yv, A0, u0, x0, y0, x1, y1, x2, y2)");
+    CAS("purge(af_fml, al_fml, at_fml, ba_fml, bd_fml, bp_fml, bt_fml)");
+    CAS("purge(ca_fml, cn_fml, ds_fml, pl_fml, sy_fml, tr_fml, vc_fml, cas_fml)");
+  THEN
+  END;
+
+  // 4. Force exact symbolic radian mode and clear CAS return buffer
+  HAngle := 0;
+  IFERR
+    CAS("approx_mode := 0");
+    CAS("angle_radian := 1");
+    CAS("complex_mode := 0");
+    CAS("complex_variables := 0");
+    CAS("0");
+  THEN
+  END;
+END;
+
+// Resets Home built-in storage and optionally deletes standalone HVars
+sm_clear_home(wipe_hvars)
+BEGIN
+  LOCAL hv_list, hv_cnt, idx_k, del_cnt;
+
+  M0 := [[0]]; M1 := [[0]]; M2 := [[0]]; M3 := [[0]]; M4 := [[0]];
+  M5 := [[0]]; M6 := [[0]]; M7 := [[0]]; M8 := [[0]]; M9 := [[0]];
+
+  L0 := {}; L1 := {}; L2 := {}; L3 := {}; L4 := {};
+  L5 := {}; L6 := {}; L7 := {}; L8 := {}; L9 := {};
+
+  A := 0; B := 0; C := 0; D := 0; E := 0; F := 0; G := 0; H := 0; I := 0;
+  J := 0; K := 0; L := 0; M := 0; N := 0; O := 0; P := 0; Q := 0; R := 0;
+  S := 0; T := 0; U := 0; V := 0; W := 0; X := 0; Y := 0; Z := 0; θ := 0;
+
+  Z0 := 0; Z1 := 0; Z2 := 0; Z3 := 0; Z4 := 0;
+  Z5 := 0; Z6 := 0; Z7 := 0; Z8 := 0; Z9 := 0;
+
+  DIMGROB_P(G1, 1, 1, 0); DIMGROB_P(G2, 1, 1, 0); DIMGROB_P(G3, 1, 1, 0);
+  DIMGROB_P(G4, 1, 1, 0); DIMGROB_P(G5, 1, 1, 0); DIMGROB_P(G6, 1, 1, 0);
+  DIMGROB_P(G7, 1, 1, 0); DIMGROB_P(G8, 1, 1, 0); DIMGROB_P(G9, 1, 1, 0);
+
+  del_cnt := 0;
+  IF wipe_hvars == 1 THEN
+    IFERR
+      hv_list := HVars;
+      hv_cnt  := SIZE(hv_list);
+      IF hv_cnt > 0 THEN
+        FOR idx_k FROM 1 TO hv_cnt DO
+          IFERR
+            DelHVars(hv_list(idx_k));
+            del_cnt := del_cnt + 1;
+          THEN
+          END;
+        END;
+      END;
+    THEN
+    END;
+  END;
+
+  RETURN del_cnt;
+END;
+
+// Guarded single-program recompiler: returns {status, elapsed_ms}
+// status: 1 = compiled OK, 2 = skipped (self or pure Home PPL), 0 = empty, -1 = error
+sm_compile_one(p_name)
+BEGIN
+  LOCAL src_str, t_start, dt_ms;
+
+  src_str := "";
+  t_start := TICKS;
+
+  IFERR
+    src_str := Programs(p_name);
+  THEN
+    RETURN {0, TICKS - t_start};
+  END;
+
+  // Hard deletion guard: NEVER assign an empty string to Programs(p_name)
+  IF (TYPE(src_str) <> 2) OR (DIM(src_str) <= 0) THEN
+    RETURN {0, TICKS - t_start};
+  END;
+
+  // Name-independent self-exclusion guard
+  IF INSTRING(src_str, "SM_SELF_GUARD") > 0 THEN
+    RETURN {2, 0};
+  END;
+
+  // CAS-only gate: skip pure Home PPL utilities (zero flash writes)
+  IF (INSTRING(src_str, "#cas") == 0) AND (INSTRING(src_str, "#CAS") == 0) THEN
+    PRINT("  SKIP " + p_name + " (Home PPL only)");
+    RETURN {2, 0};
+  END;
+
+  IFERR
+    Programs(p_name) := src_str;
+    dt_ms := TICKS - t_start;
+    PRINT("  OK   " + p_name + " (" + dt_ms + " ms)");
+    RETURN {1, dt_ms};
+  THEN
+    dt_ms := TICKS - t_start;
+    PRINT("  ERR  " + p_name + " (" + dt_ms + " ms)");
+    RETURN {-1, dt_ms};
+  END;
+END;
+
+// Single-program interactive recompiler (only lists CAS suites)
+sm_recompile_one_pick()
+BEGIN
+  LOCAL prog_list, p_cnt, idx_k, p_name, src_str, cas_list;
+  LOCAL pick_idx, res_pair, target_name;
+
+  cas_list := {};
+  IFERR
+    prog_list := Programs;
+  THEN
+    RETURN "Error: Could not read Programs catalog.";
+  END;
+
+  p_cnt := SIZE(prog_list);
+  IF p_cnt == 0 THEN
+    RETURN "No programs found.";
+  END;
+
+  FOR idx_k FROM 1 TO p_cnt DO
+    p_name := prog_list(idx_k);
+    IF (TYPE(p_name) == 2) AND (DIM(p_name) > 0) THEN
+      IF INSTRING(p_name, "(App)") == 0 THEN
+        src_str := "";
+        IFERR src_str := Programs(p_name); THEN END;
+        IF (TYPE(src_str) == 2) AND (DIM(src_str) > 0) THEN
+          IF INSTRING(src_str, "SM_SELF_GUARD") == 0 THEN
+            IF (INSTRING(src_str, "#cas") > 0) OR (INSTRING(src_str, "#CAS") > 0) THEN
+              cas_list := CONCAT(cas_list, {p_name});
+            END;
+          END;
+        END;
+      END;
+    END;
+  END;
+
+  IF SIZE(cas_list) == 0 THEN
+    RETURN "No CAS Suites found.";
+  END;
+
+  pick_idx := 1;
+  IF CHOOSE(pick_idx, "Recompile Single CAS Suites", cas_list) == 0 THEN
+    RETURN "Canceled";
+  END;
+
+  target_name := cas_list(pick_idx);
+  PRINT();
+  PRINT("=== SINGLE CAS RECOMPILE ===");
+  res_pair := sm_compile_one(target_name);
+  IF res_pair(1) == 1 THEN
+    RETURN "Compiled: " + target_name + " (" + res_pair(2) + " ms)";
+  END;
+  RETURN "Failed/Skipped: " + target_name + " (" + res_pair(2) + " ms)";
+END;
+
+// Ordered offline recompiler: Pass 1 = a00All_References*, Pass 2 = all other CAS
+sm_recompile_all()
+BEGIN
+  LOCAL prog_list, p_cnt, idx_k, p_name, up_name, res_pair;
+  LOCAL ok_cnt, err_cnt, skip_cnt, t_all, tot_ms;
+
+  ok_cnt   := 0;
+  err_cnt  := 0;
+  skip_cnt := 0;
+  t_all    := TICKS;
+
+  PRINT();
+  PRINT("=== OFFLINE CAS SUITE RECOMPILE ===");
+
+  IFERR
+    prog_list := Programs;
+  THEN
+    RETURN "Error: Could not read Programs catalog.";
+  END;
+
+  p_cnt := SIZE(prog_list);
+  IF p_cnt == 0 THEN
+    RETURN "No programs found.";
+  END;
+
+  // Pass 1: Compile shared UI + CAS micro-core first
+  PRINT("[Pass 1: Shared Core]");
+  FOR idx_k FROM 1 TO p_cnt DO
+    p_name := prog_list(idx_k);
+    IF (TYPE(p_name) == 2) AND (DIM(p_name) > 0) THEN
+      up_name := UPPER(p_name);
+      IF (INSTRING(up_name, "A00ALL_REFERENCES") > 0) AND
+         (INSTRING(p_name, "(App)") == 0) THEN
+        res_pair := sm_compile_one(p_name);
+        IF res_pair(1) == 1 THEN ok_cnt := ok_cnt + 1; END;
+        IF (res_pair(1) == 0) OR (res_pair(1) == 2) THEN skip_cnt := skip_cnt + 1; END;
+        IF res_pair(1) == -1 THEN err_cnt := err_cnt + 1; END;
+      END;
+    END;
+  END;
+
+  // Pass 2: Compile all remaining CAS suites (skips self, App & Home PPL)
+  PRINT("[Pass 2: CAS Solver & Builder Suites]");
+  FOR idx_k FROM 1 TO p_cnt DO
+    p_name := prog_list(idx_k);
+    IF (TYPE(p_name) == 2) AND (DIM(p_name) > 0) THEN
+      up_name := UPPER(p_name);
+      IF (INSTRING(up_name, "A00ALL_REFERENCES") == 0) AND
+         (INSTRING(p_name, "(App)") == 0) THEN
+        res_pair := sm_compile_one(p_name);
+        IF res_pair(1) == 1 THEN ok_cnt := ok_cnt + 1; END;
+        IF (res_pair(1) == 0) OR (res_pair(1) == 2) THEN skip_cnt := skip_cnt + 1; END;
+        IF res_pair(1) == -1 THEN err_cnt := err_cnt + 1; END;
+      END;
+    END;
+  END;
+
+  tot_ms := TICKS - t_all;
+  PRINT("------------------------------------");
+  PRINT("DONE: " + ok_cnt + " OK, " + err_cnt + " ERR, " + skip_cnt + " SKIP (" + tot_ms + " ms)");
+
+  RETURN "Compiled: " + ok_cnt + " OK | " + err_cnt + " ERR | " +
+         skip_cnt + " SKIP | " + tot_ms + " ms";
+END;
+
+// Sole Master Entry Point
+EXPORT a00System_Maintenance()
+BEGIN
+  LOCAL pick_mode, hv_del, msg_out;
+
+  pick_mode := 1;
+  REPEAT
+    IF CHOOSE(pick_mode, "HP Prime G2 Maintenance (v2.0)",
+              "1: Env Reset (Flags + CAS Vars)",
+              "2: Safe Clean + CAS Env Reset",
+              " ",
+              "3: Recompile Single CAS Suites",
+              "4: CAS Restart + Recompile All",
+              " ",
+              "5: Full Wipe + Recompile All") == 0 THEN
+      RETURN "Canceled";
+    END;
+  UNTIL (pick_mode <> 3) AND (pick_mode <> 4) AND (pick_mode <> 7);
+
+  IF pick_mode == 1 THEN
+    sm_reset_env();
+    MSGBOX("Env Reset Done!" + CHAR(10) +
+           "Flags set to Exact Radians." + CHAR(10) +
+           "Safe CAS Vars purged (Suites & M0-M9 kept).");
+    RETURN "Env Reset Done";
+  END;
+
+  IF pick_mode == 2 THEN
+    sm_clear_home(0);
+    sm_reset_env();
+    MSGBOX("Safe Scratch Clean Done!" + CHAR(10) +
+           "Cleared Home M/L/A-Z/Z/G + CAS Vars." + CHAR(10) +
+           "Exact Radians set; CAS Suites kept.");
+    RETURN "Safe Clean + Env Done";
+  END;
+
+  IF pick_mode == 5 THEN
+    msg_out := sm_recompile_one_pick();
+    IF msg_out <> "Canceled" THEN
+      sm_reset_env();
+      MSGBOX("Single Recompile Done!" + CHAR(10) + msg_out);
+    END;
+    RETURN msg_out;
+  END;
+
+  IF pick_mode == 6 THEN
+    IFERR CAS("restart"); THEN END;
+    WAIT(0.1);
+    msg_out := sm_recompile_all();
+    sm_reset_env();
+    MSGBOX("Clean CAS Recompile Done!" + CHAR(10) + msg_out);
+    RETURN msg_out;
+  END;
+
+  // Mode 5: Full Wipe + CAS Restart + Ordered CAS Auto-Recompile + Env Reset
+  IF pick_mode == 8 THEN
+    hv_del := sm_clear_home(1);
+    IFERR CAS("restart"); THEN END;
+    WAIT(0.1);
+    msg_out := sm_recompile_all();
+    sm_reset_env();
+    MSGBOX("Full Wipe + Recompile Done!" + CHAR(10) +
+           "Cleared Home, " + hv_del + " HVars & CAS." + CHAR(10) + msg_out);
+    RETURN msg_out;
+  END;
+
+  RETURN "Canceled";
+END;

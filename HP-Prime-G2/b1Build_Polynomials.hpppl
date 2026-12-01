@@ -1,0 +1,2656 @@
+//=============================================================================
+//   HP Prime G2 | b1Build_Polynomials.hpppl (v3.2)
+//   Master Polynomial, Zeros, Vertex, Revenue & IVT Suite
+//   Clean-Room 3.2 - UI v12.4 | Zero Calculus | Over-Q Radical Recombiner
+//                         Aligned (M = ...) Column & Sequential Zero 1..N
+//                         Paginated Nested-Radical Cards (< 189px) for IVT
+//                         Quadratic Max/Min (y) vs x = h | Split End Behavior
+//                         Standard #0. MML | 38-Ch Flat Banners | Red NONE
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Polynomial-Specific Input Detectors, Parsers & Factor Formatters
+//=============================================================================
+
+// Inspects a {} list to auto-detect nested {root, mult} pairs or complex i roots
+bp_is_zlist() :=
+BEGIN
+  local argValues, itemList, itemIndex, parsedValue;
+  approx_mode := 0;
+  argValues := args;
+  itemList  := argValues[2];
+  if type(itemList) != DOM_LIST then return 0; end;
+  if size(itemList) == 0 then return 0; end;
+  for itemIndex from 1 to size(itemList) do
+    if type(itemList[itemIndex]) == DOM_LIST then return 1; end;
+    parsedValue := ts_ex(itemList[itemIndex]);
+    if ts_is0(im(parsedValue)) == 0 then return 1; end;
+  end;
+  return 0;
+END;
+
+// Checks whether a 2-element list {x0, y0} is a valid real coordinate pair
+bp_is_pt2() :=
+BEGIN
+  local argValues, pointList;
+  approx_mode := 0;
+  argValues := args;
+  pointList := argValues[2];
+  if type(pointList) != DOM_LIST then return 0; end;
+  if size(pointList) != 2 then return 0; end;
+  if type(pointList[1]) == DOM_LIST or type(pointList[2]) == DOM_LIST then return 0; end;
+  if has(ts_ex(pointList[1]), x) > 0 or has(ts_ex(pointList[2]), x) > 0 then return 0; end;
+  return 1;
+END;
+
+// Checks whether an argument is a polynomial expression or string containing x
+bp_is_xpoly() :=
+BEGIN
+  local argValues, rawValue, polyExpression, degreeValue;
+  approx_mode := 0;
+  argValues := args;
+  rawValue  := argValues[2];
+  if type(rawValue) == DOM_LIST or type(rawValue) == DOM_INT or type(rawValue) == DOM_RAT or type(rawValue) == DOM_FLOAT then
+    return 0;
+  end;
+  polyExpression := bp_parse(rawValue);
+  if has(polyExpression, x) == 0 then return 0; end;
+  degreeValue := degree(polyExpression, x);
+  if type(degreeValue) == DOM_INT then
+    if degreeValue >= 1 then return 1; end;
+  end;
+  return 0;
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+bp_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := fmt_num(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+// Routes standard Polynomial cards into shared a00All_References uiview
+bp_out() :=
+BEGIN
+  local argValues;
+  approx_mode := 0;
+  argValues := args;
+  return ui_out(argValues[2], "POLYNOMIAL SUITE", "1:MML", "2:POLY", "3:ZERO", "4:DIV", "bp_fml");
+END;
+
+// Generates Descartes Rule downward-by-2 sequence down to 0 or 1
+bp_desc() :=
+BEGIN
+  local argValues, countValue, sequenceString;
+  approx_mode := 0;
+  argValues := args;
+  countValue := argValues[2];
+  sequenceString := "";
+  while countValue >= 0 do
+    if sequenceString == "" then
+      sequenceString := fmt_num(countValue);
+    else
+      sequenceString := cat(sequenceString, "@,@", fmt_num(countValue));
+    end;
+    countValue := countValue - 2;
+  end;
+  return sequenceString;
+END;
+
+// Parses polynomial from {} coeff list, string equation, or symbolic expression
+bp_parse() :=
+BEGIN
+  local argValues, itemIndex, rawInput, cleanString, polyExpression, opHead;
+  approx_mode := 0;
+  purge(x);
+  argValues := args;
+  if size(argValues) < 2 then return x; end;
+  rawInput := argValues[2];
+  if type(rawInput) == DOM_INT or type(rawInput) == DOM_RAT or type(rawInput) == DOM_FLOAT then
+    return exact(ts_ex(rawInput));
+  end;
+  if type(rawInput) == DOM_LIST then
+    polyExpression := 0;
+    for itemIndex from 1 to size(rawInput) do
+      polyExpression := normal(polyExpression * x + exact(ts_ex(rawInput[itemIndex])));
+    end;
+    approx_mode := 0;
+    return polyExpression;
+  end;
+  cleanString := "";
+  if type(rawInput) == DOM_STRING then
+    cleanString := rawInput;
+  else
+    if type(rawInput) == DOM_SYMBOLIC then
+      opHead := cat("", part(rawInput, 0));
+      if opHead == "quote" or opHead == "QUOTE" then
+        cleanString := cat("", part(rawInput, 1));
+      end;
+    end;
+  end;
+  if cleanString != "" then
+    if inString(cleanString, "(x)") > 0 then
+      cleanString := ts_swap_all(cleanString, "f(x)=", "");  cleanString := ts_swap_all(cleanString, "f(x) =", "");
+      cleanString := ts_swap_all(cleanString, "P(x)=", "");  cleanString := ts_swap_all(cleanString, "P(x) =", "");
+      cleanString := ts_swap_all(cleanString, "R(x)=", "");  cleanString := ts_swap_all(cleanString, "R(x) =", "");
+      cleanString := ts_swap_all(cleanString, "p(x)=", "");  cleanString := ts_swap_all(cleanString, "p(x) =", "");
+      cleanString := ts_swap_all(cleanString, "g(x)=", "");  cleanString := ts_swap_all(cleanString, "g(x) =", "");
+    end;
+    if left(cleanString, 2) == "y=" then cleanString := right(cleanString, size(cleanString) - 2); end;
+    if left(cleanString, 3) == "y =" then cleanString := right(cleanString, size(cleanString) - 3); end;
+    cleanString := ts_norm_str(cleanString);
+    polyExpression := exact(ts_ex(expr(cleanString)));
+  else
+    polyExpression := exact(ts_ex(rawInput));
+  end;
+  if type(polyExpression) == DOM_SYMBOLIC then
+    cleanString := cat("", part(polyExpression, 0));
+    if cleanString == "=" or cleanString == "==" or cleanString == "<" or cleanString == "<=" or cleanString == "≤" or cleanString == ">" or cleanString == ">=" or cleanString == "≥" then
+      polyExpression := left(polyExpression) - right(polyExpression);
+    end;
+  end;
+  approx_mode := 0;
+  return normal(expand(polyExpression));
+END;
+
+// Rounds floats/lists to 6 decimal places while snapping integer floats to exact
+bp_dec6() :=
+BEGIN
+  local argValues, itemIndex, inputValue, roundedValue;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  inputValue := argValues[2];
+  if type(inputValue) == DOM_STRING or type(inputValue) == DOM_INT or type(inputValue) == DOM_RAT then return inputValue; end;
+  if type(inputValue) == DOM_LIST then
+    if size(inputValue) == 0 then return {}; end;
+    roundedValue := {};
+    for itemIndex from 1 to size(inputValue) do
+      roundedValue := append(roundedValue, bp_dec6(inputValue[itemIndex]));
+    end;
+    approx_mode := 0;
+    return roundedValue;
+  end;
+  approx_mode := 1;
+  roundedValue := evalf(inputValue);
+  roundedValue := round(roundedValue * 1000000) / 1000000.0;
+  approx_mode := 0;
+  if type(roundedValue) == DOM_FLOAT then
+    if roundedValue == round(roundedValue) then
+      return exact(round(roundedValue));
+    end;
+  end;
+  return roundedValue;
+END;
+
+// Fast O(1) detector for nested square roots (2+ sqrt tokens) to avoid Giac stalls
+bp_has_nsqrt() :=
+BEGIN
+  local argValues, valStr, sqPos;
+  approx_mode := 0;
+  argValues := args;
+  valStr    := cat("", argValues[2]);
+  sqPos     := inString(valStr, "sqrt");
+  if sqPos > 0 then
+    if inString(right(valStr, size(valStr) - sqPos - 3), "sqrt") > 0 then
+      return 1;
+    end;
+  end;
+  return 0;
+END;
+
+// Simplifies exact rationals and radicals while skipping ratnormal on nested sqrts
+bp_rsimp() :=
+BEGIN
+  local argValues, cleanVal, valStr;
+  approx_mode := 0;
+  argValues := args;
+  cleanVal  := ts_r6(argValues[2]);
+  if type(cleanVal) == DOM_FLOAT or type(cleanVal) == DOM_INT or type(cleanVal) == DOM_RAT then
+    return cleanVal;
+  end;
+  valStr := cat("", cleanVal);
+  if inString(valStr, ".") > 0 then
+    return bp_dec6(cleanVal);
+  end;
+  if bp_has_nsqrt(valStr) == 1 then
+    return cleanVal;
+  end;
+  return ratnormal(cleanVal);
+END;
+
+// Evaluates polynomial polyFunction at exact rational/integer rootValue or 6-decimal float
+bp_eval() :=
+BEGIN
+  local argValues, polyFunction, rootValue, rootString, evalResult;
+  approx_mode := 0;
+  argValues := args;
+  polyFunction := argValues[2]; rootValue := argValues[3];
+  if type(rootValue) == DOM_FLOAT then return bp_dec6(subst(polyFunction, x = rootValue)); end;
+  if type(rootValue) == DOM_INT or type(rootValue) == DOM_RAT then return ratnormal(subst(polyFunction, x = rootValue)); end;
+  rootString := cat("", rootValue);
+  if inString(rootString, "^(1/3)") > 0 or inString(rootString, "^(2/3)") > 0 or size(rootString) > 18 then
+    return bp_dec6(subst(polyFunction, x = bp_dec6(rootValue)));
+  end;
+  if bp_has_nsqrt(rootString) == 1 then
+    if degree(polyFunction, x) >= 4 then
+      return bp_dec6(subst(polyFunction, x = bp_dec6(rootValue)));
+    end;
+  end;
+  evalResult := normal(expand(subst(polyFunction, x = rootValue)));
+  approx_mode := 0;
+  return ts_r6(evalResult);
+END;
+
+// Formats front scalar coefficient with explicit 2D fraction when rational
+bp_lead_str() :=
+BEGIN
+  local argValues, leadValue, numerPart, denomPart;
+  approx_mode := 0;
+  argValues := args;
+  leadValue := ratnormal(argValues[2]);
+  if ts_is0(leadValue - 1) == 1 then return ""; end;
+  if ts_is0(leadValue + 1) == 1 then return "-"; end;
+  if type(leadValue) == DOM_RAT then
+    numerPart := numer(leadValue); denomPart := denom(leadValue);
+    if ts_sgn(numerPart) == -1 then
+      return cat("-", ui_frac(abs(numerPart), denomPart));
+    end;
+    return ui_frac(numerPart, denomPart);
+  end;
+  return fmt_num(leadValue);
+END;
+
+// Checks whether every coefficient of a polynomial in x is strictly integer or rational
+bp_is_rat_poly() :=
+BEGIN
+  local argValues, cList, idxJ, cType;
+  approx_mode := 0;
+  argValues   := args;
+  cList       := coeff(expand(argValues[2]), x);
+  if type(cList) != DOM_LIST then return 0; end;
+  for idxJ from 1 to size(cList) do
+    cType := type(cList[idxJ]);
+    if cType != DOM_INT and cType != DOM_RAT then return 0; end;
+  end;
+  return 1;
+END;
+
+// Single-pass Over-Q Rational Factorization with type-based radical recombiner
+bp_rat_fac_pair() :=
+BEGIN
+  local argValues, polyExpanded, primitivePoly, facList, totalItems, idxK;
+  local subPoly, multVal, cleanFacs, radFacs, usedFlags, idxA;
+  local idxB, candProd, remPoly, outStr, casProd, prodLead;
+  local pieceStr, isSingleSum, scalarCoeff, casFactored;
+  approx_mode := 0;
+  argValues   := args;
+  polyExpanded  := expand(argValues[2]);
+  primitivePoly := primpart(polyExpanded, x);
+  if ts_sgn(lcoeff(primitivePoly, x)) == -1 then primitivePoly := -primitivePoly; end;
+
+  facList    := factors(primitivePoly);
+  totalItems := size(facList);
+  cleanFacs  := {};
+  radFacs    := {};
+  idxK       := 1;
+  while (idxK + 1) <= totalItems do
+    subPoly := facList[idxK];
+    multVal := facList[idxK + 1];
+    if has(subPoly, x) > 0 then
+      if bp_is_rat_poly(subPoly) == 1 then
+        subPoly := primpart(expand(subPoly), x);
+        if ts_sgn(lcoeff(subPoly, x)) == -1 then subPoly := -subPoly; end;
+        cleanFacs := append(cleanFacs, {subPoly, multVal});
+      else
+        radFacs := append(radFacs, {subPoly, multVal});
+      end;
+    end;
+    idxK := idxK + 2;
+  end;
+
+  if size(radFacs) > 0 then
+    usedFlags := ui_zeros_list(size(radFacs));
+    for idxA from 1 to size(radFacs) do
+      if usedFlags[idxA] == 0 then
+        for idxB from idxA + 1 to size(radFacs) do
+          if usedFlags[idxB] == 0 then
+            if radFacs[idxA][2] == radFacs[idxB][2] then
+              candProd := normal(expand(radFacs[idxA][1] * radFacs[idxB][1]));
+              if bp_is_rat_poly(candProd) == 1 then
+                candProd := primpart(candProd, x);
+                if ts_sgn(lcoeff(candProd, x)) == -1 then candProd := -candProd; end;
+                cleanFacs       := append(cleanFacs, {candProd, radFacs[idxA][2]});
+                usedFlags[idxA] := 1;
+                usedFlags[idxB] := 1;
+                break;
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+
+    remPoly := 1;
+    for idxA from 1 to size(radFacs) do
+      if usedFlags[idxA] == 0 then
+        remPoly := normal(expand(remPoly * (radFacs[idxA][1] ^ radFacs[idxA][2])));
+      end;
+    end;
+    if has(remPoly, x) > 0 then
+      remPoly := primpart(remPoly, x);
+      if ts_sgn(lcoeff(remPoly, x)) == -1 then remPoly := -remPoly; end;
+      cleanFacs := append(cleanFacs, {remPoly, 1});
+    end;
+  end;
+
+  outStr      := "";
+  casProd     := 1;
+  prodLead    := 1;
+  isSingleSum := 0;
+  if size(cleanFacs) == 1 then
+    if cleanFacs[1][2] == 1 then
+      outStr      := fmt_num(cleanFacs[1][1]);
+      casProd     := cleanFacs[1][1];
+      prodLead    := lcoeff(cleanFacs[1][1], x);
+      isSingleSum := 1;
+    end;
+  end;
+
+  if isSingleSum == 0 then
+    for idxK from 1 to size(cleanFacs) do
+      subPoly  := cleanFacs[idxK][1];
+      multVal  := cleanFacs[idxK][2];
+      casProd  := casProd * (subPoly ^ multVal);
+      prodLead := ratnormal(prodLead * (lcoeff(subPoly, x) ^ multVal));
+      if ts_is0(subPoly - x) == 1 then
+        pieceStr := "x";
+      else
+        pieceStr := cat("(", fmt_num(subPoly), ")");
+      end;
+      if multVal > 1 then
+        pieceStr := cat(pieceStr, "^", fmt_num(multVal));
+      end;
+      outStr := cat(outStr, pieceStr);
+    end;
+  end;
+
+  scalarCoeff := ratnormal(lcoeff(polyExpanded, x) / prodLead);
+  casFactored := scalarCoeff * casProd;
+  if ts_is0(scalarCoeff - 1) == 1 then return {outStr, casFactored}; end;
+  if ts_is0(scalarCoeff + 1) == 1 then
+    if isSingleSum == 1 then return {cat("-(", outStr, ")"), casFactored}; end;
+    return {cat("-", outStr), casFactored};
+  end;
+  if isSingleSum == 1 then
+    return {cat(bp_lead_str(scalarCoeff), "(", outStr, ")"), casFactored};
+  end;
+  return {cat(bp_lead_str(scalarCoeff), outStr), casFactored};
+END;
+
+// Wrapper preserving single-string return for Revenue Suite
+bp_rat_fac_str() :=
+BEGIN
+  local argValues, pairOut;
+  approx_mode := 0;
+  argValues := args;
+  pairOut   := bp_rat_fac_pair(argValues[2]);
+  return pairOut[1];
+END;
+
+// Formats root magnitude through shared rationalizing fmt_num
+bp_root_disp() :=
+BEGIN
+  local argValues, rootValue, magnitudeValue;
+  approx_mode := 0;
+  argValues := args;
+  rootValue := argValues[2];
+  if type(rootValue) == DOM_RAT then
+    return ui_frac(abs(numer(rootValue)), denom(rootValue));
+  end;
+  if ts_sgn(rootValue) == -1 then magnitudeValue := -rootValue; else magnitudeValue := rootValue; end;
+  return fmt_num(magnitudeValue);
+END;
+
+// Formats linear factor (x - r)^m accepting optional precomputed (rReal, rImag, isReal)
+bp_fac() :=
+BEGIN
+  local argValues, rootValue, multCount, realValue, imagValue, outputString;
+  local negatedPart, displayString, hasDenom, isRealFlg, isNested;
+  approx_mode := 0;
+  argValues := args;
+  rootValue := argValues[2]; multCount := argValues[3];
+  if size(argValues) >= 6 then
+    realValue := argValues[4]; imagValue := argValues[5]; isRealFlg := argValues[6];
+  else
+    realValue := ts_r6(re(rootValue)); imagValue := ts_r6(im(rootValue));
+    isRealFlg := ts_is0(imagValue);
+  end;
+
+  if isRealFlg == 1 then
+    if ts_is0(realValue) == 1 then
+      outputString := "x";
+    else
+      isNested := bp_has_nsqrt(realValue);
+      if isNested == 1 or type(realValue) == DOM_INT or type(realValue) == DOM_RAT or type(realValue) == DOM_FLOAT then
+        if ts_sgn(realValue) == 1 then
+          outputString := cat("(x - ", bp_root_disp(realValue), ")");
+        else
+          outputString := cat("(x + ", bp_root_disp(-realValue), ")");
+        end;
+      else
+        negatedPart   := normal(-realValue);
+        displayString := fmt_num(negatedPart);
+        hasDenom      := ts_is0(denom(negatedPart) - 1);
+        if hasDenom == 0 or inString(displayString, "@Q@") > 0 then
+          if ts_sgn(realValue) == 1 then
+            outputString := cat("(x - ", bp_root_disp(realValue), ")");
+          else
+            outputString := cat("(x + ", bp_root_disp(-realValue), ")");
+          end;
+        else
+          displayString := ts_swap_all(displayString, "+", " + ");
+          displayString := ts_swap_all(displayString, "-", " - ");
+          if left(displayString, 3) == " - " then
+            outputString := cat("(x - ", right(displayString, size(displayString) - 3), ")");
+          else
+            outputString := cat("(x + ", displayString, ")");
+          end;
+        end;
+      end;
+    end;
+  else
+    negatedPart := bp_root_disp(abs(imagValue));
+    if negatedPart == "1" then negatedPart := ""; end;
+    if ts_is0(realValue) == 1 then
+      if ts_sgn(imagValue) == 1 then
+        outputString := cat("(x - ", negatedPart, "i)");
+      else
+        outputString := cat("(x + ", negatedPart, "i)");
+      end;
+    else
+      isNested := bp_has_nsqrt(realValue);
+      if isNested == 1 or type(realValue) == DOM_INT or type(realValue) == DOM_RAT or type(realValue) == DOM_FLOAT then
+        if ts_sgn(realValue) == 1 then
+          outputString := cat("(x - ", bp_root_disp(realValue));
+        else
+          outputString := cat("(x + ", bp_root_disp(-realValue));
+        end;
+      else
+        displayString := fmt_num(normal(-realValue));
+        hasDenom      := ts_is0(denom(normal(-realValue)) - 1);
+        if hasDenom == 0 or inString(displayString, "@Q@") > 0 then
+          if ts_sgn(realValue) == 1 then
+            outputString := cat("(x - ", bp_root_disp(realValue));
+          else
+            outputString := cat("(x + ", bp_root_disp(-realValue));
+          end;
+        else
+          displayString := ts_swap_all(displayString, "+", " + ");
+          displayString := ts_swap_all(displayString, "-", " - ");
+          if left(displayString, 3) == " - " then
+            outputString := cat("(x - ", right(displayString, size(displayString) - 3));
+          else
+            outputString := cat("(x + ", displayString);
+          end;
+        end;
+      end;
+      if ts_sgn(imagValue) == 1 then
+        outputString := cat(outputString, " - ", negatedPart, "i)");
+      else
+        outputString := cat(outputString, " + ", negatedPart, "i)");
+      end;
+    end;
+  end;
+
+  if multCount > 1 then outputString := cat(outputString, "^", fmt_num(multCount)); end;
+  approx_mode := 0;
+  return outputString;
+END;
+
+// Classifies a formatted root string (0 = int, 1 = simple frac/rad, 2 = compound)
+bp_root_kind() :=
+BEGIN
+  local argValues, itemStr, hasFrac, radPos, tailPart, innerClose;
+  local innerRad;
+  approx_mode := 0;
+  argValues := args;
+  itemStr   := cat("", argValues[2]);
+
+  hasFrac := 0;
+  if inString(itemStr, "@Q@") > 0 or inString(itemStr, "/") > 0 then
+    hasFrac := 1;
+  end;
+
+  radPos := inString(itemStr, "√");
+  if radPos == 0 then
+    if inString(itemStr, "i") > 0 then
+      if hasFrac == 1 or inString(right(itemStr, size(itemStr) - 1), "+") > 0 or inString(right(itemStr, size(itemStr) - 1), "-") > 0 then
+        if size(itemStr) > 10 then return 2; end;
+        return 1;
+      end;
+    end;
+    if hasFrac == 1 then return 1; end;
+    return 0;
+  end;
+
+  if hasFrac == 1 then return 2; end;
+
+  tailPart := right(itemStr, size(itemStr) - radPos);
+  if size(tailPart) >= 2 then
+    if left(tailPart, 1) == "(" then
+      innerClose := inString(tailPart, ")");
+      if innerClose > 2 then
+        innerRad := mid(tailPart, 2, innerClose - 2);
+        if inString(innerRad, "+") > 0 or inString(innerRad, "-") > 0 or inString(innerRad, "√") > 0 or inString(innerRad, "/") > 0 then
+          return 2;
+        end;
+      end;
+    end;
+  end;
+
+  if inString(right(itemStr, size(itemStr) - 1), "+") > 0 or inString(right(itemStr, size(itemStr) - 1), "-") > 0 then
+    return 2;
+  end;
+
+  return 1;
+END;
+
+// Paginates a list of tall lines into <= chunkMax items per card (< 189px cap)
+bp_chunk_rows() :=
+BEGIN
+  local argValues, titleStr, lineList, chunkMax, footStr, badgeStr;
+  local totalCnt, outRows, startIdx, endIdx, idxK, chunkBody;
+  local curTitle, curFoot, curBadge, pfxTag;
+  approx_mode := 0;
+  argValues := args;
+  titleStr  := argValues[2];
+  lineList  := argValues[3];
+  chunkMax  := argValues[4];
+  footStr   := argValues[5];
+  badgeStr  := argValues[6];
+  pfxTag    := "";
+  if size(argValues) >= 7 then pfxTag := argValues[7]; end;
+
+  totalCnt := size(lineList);
+  if totalCnt == 0 then
+    return ui_row(titleStr, "NONE    (0 Items)", footStr, badgeStr);
+  end;
+
+  outRows  := "";
+  startIdx := 1;
+  while startIdx <= totalCnt do
+    endIdx := startIdx + chunkMax - 1;
+    if endIdx > totalCnt then endIdx := totalCnt; end;
+    chunkBody := "";
+    for idxK from startIdx to endIdx do
+      if chunkBody == "" then
+        chunkBody := lineList[idxK];
+        if startIdx == 1 then
+          if pfxTag != "" then chunkBody := cat(chunkBody, pfxTag); end;
+        end;
+      else
+        chunkBody := cat(chunkBody, "@L@@N@", lineList[idxK]);
+      end;
+    end;
+    if totalCnt <= chunkMax then
+      curTitle := titleStr;
+      curFoot  := footStr;
+      curBadge := badgeStr;
+    else
+      if startIdx == 1 then
+        curTitle := cat(titleStr, " @S@(1-", fmt_num(endIdx), ")@S@");
+        curFoot  := "";
+        curBadge := badgeStr;
+      else
+        curTitle := cat(titleStr, " @S@(", fmt_num(startIdx), "-", fmt_num(endIdx), ")@S@");
+        if endIdx == totalCnt then curFoot := footStr; else curFoot := ""; end;
+        curBadge := "Cont.";
+      end;
+    end;
+    outRows  := cat(outRows, ui_row(curTitle, chunkBody, curFoot, curBadge));
+    startIdx := endIdx + 1;
+  end;
+  return outRows;
+END;
+
+// Brace-Free Labeled Zeros Formatter returning paginated card rows when tall
+bp_zeros_rows() :=
+BEGIN
+  local argValues, titleStr, rootList, pointTag, badgeStr, totalCount;
+  local itemIndex, formattedList, hasCompound, kindVal, itemStr, lineList;
+  local leftColumn, rightColumn, outputString;
+  approx_mode := 0;
+  argValues := args;
+  titleStr  := argValues[2];
+  rootList  := argValues[3];
+  pointTag  := argValues[4];
+  badgeStr  := argValues[5];
+
+  if type(rootList) != DOM_LIST then
+    return ui_row(titleStr, "NONE    (0 Zeros)", "", badgeStr);
+  end;
+  if size(rootList) == 0 then
+    return ui_row(titleStr, "NONE    (0 Zeros)", "", badgeStr);
+  end;
+
+  totalCount    := size(rootList);
+  formattedList := {};
+  hasCompound   := 0;
+
+  for itemIndex from 1 to totalCount do
+    if type(rootList[itemIndex]) == DOM_STRING then
+      itemStr := rootList[itemIndex];
+    else
+      itemStr := fmt_num(rootList[itemIndex]);
+    end;
+    formattedList := append(formattedList, itemStr);
+    kindVal       := bp_root_kind(itemStr);
+    if kindVal == 2 or size(itemStr) > 12 then
+      hasCompound := 1;
+    end;
+  end;
+
+  if totalCount == 1 then
+    return ui_row(titleStr, cat("Zero 1: @V@", formattedList[1], pointTag), "", badgeStr);
+  end;
+
+  if hasCompound == 1 then
+    lineList := {};
+    for itemIndex from 1 to totalCount do
+      lineList := append(lineList, cat("Zero ", fmt_num(itemIndex), ": @V@", formattedList[itemIndex]));
+    end;
+    return bp_chunk_rows(titleStr, lineList, 3, "", badgeStr, pointTag);
+  end;
+
+  outputString := "";
+  itemIndex    := 1;
+  while itemIndex <= totalCount do
+    leftColumn := cat("Zero ", fmt_num(itemIndex), ": @V@", formattedList[itemIndex]);
+    if (itemIndex + 1) <= totalCount then
+      rightColumn := cat("Zero ", fmt_num(itemIndex + 1), ": @V@", formattedList[itemIndex + 1]);
+    else
+      rightColumn := "";
+    end;
+    if itemIndex == 1 then
+      if pointTag != "" then
+        leftColumn := cat(leftColumn, pointTag);
+        if rightColumn != "" then rightColumn := cat(rightColumn, pointTag); end;
+      end;
+    end;
+    if outputString == "" then
+      outputString := cat(leftColumn, ";;", rightColumn);
+    else
+      outputString := cat(outputString, "@L@@N@", leftColumn, ";;", rightColumn);
+    end;
+    itemIndex := itemIndex + 2;
+  end;
+  return ui_row(titleStr, outputString, "", badgeStr);
+END;
+
+// Paginated Target Roots Formatter (max 3 per card when wide/radical)
+bp_target_rows() :=
+BEGIN
+  local argValues, titleStr, strList, badgeStr, totalCount, itemIndex;
+  local outStr, leftCol, rightCol, hasWide, lineList;
+  approx_mode := 0;
+  argValues   := args;
+  titleStr    := argValues[2];
+  strList     := argValues[3];
+  badgeStr    := argValues[4];
+
+  if type(strList) != DOM_LIST then
+    return ui_row(titleStr, "NONE    (0 Roots)", "", badgeStr);
+  end;
+  totalCount := size(strList);
+  if totalCount == 0 then
+    return ui_row(titleStr, "NONE    (0 Roots)", "", badgeStr);
+  end;
+  if totalCount == 1 then
+    return ui_row(titleStr, cat("x@U@1@U@: @V@", strList[1]), "", badgeStr);
+  end;
+
+  hasWide := 0;
+  for itemIndex from 1 to totalCount do
+    if size(strList[itemIndex]) > 14 or inString(strList[itemIndex], "√") > 0 then
+      hasWide := 1;
+    end;
+  end;
+
+  if hasWide == 1 then
+    lineList := {};
+    for itemIndex from 1 to totalCount do
+      lineList := append(lineList, cat("x@U@", fmt_num(itemIndex), "@U@: @V@", strList[itemIndex]));
+    end;
+    return bp_chunk_rows(titleStr, lineList, 3, "", badgeStr);
+  end;
+
+  outStr    := "";
+  itemIndex := 1;
+  while itemIndex <= totalCount do
+    leftCol := cat("x@U@", fmt_num(itemIndex), "@U@: @V@", strList[itemIndex]);
+    if (itemIndex + 1) <= totalCount then
+      rightCol := cat("x@U@", fmt_num(itemIndex + 1), "@U@: @V@", strList[itemIndex + 1]);
+    else
+      rightCol := "";
+    end;
+    if outStr == "" then
+      outStr := cat(leftCol, ";;", rightCol);
+    else
+      outStr := cat(outStr, "@L@@N@", leftCol, ";;", rightCol);
+    end;
+    itemIndex := itemIndex + 2;
+  end;
+  return ui_row(titleStr, outStr, "", badgeStr);
+END;
+
+// Paginated Labeled Factor Formatter (Factor 1, Factor 2, ...) for Over R and Over C
+bp_fac_rows() :=
+BEGIN
+  local argValues, titleStr, leadPrefix, monoFactor, rawFactors, casFormula;
+  local footStr, badgeStr, isComplexLin, factorItems, itemIndex, totalCount;
+  local outputString, leftColumn, rightColumn, casPayload, hasWideFac, facText;
+  local lblOne, lblTwo, lineList;
+
+  approx_mode  := 0;
+  argValues    := args;
+  titleStr     := argValues[2];
+  leadPrefix   := argValues[3];
+  monoFactor   := argValues[4];
+  rawFactors   := argValues[5];
+  casFormula   := argValues[6];
+  footStr      := argValues[7];
+  badgeStr     := argValues[8];
+  isComplexLin := 0;
+  if size(argValues) >= 9 then isComplexLin := argValues[9]; end;
+  casPayload := cat("@C@", casFormula, "@C@");
+
+  factorItems := {};
+  if monoFactor != "" then
+    factorItems := append(factorItems, cat(leadPrefix, monoFactor));
+    for itemIndex from 1 to size(rawFactors) do
+      factorItems := append(factorItems, rawFactors[itemIndex]);
+    end;
+  else
+    for itemIndex from 1 to size(rawFactors) do
+      if itemIndex == 1 then
+        factorItems := append(factorItems, cat(leadPrefix, rawFactors[1]));
+      else
+        factorItems := append(factorItems, rawFactors[itemIndex]);
+      end;
+    end;
+  end;
+
+  if isComplexLin == 1 then
+    lblOne := "a_n(x - c@U@1@U@): @F@";
+  else
+    lblOne := "Factor 1: @F@";
+  end;
+
+  totalCount := size(factorItems);
+  if totalCount == 0 then return ui_row(titleStr, cat(lblOne, "1", casPayload), footStr, badgeStr); end;
+  if totalCount == 1 then return ui_row(titleStr, cat(lblOne, factorItems[1], casPayload), footStr, badgeStr); end;
+
+  hasWideFac := 0;
+  for itemIndex from 1 to totalCount do
+    facText := factorItems[itemIndex];
+    if inString(facText, "@Q@") > 0 or inString(facText, "√") > 0 or size(facText) > 10 then
+      hasWideFac := 1;
+    end;
+  end;
+
+  if hasWideFac == 1 then
+    lineList := {};
+    for itemIndex from 1 to totalCount do
+      if isComplexLin == 1 then
+        if itemIndex == 1 then
+          lblOne := "a_n(x - c@U@1@U@): @F@";
+        else
+          lblOne := cat("(x - c@U@", fmt_num(itemIndex), "@U@): @F@");
+        end;
+      else
+        lblOne := cat("Factor ", fmt_num(itemIndex), ": @F@");
+      end;
+      lineList := append(lineList, cat(lblOne, factorItems[itemIndex]));
+    end;
+    return bp_chunk_rows(titleStr, lineList, 3, footStr, badgeStr, casPayload);
+  end;
+
+  outputString := "";
+  itemIndex    := 1;
+  while itemIndex <= totalCount do
+    if isComplexLin == 1 then
+      if itemIndex == 1 then
+        lblOne := "a_n(x - c@U@1@U@): @F@";
+      else
+        lblOne := cat("(x - c@U@", fmt_num(itemIndex), "@U@): @F@");
+      end;
+    else
+      lblOne := cat("Factor ", fmt_num(itemIndex), ": @F@");
+    end;
+    leftColumn := cat(lblOne, factorItems[itemIndex]);
+
+    if (itemIndex + 1) <= totalCount then
+      if isComplexLin == 1 then
+        lblTwo := cat("@G@(x - c@U@", fmt_num(itemIndex + 1), "@U@): @F@");
+      else
+        lblTwo := cat("@G@Factor ", fmt_num(itemIndex + 1), ": @F@");
+      end;
+      rightColumn := cat(lblTwo, factorItems[itemIndex + 1]);
+    else
+      rightColumn := "@G@";
+    end;
+
+    if itemIndex == 1 then
+      leftColumn := cat(leftColumn, casPayload);
+      if rightColumn != "@G@" then rightColumn := cat(rightColumn, casPayload); end;
+    end;
+
+    if outputString == "" then
+      outputString := cat(leftColumn, ";;", rightColumn);
+    else
+      outputString := cat(outputString, "@L@@N@", leftColumn, ";;", rightColumn);
+    end;
+    itemIndex := itemIndex + 2;
+  end;
+  return ui_row(titleStr, outputString, footStr, badgeStr);
+END;
+
+// Builds CAS-compilable linear factor string accepting optional precomputed (rReal, rImag, isReal)
+bp_fac_cas() :=
+BEGIN
+  local argValues, rootValue, multCount, realValue, imagValue, outputString;
+  local isRealFlg;
+  approx_mode := 0;
+  argValues := args;
+  rootValue := argValues[2]; multCount := argValues[3];
+  if size(argValues) >= 6 then
+    realValue := argValues[4]; imagValue := argValues[5]; isRealFlg := argValues[6];
+  else
+    realValue := ts_r6(re(rootValue)); imagValue := ts_r6(im(rootValue));
+    isRealFlg := ts_is0(imagValue);
+  end;
+  if isRealFlg == 1 then
+    if ts_is0(realValue) == 1 then outputString := "x"; else outputString := cat("(x-(", cat("", realValue), "))"); end;
+  else
+    outputString := cat("(x-(", cat("", realValue + i * imagValue), "))");
+  end;
+  if multCount > 1 then outputString := cat(outputString, "^", cat("", multCount)); end;
+  approx_mode := 0;
+  return outputString;
+END;
+
+// Builds real irreducible quadratic factor accepting optional precomputed (rReal, rImag)
+bp_qfac_r() :=
+BEGIN
+  local argValues, rootValue, multCount, realValue, imagValue, linearCoeff;
+  local constCoeff, outputString;
+  approx_mode := 0;
+  argValues := args;
+  rootValue := argValues[2]; multCount := argValues[3];
+  if size(argValues) >= 5 then
+    realValue := argValues[4]; imagValue := argValues[5];
+  else
+    realValue := bp_rsimp(re(rootValue));
+    imagValue := bp_rsimp(im(rootValue));
+  end;
+  linearCoeff  := bp_rsimp(-2 * realValue);
+  constCoeff   := bp_rsimp(realValue * realValue + imagValue * imagValue);
+  outputString := cat("(", fmt_num(expand(x^2 + linearCoeff * x + constCoeff)), ")");
+  if multCount > 1 then outputString := cat(outputString, "^", fmt_num(multCount)); end;
+  return outputString;
+END;
+
+// Builds CAS-compilable real irreducible quadratic factor accepting optional (rReal, rImag)
+bp_qfac_cas() :=
+BEGIN
+  local argValues, rootValue, multCount, realValue, imagValue, linearCoeff;
+  local constCoeff, outputString;
+  approx_mode := 0;
+  argValues := args;
+  rootValue := argValues[2]; multCount := argValues[3];
+  if size(argValues) >= 5 then
+    realValue := argValues[4]; imagValue := argValues[5];
+  else
+    realValue := bp_rsimp(re(rootValue));
+    imagValue := bp_rsimp(im(rootValue));
+  end;
+  linearCoeff  := bp_rsimp(-2 * realValue);
+  constCoeff   := bp_rsimp(realValue * realValue + imagValue * imagValue);
+  outputString := cat("(", cat("", expand(x^2 + linearCoeff * x + constCoeff)), ")");
+  if multCount > 1 then outputString := cat(outputString, "^", cat("", multCount)); end;
+  return outputString;
+END;
+
+// Computes strict and closed sign intervals reusing pre-formatted root strings when provided
+bp_sign() :=
+BEGIN
+  local argValues, polyFunction, rootList, outerIdx, innerIdx, uniqueFloats;
+  local validRoots, floatRoots, tempSwap, signBuckets, rootStrs, preStrs;
+  local validStrs;
+  approx_mode := 0;
+  argValues    := args;
+  polyFunction := argValues[2]; rootList := argValues[3];
+  preStrs := {};
+  if size(argValues) >= 4 then
+    if type(argValues[4]) == DOM_LIST then
+      if size(argValues[4]) == size(rootList) then preStrs := argValues[4]; end;
+    end;
+  end;
+  if has(polyFunction, x) == 0 then
+    outerIdx := ts_sgn(polyFunction);
+    if outerIdx == 1 then return ["(-∞@,@∞)", "NONE    (0 Intervals)", "(-∞@,@∞)", "NONE    (0 Intervals)"]; end;
+    if outerIdx == -1 then return ["NONE    (0 Intervals)", "(-∞@,@∞)", "NONE    (0 Intervals)", "(-∞@,@∞)"]; end;
+    return ["NONE    (0 Intervals)", "NONE    (0 Intervals)", "(-∞@,@∞)", "(-∞@,@∞)"];
+  end;
+  validRoots := {}; floatRoots := {}; validStrs := {};
+  for outerIdx from 1 to size(rootList) do
+    approx_mode := 1; tempSwap := evalf(rootList[outerIdx]); approx_mode := 0;
+    if type(tempSwap) == DOM_FLOAT then
+      validRoots := append(validRoots, rootList[outerIdx]);
+      floatRoots := append(floatRoots, tempSwap);
+      if size(preStrs) > 0 then
+        validStrs := append(validStrs, preStrs[outerIdx]);
+      else
+        validStrs := append(validStrs, "");
+      end;
+    end;
+  end;
+  if size(validRoots) > 1 then
+    for outerIdx from 1 to size(validRoots) - 1 do
+      for innerIdx from outerIdx + 1 to size(validRoots) do
+        if floatRoots[innerIdx] < floatRoots[outerIdx] then
+          tempSwap := validRoots[outerIdx]; validRoots[outerIdx] := validRoots[innerIdx]; validRoots[innerIdx] := tempSwap;
+          tempSwap := floatRoots[outerIdx]; floatRoots[outerIdx] := floatRoots[innerIdx]; floatRoots[innerIdx] := tempSwap;
+          tempSwap := validStrs[outerIdx];  validStrs[outerIdx]  := validStrs[innerIdx];  validStrs[innerIdx]  := tempSwap;
+        end;
+      end;
+    end;
+  end;
+  rootList := {}; uniqueFloats := {}; rootStrs := {};
+  for outerIdx from 1 to size(validRoots) do
+    if size(rootList) == 0 then
+      rootList     := append(rootList, validRoots[outerIdx]);
+      uniqueFloats := append(uniqueFloats, floatRoots[outerIdx]);
+      if validStrs[outerIdx] != "" then
+        rootStrs := append(rootStrs, validStrs[outerIdx]);
+      else
+        rootStrs := append(rootStrs, fmt_num(validRoots[outerIdx]));
+      end;
+    else
+      if abs(floatRoots[outerIdx] - uniqueFloats[size(uniqueFloats)]) > 1e-7 then
+        rootList     := append(rootList, validRoots[outerIdx]);
+        uniqueFloats := append(uniqueFloats, floatRoots[outerIdx]);
+        if validStrs[outerIdx] != "" then
+          rootStrs := append(rootStrs, validStrs[outerIdx]);
+        else
+          rootStrs := append(rootStrs, fmt_num(validRoots[outerIdx]));
+        end;
+      end;
+    end;
+  end;
+  signBuckets := ui_zeros_list(7);
+  signBuckets[1] := ""; signBuckets[2] := ""; signBuckets[3] := "";
+  signBuckets[4] := ""; signBuckets[5] := ""; signBuckets[6] := 0; signBuckets[7] := 0;
+  if size(rootList) == 0 then
+    approx_mode := 1; innerIdx := evalf(subst(polyFunction, x = 0.333333)); approx_mode := 0;
+    outerIdx := ts_sgn(innerIdx);
+    if outerIdx == 1 then return ["(-∞@,@∞)", "NONE    (0 Intervals)", "(-∞@,@∞)", "NONE    (0 Intervals)"]; end;
+    return ["NONE    (0 Intervals)", "(-∞@,@∞)", "NONE    (0 Intervals)", "(-∞@,@∞)"];
+  else
+    for outerIdx from 1 to size(rootList) + 1 do
+      if outerIdx == 1 then
+        innerIdx       := uniqueFloats[1] - 1.0;
+        validRoots     := cat("(-∞@,@", rootStrs[1], ")");
+        signBuckets[5] := cat("(-∞@,@", rootStrs[1], "]");
+      else
+        if outerIdx == size(rootList) + 1 then
+          innerIdx       := uniqueFloats[size(uniqueFloats)] + 1.0;
+          validRoots     := cat("(", rootStrs[size(rootStrs)], "@,@∞)");
+          signBuckets[5] := cat("[", rootStrs[size(rootStrs)], "@,@∞)");
+        else
+          innerIdx       := (uniqueFloats[outerIdx - 1] + uniqueFloats[outerIdx]) / 2.0;
+          validRoots     := cat("(", rootStrs[outerIdx - 1], "@,@", rootStrs[outerIdx], ")");
+          signBuckets[5] := cat("[", rootStrs[outerIdx - 1], "@,@", rootStrs[outerIdx], "]");
+        end;
+      end;
+      approx_mode := 1; floatRoots := evalf(subst(polyFunction, x = innerIdx)); approx_mode := 0;
+      if type(floatRoots) == DOM_FLOAT then
+        if floatRoots > 1e-9 then
+          signBuckets[6] := signBuckets[6] + 1;
+          if signBuckets[1] == "" then
+            signBuckets[1] := validRoots;
+          else
+            signBuckets[1] := cat(signBuckets[1], " U ", validRoots);
+          end;
+          if signBuckets[3] == "" then
+            signBuckets[3] := signBuckets[5];
+          else
+            signBuckets[3] := cat(signBuckets[3], " U ", signBuckets[5]);
+          end;
+        end;
+        if floatRoots < -1e-9 then
+          signBuckets[7] := signBuckets[7] + 1;
+          if signBuckets[2] == "" then
+            signBuckets[2] := validRoots;
+          else
+            signBuckets[2] := cat(signBuckets[2], " U ", validRoots);
+          end;
+          if signBuckets[4] == "" then
+            signBuckets[4] := signBuckets[5];
+          else
+            signBuckets[4] := cat(signBuckets[4], " U ", signBuckets[5]);
+          end;
+        end;
+      end;
+    end;
+  end;
+  if signBuckets[7] == 0 and signBuckets[6] > 0 then signBuckets[3] := "(-∞@,@∞)"; end;
+  if signBuckets[6] == 0 and signBuckets[7] > 0 then signBuckets[4] := "(-∞@,@∞)"; end;
+  if signBuckets[1] == "" then signBuckets[1] := "NONE    (0 Intervals)"; end;
+  if signBuckets[2] == "" then signBuckets[2] := "NONE    (0 Intervals)"; end;
+  if signBuckets[3] == "" then
+    if size(rootList) == 1 then signBuckets[3] := cat("Only x = ", rootStrs[1]); else signBuckets[3] := cat("Only x∈", ui_fmt_brace(rootStrs)); end;
+  end;
+  if signBuckets[4] == "" then
+    if size(rootList) == 1 then signBuckets[4] := cat("Only x = ", rootStrs[1]); else signBuckets[4] := cat("Only x∈", ui_fmt_brace(rootStrs)); end;
+  end;
+  approx_mode := 0;
+  return [signBuckets[1], signBuckets[2], signBuckets[3], signBuckets[4]];
+END;
+
+// Normalizes raw zeros list into deduplicated conjugate-complete {root, mult} pairs
+bp_zpairs() :=
+BEGIN
+  local argValues, rawList, rootVals, multVals, outerIdx, innerIdx;
+  local curItem, rVal, mVal, foundIdx, conjVal, cIdx;
+  approx_mode := 0;
+  argValues := args;
+  rawList   := exact(ts_ex(argValues[2]));
+  rootVals  := {}; multVals := {};
+  for outerIdx from 1 to size(rawList) do
+    curItem := rawList[outerIdx];
+    if type(curItem) == DOM_LIST then
+      rVal := exact(curItem[1]); mVal := exact(curItem[2]);
+    else
+      rVal := exact(curItem); mVal := 1;
+    end;
+    foundIdx := 0;
+    for innerIdx from 1 to size(rootVals) do
+      if ts_is0(rootVals[innerIdx] - rVal) == 1 then foundIdx := innerIdx; break; end;
+    end;
+    if foundIdx > 0 then
+      multVals[foundIdx] := multVals[foundIdx] + mVal;
+    else
+      rootVals := append(rootVals, rVal);
+      multVals := append(multVals, mVal);
+    end;
+  end;
+  for outerIdx from 1 to size(rootVals) do
+    rVal := rootVals[outerIdx];
+    if ts_is0(im(rVal)) == 0 then
+      conjVal := conj(rVal); cIdx := 0;
+      for innerIdx from 1 to size(rootVals) do
+        if ts_is0(rootVals[innerIdx] - conjVal) == 1 then cIdx := innerIdx; break; end;
+      end;
+      if cIdx == 0 then
+        rootVals := append(rootVals, conjVal);
+        multVals := append(multVals, multVals[outerIdx]);
+      else
+        if multVals[cIdx] < multVals[outerIdx] then
+          multVals[cIdx] := multVals[outerIdx];
+        end;
+      end;
+    end;
+  end;
+  rawList := {};
+  for outerIdx from 1 to size(rootVals) do
+    rawList := append(rawList, {rootVals[outerIdx], multVals[outerIdx]});
+  end;
+  approx_mode := 0;
+  return rawList;
+END;
+
+// Builds expanded polynomial from normalized {root, mult} pairs using fast conjugate quadratics
+bp_zeros() :=
+BEGIN
+  local argValues, pairList, leadVal, polyOut, outerIdx, rVal;
+  local mVal, quadPoly;
+  approx_mode := 0;
+  purge(x);
+  argValues := args;
+  pairList  := bp_zpairs(argValues[2]);
+  leadVal   := exact(ts_ex(argValues[3]));
+  polyOut   := leadVal;
+  for outerIdx from 1 to size(pairList) do
+    rVal := pairList[outerIdx][1];
+    mVal := pairList[outerIdx][2];
+    if ts_is0(im(rVal)) == 1 then
+      polyOut := normal(expand(polyOut * ((x - rVal) ^ mVal)));
+    else
+      if ts_sgn(ts_r6(im(rVal))) == 1 then
+        quadPoly := expand((x - re(rVal))^2 + (im(rVal))^2);
+        polyOut  := normal(expand(polyOut * (quadPoly ^ mVal)));
+      end;
+    end;
+  end;
+  approx_mode := 0;
+  return polyOut;
+END;
+
+//=============================================================================
+//  2. Dedicated Long-Division, Root Deflation & Horner Helpers (longdiv)
+//     Zero Calculus - Pure Precalculus Long Div, Synthetic Deflation & Horner
+//=============================================================================
+bp_deflate_cards() :=
+BEGIN
+  local argValues, polyFunction, rootList, itemIndex, remDegree, passCount;
+  local curPoly, divPair, cardRows, curRoot, keepDefl;
+  approx_mode := 0;
+  argValues    := args;
+  polyFunction := argValues[2]; rootList := argValues[3];
+  if type(rootList) != DOM_LIST then return ""; end;
+  if size(rootList) == 0 then return ""; end;
+  cardRows := ""; curPoly := polyFunction; passCount := 0;
+  for itemIndex from 1 to size(rootList) do
+    curRoot := rootList[itemIndex];
+    if type(curRoot) == DOM_INT or type(curRoot) == DOM_RAT then
+      keepDefl := 1;
+      while keepDefl == 1 do
+        if has(curPoly, x) == 0 then
+          keepDefl := 0;
+        else
+          if degree(curPoly, x) < 1 then
+            keepDefl := 0;
+          else
+            if ts_is0(subst(curPoly, x = curRoot)) == 0 then
+              keepDefl := 0;
+            else
+              divPair   := quorem(expand(curPoly), expand(x - curRoot), x);
+              curPoly   := normal(divPair[1]);
+              passCount := passCount + 1;
+              if has(curPoly, x) == 0 then
+                remDegree := 0;
+              else
+                remDegree := degree(curPoly, x);
+              end;
+              if remDegree == 0 then
+                cardRows := cat(cardRows, ui_row(cat("Root Deflation Pass ", fmt_num(passCount), " @S@(÷ ", bp_fac(curRoot, 1), ")@S@:"), cat("Final Lead Constant: @V@", fmt_num(curPoly)), "@N@@M@(Remainder R = 0, Fully Deflated)", "Constant Reached"));
+              else
+                cardRows := cat(cardRows, ui_row(cat("Root Deflation Pass ", fmt_num(passCount), " @S@(÷ ", bp_fac(curRoot, 1), ")@S@:"), cat("Depressed Q@U@", fmt_num(passCount), "@U@(x): @F@", fmt_num(curPoly), ui_cstr(curPoly)), "@N@@M@(Remainder R = 0)", cat("Degree ", fmt_num(remDegree))));
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+  return cardRows;
+END;
+
+bp_longdiv_cards() :=
+BEGIN
+  local argValues, dividendPoly, divisorPoly, remainPoly, stepIndex, curDegree;
+  local curLead, divisorDeg, termPoly, subPoly, cardRows, divisorLead;
+  local keepDiv, remDeg;
+  approx_mode := 0;
+  argValues    := args;
+  dividendPoly := expand(argValues[2]); divisorPoly := expand(argValues[3]);
+  if has(divisorPoly, x) == 0 then return ""; end;
+  divisorDeg := degree(divisorPoly, x);
+  if type(divisorDeg) != DOM_INT then return ""; end;
+  if divisorDeg < 1 then return ""; end;
+  divisorLead := lcoeff(divisorPoly, x);
+  remainPoly  := dividendPoly; cardRows := ""; stepIndex := 0;
+  keepDiv     := 1;
+  while keepDiv == 1 and stepIndex < 12 do
+    if has(remainPoly, x) == 0 then
+      keepDiv := 0;
+    else
+      curDegree := degree(remainPoly, x);
+      if curDegree < divisorDeg then
+        keepDiv := 0;
+      else
+        stepIndex  := stepIndex + 1;
+        curLead    := lcoeff(remainPoly, x);
+        termPoly   := normal(ratnormal(curLead / divisorLead) * (x ^ (curDegree - divisorDeg)));
+        subPoly    := normal(expand(termPoly * divisorPoly));
+        remainPoly := normal(expand(remainPoly - subPoly));
+        if has(remainPoly, x) == 0 then
+          remDeg := -1;
+        else
+          remDeg := degree(remainPoly, x);
+        end;
+        if remDeg < divisorDeg then
+          cardRows := cat(cardRows, ui_row(cat("Long Division Step ", fmt_num(stepIndex), " @S@(Term ", fmt_num(termPoly), ")@S@:"), cat("Subtract: @F@", fmt_num(subPoly), ui_cstr(subPoly)), cat("@N@Final Remainder R(x): @V@", fmt_num(remainPoly)), "Lowest Remainder"));
+        else
+          cardRows := cat(cardRows, ui_row(cat("Long Division Step ", fmt_num(stepIndex), " @S@(Term ", fmt_num(termPoly), ")@S@:"), cat("Subtract: @F@", fmt_num(subPoly), ui_cstr(subPoly)), cat("@N@Next Dividend: @V@", fmt_num(remainPoly)), cat("Pass ", fmt_num(stepIndex))));
+        end;
+      end;
+    end;
+  end;
+  return cardRows;
+END;
+
+bp_horner_cards() :=
+BEGIN
+  local argValues, polyFunction, centerVal, degreeVal, passIdx, curPoly;
+  local divPair, curRem, cardRows, shiftedPoly;
+  approx_mode := 0;
+  argValues    := args;
+  polyFunction := expand(argValues[2]); centerVal := argValues[3];
+  degreeVal    := degree(polyFunction, x);
+  if type(degreeVal) != DOM_INT then return ""; end;
+  if degreeVal < 1 then return ""; end;
+
+  curPoly := polyFunction; cardRows := "";
+  for passIdx from 1 to degreeVal do
+    divPair := quorem(expand(curPoly), expand(x - centerVal), x);
+    curPoly := normal(divPair[1]);
+    curRem  := ratnormal(divPair[2]);
+    if passIdx == degreeVal then
+      cardRows := cat(cardRows, ui_row(cat("Horner Division Pass ", fmt_num(passIdx), " @S@(by ", bp_fac(centerVal, 1), ")@S@:"), cat("Final Constant Q@U@", fmt_num(passIdx), "@U@: @V@", fmt_num(curPoly)), cat("@N@Remainder R@U@", fmt_num(passIdx - 1), "@U@: @V@", fmt_num(curRem)), "Constant Reached"));
+    else
+      cardRows := cat(cardRows, ui_row(cat("Horner Division Pass ", fmt_num(passIdx), " @S@(by ", bp_fac(centerVal, 1), ")@S@:"), cat("Quotient Q@U@", fmt_num(passIdx), "@U@(x): @F@", fmt_num(curPoly), ui_cstr(curPoly)), cat("@N@Remainder R@U@", fmt_num(passIdx - 1), "@U@: @V@", fmt_num(curRem)), cat("Degree ", fmt_num(degreeVal - passIdx))));
+    end;
+  end;
+
+  shiftedPoly := subst(ptayl(polyFunction, centerVal, x), x = x - centerVal);
+  cardRows    := cat(cardRows, ui_row(cat("Shifted Form @S@at x_0 = ", fmt_num(centerVal), "@S@:"), cat("@F@", fmt_num(shiftedPoly), ui_cstr(shiftedPoly)), "@N@@M@Built from Horner Remainders R_k · (x - x_0)^k", "Center Shift"));
+  return cardRows;
+END;
+
+bp_longdiv_mode() :=
+BEGIN
+  local argValues, argCount, itemIndex, polyFunction, divisorPoly, centerVal;
+  local rootSol, divPair, realRoots, cardRows, qPoly, rPoly;
+  local fullBan, topBan, divForm, evalAtC, facVerdict;
+
+  approx_mode := 0;
+  angle_radian := 1;
+  purge(x);
+
+  argValues := args; argCount := size(argValues);
+  polyFunction := bp_parse(argValues[2]);
+  if has(polyFunction, x) == 0 then
+    return "Error: Polynomial degree must be >= 1.";
+  end;
+  if degree(polyFunction, x) < 1 then
+    return "Error: Polynomial degree must be >= 1.";
+  end;
+
+  centerVal := 1; divisorPoly := x - 1;
+  if argCount >= 3 then
+    if bp_is_xpoly(argValues[3]) == 1 then
+      divisorPoly := bp_parse(argValues[3]);
+      if argCount >= 4 then centerVal := exact(ts_ex(argValues[4])); else centerVal := 1; end;
+    else
+      centerVal   := exact(ts_ex(argValues[3]));
+      divisorPoly := x - centerVal;
+    end;
+  end;
+
+  divPair   := quorem(expand(polyFunction), expand(divisorPoly), x);
+  qPoly     := normal(divPair[1]);
+  rPoly     := normal(divPair[2]);
+  rootSol   := bp_solve_poly(polyFunction);
+  realRoots := {};
+  for itemIndex from 1 to size(rootSol) do
+    if ts_is0(im(rootSol[itemIndex][1])) == 1 then
+      realRoots := append(realRoots, bp_rsimp(re(rootSol[itemIndex][1])));
+    end;
+  end;
+
+  if ts_is0(rPoly) == 1 then
+    divForm    := fmt_num(qPoly);
+    facVerdict := "VERIFIED    (Exact Factor - Remainder R = 0)";
+  else
+    if ts_is0(qPoly) == 1 then
+      divForm := ui_frac(rPoly, divisorPoly);
+    else
+      divForm := cat(fmt_num(qPoly), " + ", ui_frac(rPoly, divisorPoly));
+    end;
+    facVerdict := "FALSE    (Not a Factor - Non-Zero Remainder)";
+  end;
+  evalAtC := ratnormal(subst(polyFunction, x = centerVal));
+
+  fullBan := cat("(", bp_flat(polyFunction), ") / (", bp_flat(divisorPoly), ")");
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "LONG DIVISION"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Division:", cat("f(x): @F@", fmt_num(polyFunction), ui_cstr(polyFunction)), cat("@B@@L@@N@D(x): @F@", fmt_num(divisorPoly), ui_cstr(divisorPoly)), "f(x) / D(x)"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Quotient @S@Q(x)@S@ & Remainder @S@R(x)@S@:", cat("Q(x): @F@", fmt_num(qPoly), ui_cstr(qPoly)), cat("@B@@L@@N@R(x): @V@", fmt_num(rPoly), "@L@@b@@L@@N@@M@Model:  f(x) = D(x)·Q(x) + R(x)"), cat("÷ (", bp_flat(divisorPoly), ")")));
+  cardRows := cat(cardRows, bp_longdiv_cards(polyFunction, divisorPoly));
+
+  cardRows := cat(cardRows, ui_row("#1. ROOT DEFLATION CHAIN", "", "", "SYNTHETIC"));
+  rootSol  := bp_deflate_cards(polyFunction, realRoots);
+  if rootSol == "" then
+    cardRows := cat(cardRows, ui_row("Rational Root Deflation:", "NONE    (0 Exact Rational Zeros)", "", "No Rational Factors"));
+  else
+    cardRows := cat(cardRows, rootSol);
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. HORNER & CENTER SHIFT", "", "", cat("AT x_0 = ", bp_flat(centerVal))));
+  cardRows := cat(cardRows, bp_horner_cards(polyFunction, centerVal));
+
+  cardRows := cat(cardRows, ui_row("#3. DIVISION VERIFICATION", "", "", "CHECK"));
+  cardRows := cat(cardRows, ui_row("Division Algorithm Form:", cat("@F@", divForm, ui_cstr(qPoly + rPoly / divisorPoly)), "@B@@L@@N@VERIFIED    (D(x)·Q(x) + R(x) = f(x))", "Q(x) + R/D(x)"));
+  cardRows := cat(cardRows, ui_row("Factor Theorem Check:", facVerdict, cat("@B@@L@@N@Remainder Thm f(", fmt_num(centerVal), "): @V@", fmt_num(evalAtC)), "Remainder Thm"));
+
+  rootSol := 0; divPair := 0; realRoots := 0;
+  purge(x); approx_mode := 0;
+  return cardRows;
+END;
+
+//=============================================================================
+//  3. Dedicated Revenue & Demand Optimization Mode (rev)
+//     Zero Calculus - Pure Precalculus Vertex Formula & Target Revenue Solve
+//=============================================================================
+bp_rev_mode() :=
+BEGIN
+  local argValues, argCount, itemIndex, workSlots, utilSlots, cardRows;
+  local fullBan, topBan, demandSlope;
+
+  approx_mode := 0;
+  angle_radian := 1;
+  purge(x);
+
+  argValues := args; argCount := size(argValues);
+  workSlots := ui_zeros_list(30); utilSlots := ui_zeros_list(12);
+
+  workSlots[1] := bp_parse(argValues[2]);
+  if has(workSlots[1], x) > 0 then
+    workSlots[2] := normal(expand(x * workSlots[1]));
+    if argCount >= 3 then workSlots[3] := exact(ts_ex(argValues[3])); else workSlots[3] := 0; end;
+    if argCount >= 4 then workSlots[4] := exact(ts_ex(argValues[4])); else workSlots[4] := 0; end;
+    utilSlots[1] := 1;
+  else
+    workSlots[5] := exact(ts_ex(argValues[3]));
+    workSlots[1] := normal(expand(workSlots[1] * x + workSlots[5]));
+    workSlots[2] := normal(expand(x * workSlots[1]));
+    if argCount >= 4 then workSlots[3] := exact(ts_ex(argValues[4])); else workSlots[3] := 0; end;
+    if argCount >= 5 then workSlots[4] := exact(ts_ex(argValues[5])); else workSlots[4] := 0; end;
+    utilSlots[1] := 2;
+  end;
+
+  // Internal slope zero-crossing for interior revenue peak x_opt (never prints deriv)
+  workSlots[6] := normal(diff(workSlots[2], x));
+  utilSlots[2] := solve(workSlots[6] = 0, x);
+  workSlots[8] := 0; workSlots[9] := 0; workSlots[10] := 0; utilSlots[3] := 0;
+
+  if type(utilSlots[2]) == DOM_LIST then
+    for itemIndex from 1 to size(utilSlots[2]) do
+      if ts_is0(im(utilSlots[2][itemIndex])) == 1 then
+        utilSlots[4] := bp_rsimp(re(utilSlots[2][itemIndex]));
+        approx_mode  := 1;
+        utilSlots[5] := re(evalf(subst(workSlots[6], x = evalf(utilSlots[4]) - 0.001)));
+        utilSlots[6] := re(evalf(subst(workSlots[6], x = evalf(utilSlots[4]) + 0.001)));
+        approx_mode  := 0;
+        if ts_sgn(utilSlots[5]) == 1 then
+          if ts_sgn(utilSlots[6]) == -1 then
+            workSlots[8]  := utilSlots[4];
+            workSlots[9]  := bp_eval(workSlots[2], workSlots[8]);
+            workSlots[10] := bp_eval(workSlots[1], workSlots[8]);
+            utilSlots[3]  := 1;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  if argCount < 3 + (utilSlots[1] - 1) then
+    if utilSlots[3] == 1 then workSlots[3] := workSlots[8]; end;
+  end;
+
+  // Choke Price p(0) and Max Market Demand x_max where p(x) = 0
+  workSlots[11] := ratnormal(subst(workSlots[1], x = 0));
+  utilSlots[7]  := solve(workSlots[1] = 0, x);
+  workSlots[12] := {};
+  if type(utilSlots[7]) == DOM_LIST then
+    for itemIndex from 1 to size(utilSlots[7]) do
+      if ts_is0(im(utilSlots[7][itemIndex])) == 1 then
+        if ts_sgn(re(utilSlots[7][itemIndex])) == 1 then
+          workSlots[12] := append(workSlots[12], bp_rsimp(re(utilSlots[7][itemIndex])));
+        end;
+      end;
+    end;
+  end;
+  workSlots[12] := ui_sort_rat(workSlots[12]);
+
+  if size(workSlots[12]) > 0 then
+    workSlots[13] := workSlots[12][1];
+    workSlots[14] := cat("[0@,@", fmt_num(workSlots[13]), "]    (0 ≤ x ≤ ", fmt_num(workSlots[13]), ")");
+    workSlots[15] := cat("{0@,@", fmt_num(workSlots[13]), "}");
+  else
+    workSlots[13] := "∞";
+    workSlots[14] := "[0@,@∞)";
+    workSlots[15] := "{0}";
+  end;
+
+  // Revenue and Price evaluated at user x0 = workSlots[3]
+  workSlots[16] := bp_eval(workSlots[2], workSlots[3]);
+  workSlots[17] := bp_eval(workSlots[1], workSlots[3]);
+  demandSlope   := ratnormal(subst(workSlots[1], x = 1) - workSlots[11]);
+
+  // Solve R(x) = Target Revenue workSlots[4]
+  utilSlots[8] := cSolve(workSlots[2] = workSlots[4], x); workSlots[19] := {};
+  if type(utilSlots[8]) == DOM_LIST then
+    for itemIndex from 1 to size(utilSlots[8]) do
+      if ts_is0(im(utilSlots[8][itemIndex])) == 1 then
+        workSlots[19] := append(workSlots[19], bp_rsimp(re(utilSlots[8][itemIndex])));
+      else
+        workSlots[19] := append(workSlots[19], bp_rsimp(re(utilSlots[8][itemIndex])) + i * bp_rsimp(im(utilSlots[8][itemIndex])));
+      end;
+    end;
+  end;
+  workSlots[20] := ui_2col_list(workSlots[19]);
+
+  // Vertex Form of Quadratic Revenue
+  workSlots[21] := cat("@N@@M@Factored R(x): ", bp_rat_fac_str(workSlots[2]), "@L@@b@@L@@N@@M@Model:  R(x) = x · p(x)");
+  if degree(workSlots[2], x) == 2 then
+    if utilSlots[3] == 1 then
+      utilSlots[9]  := lcoeff(workSlots[2], x);
+      utilSlots[10] := utilSlots[9] * ((x - workSlots[8])^2) + workSlots[9];
+      workSlots[21] := cat("@N@Vertex Form: @F@", fmt_num(utilSlots[10]), ui_cstr(utilSlots[10]), "@L@@b@@L@@N@@M@Model:  R(x) = x · p(x)");
+    end;
+  end;
+
+  if utilSlots[3] == 1 then
+    workSlots[22] := cat("@V@x = ", fmt_num(workSlots[8]), " units");
+    workSlots[23] := cat("@V@R_max = ", fmt_num(workSlots[9]));
+    workSlots[24] := cat("@N@Vertex (Units, Revenue): @Y@{", fmt_num(workSlots[8]), "@,@", fmt_num(workSlots[9]), "}", ui_pstr({workSlots[8], workSlots[9]}));
+    workSlots[25] := cat("@V@p(", fmt_num(workSlots[8]), ") = ", fmt_num(workSlots[10]), " per unit");
+    workSlots[26] := cat("@N@Demand Point: @Y@{", fmt_num(workSlots[8]), "@,@", fmt_num(workSlots[10]), "}", ui_pstr({workSlots[8], workSlots[10]}));
+    if size(workSlots[12]) > 0 then
+      workSlots[27] := cat("(0@,@", fmt_num(workSlots[8]), ")");
+      workSlots[28] := cat("(", fmt_num(workSlots[8]), "@,@", fmt_num(workSlots[13]), ")");
+    else
+      workSlots[27] := cat("(0@,@", fmt_num(workSlots[8]), ")");
+      workSlots[28] := cat("(", fmt_num(workSlots[8]), "@,@∞)");
+    end;
+  else
+    workSlots[22] := "NONE    (No Interior Max)";
+    workSlots[23] := "NONE    (Unbounded Revenue)";
+    workSlots[24] := "";
+    workSlots[25] := "NONE    (N/A)";
+    workSlots[26] := "";
+    workSlots[27] := "NONE    (0 Intervals)";
+    workSlots[28] := "NONE    (0 Intervals)";
+  end;
+
+  fullBan := cat("p(x) = ", bp_flat(workSlots[1]));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "REVENUE MODEL"; end;
+
+  // Assemble Dedicated 4-Tab Revenue Suite (Zero Calculus - 1 REV, 2 DMND, 3 INTV, 4 SOLV)
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Demand Price:", cat("@F@p(x) = ", fmt_num(workSlots[1]), ui_cstr(workSlots[1])), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Revenue Model @S@R(x)@S@:", cat("@F@", fmt_num(workSlots[2]), ui_cstr(workSlots[2])), workSlots[21], "Quadratic Model"));
+  cardRows := cat(cardRows, ui_row("2. Units for Max Revenue @S@(x = h)@S@:", workSlots[22], "@N@@M@Quadratic Vertex h = -b / (2a)", "Occurs at x = h"));
+  cardRows := cat(cardRows, ui_row("3. Maximum Revenue @S@(y = k)@S@:", workSlots[23], workSlots[24], "Max Value (y)"));
+  cardRows := cat(cardRows, ui_row("4. Optimal Unit Price @S@p(h)@S@:", workSlots[25], workSlots[26], "Unit Price at Max"));
+  cardRows := cat(cardRows, ui_row("5. Practical Domain @S@(p(x) ≥ 0)@S@:", workSlots[14], cat("@N@@M@Zero-Revenue Units (R = 0): ", workSlots[15]), "Valid Units x"));
+  cardRows := cat(cardRows, ui_row("6. Demand Price @S@p(x)@S@:", cat("@F@", fmt_num(workSlots[1]), ui_cstr(workSlots[1])), cat("@N@@M@Choke Price p(0) = ", fmt_num(workSlots[11])), "Price Function"));
+  cardRows := cat(cardRows, ui_row(cat("7. Revenue & Price at x = ", fmt_num(workSlots[3]), ":"), cat("Revenue R(", fmt_num(workSlots[3]), "): @V@", fmt_num(workSlots[16]), ";;Price p(", fmt_num(workSlots[3]), "): @V@", fmt_num(workSlots[17])), cat("@N@Point (x, R): @Y@{", fmt_num(workSlots[3]), "@,@", fmt_num(workSlots[16]), "}", ui_pstr({workSlots[3], workSlots[16]})), ""));
+
+  cardRows := cat(cardRows, ui_row("#1. DEMAND & PRICE ANALYSIS", "", "", "MARKET BOUNDS"));
+  cardRows := cat(cardRows, ui_row("Demand Price Equation @S@p(x)@S@:", cat("@F@", fmt_num(workSlots[1]), ui_cstr(workSlots[1])), cat("@N@@M@Linear Price Slope m = ", fmt_num(demandSlope)), "Price per Unit"));
+  cardRows := cat(cardRows, ui_row("Choke Price @S@(x = 0)@S@:;;Max Market Demand @S@(p = 0)@S@:", cat("p(0): @V@", fmt_num(workSlots[11]), ";;x_max: @V@", fmt_num(workSlots[13])), cat("Point: @Y@{0@,@", fmt_num(workSlots[11]), "};;@M@Free-Good Limit (p = 0)"), ""));
+  cardRows := cat(cardRows, ui_row("Factored Revenue @S@R(x)@S@:", cat("@F@", bp_rat_fac_str(workSlots[2]), ui_cstr(factor(workSlots[2]))), "", "Intercept Form"));
+
+  cardRows := cat(cardRows, ui_row("#2. REVENUE INTERVALS", "", "", "RISING / FALLING"));
+  cardRows := cat(cardRows, ui_row("Practical Domain @S@(Units x)@S@:", workSlots[14], cat("@N@Practical Revenue Range: [0@,@", fmt_num(workSlots[9]), "]"), "Non-Negative"));
+  cardRows := cat(cardRows, ui_row("Revenue Increasing:", workSlots[27], "@N@@M@Selling an extra unit increases R(x)", "0 < x < h"));
+  cardRows := cat(cardRows, ui_row("Revenue Decreasing:", workSlots[28], "@N@@M@Price drop outweighs extra units sold", "h < x < x_max"));
+
+  cardRows := cat(cardRows, ui_row("#3. TARGET SOLVE & VERTEX", "", "", "SOLVER"));
+  cardRows := cat(cardRows, ui_row("Vertex Formula Check:", cat("h = -b / (2a): @V@", fmt_num(workSlots[8]), ";;k = R(h): @V@", fmt_num(workSlots[9])), "@B@@L@@N@@M@Model:  R(x) = ax^2 + bx  ->  Max at x = -b/(2a)", "Vertex Check"));
+  cardRows := cat(cardRows, ui_row(cat("Units for Target R(x) = ", fmt_num(workSlots[4]), ":"), workSlots[20], "", cat(fmt_num(size(workSlots[19])), " Solutions")));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); approx_mode := 0;
+  return ui_out(cardRows, "REVENUE SUITE", "1:REV", "2:DMND", "3:INTV", "4:SOLV", "bp_fml");
+END;
+
+// Converts Cardano cube-root monsters into fast 6-decimal numbers while keeping square roots exact
+bp_snap_cbrt() :=
+BEGIN
+  local argValues, solList, outList, idxK, itemVal, itemStr;
+  local fltVal;
+  approx_mode := 0;
+  argValues   := args;
+  solList     := argValues[2];
+  if type(solList) != DOM_LIST then return {}; end;
+  if size(solList) == 0 then return {}; end;
+  outList := {};
+  for idxK from 1 to size(solList) do
+    itemVal := solList[idxK];
+    itemStr := cat("", itemVal);
+    if inString(itemStr, "^(1/3)") > 0 or inString(itemStr, "^(2/3)") > 0 or size(itemStr) > 45 then
+      approx_mode := 1; fltVal := evalf(itemVal); approx_mode := 0;
+      if ts_is0(im(fltVal)) == 1 then
+        outList := append(outList, bp_dec6(re(fltVal)));
+      else
+        outList := append(outList, bp_dec6(re(fltVal)) + i * bp_dec6(im(fltVal)));
+      end;
+    else
+      outList := append(outList, itemVal);
+    end;
+  end;
+  approx_mode := 0;
+  return outList;
+END;
+
+// Factored Polynomial Root Solver with O(1) direct biquadratic formula
+bp_solve_poly() :=
+BEGIN
+  local argValues, polyExpr, facList, totalItems, idxK, subPoly;
+  local multVal, degSub, subRoots, jIdx, outPairs, dupIdx;
+  local isBiquad, diffMag, aQuad, bQuad, cQuad, discU;
+  local uOne, uTwo, prevSqrt;
+  approx_mode := 0;
+  argValues := args;
+  polyExpr  := expand(argValues[2]);
+  if has(polyExpr, x) == 0 then return {}; end;
+  prevSqrt   := with_sqrt(0);
+  facList    := factors(primpart(polyExpr, x));
+  with_sqrt(prevSqrt);
+  totalItems := size(facList);
+  outPairs   := {};
+  idxK       := 1;
+  while (idxK + 1) <= totalItems do
+    subPoly := facList[idxK];
+    multVal := facList[idxK + 1];
+    if has(subPoly, x) > 0 then
+      degSub := degree(subPoly, x);
+      if degSub == 1 then
+        subRoots := {-coeff(subPoly, x, 0) / coeff(subPoly, x, 1)};
+      else
+        if degSub == 2 then
+          subRoots := cSolve(subPoly = 0, x);
+        else
+          isBiquad := 0;
+          if degSub == 4 then
+            if ts_is0(coeff(subPoly, x, 3)) == 1 then
+              if ts_is0(coeff(subPoly, x, 1)) == 1 then isBiquad := 1; end;
+            end;
+          end;
+          if isBiquad == 1 then
+            aQuad := coeff(subPoly, x, 4);
+            bQuad := coeff(subPoly, x, 2);
+            cQuad := coeff(subPoly, x, 0);
+            discU := ratnormal(bQuad^2 - 4 * aQuad * cQuad);
+            if ts_sgn(discU) >= 0 then
+              uOne := normal((-bQuad + sqrt(discU)) / (2 * aQuad));
+              uTwo := normal((-bQuad - sqrt(discU)) / (2 * aQuad));
+              subRoots := {};
+              if ts_sgn(uOne) >= 0 then
+                subRoots := append(subRoots, sqrt(uOne));
+                subRoots := append(subRoots, -sqrt(uOne));
+              else
+                subRoots := append(subRoots, i * sqrt(-uOne));
+                subRoots := append(subRoots, -i * sqrt(-uOne));
+              end;
+              if ts_sgn(uTwo) >= 0 then
+                subRoots := append(subRoots, sqrt(uTwo));
+                subRoots := append(subRoots, -sqrt(uTwo));
+              else
+                subRoots := append(subRoots, i * sqrt(-uTwo));
+                subRoots := append(subRoots, -i * sqrt(-uTwo));
+              end;
+            else
+              subRoots := bp_snap_cbrt(cSolve(subPoly = 0, x));
+            end;
+          else
+            subRoots := bp_snap_cbrt(proot(symb2poly(subPoly, x)));
+          end;
+        end;
+      end;
+      if type(subRoots) == DOM_LIST then
+        for jIdx from 1 to size(subRoots) do
+          dupIdx := 0;
+          if size(outPairs) > 0 then
+            approx_mode := 1;
+            diffMag     := abs(evalf(outPairs[size(outPairs)][1] - subRoots[jIdx]));
+            approx_mode := 0;
+            if type(diffMag) == DOM_FLOAT then
+              if diffMag < 1e-7 then dupIdx := size(outPairs); end;
+            end;
+          end;
+          if dupIdx > 0 then
+            outPairs[dupIdx] := {outPairs[dupIdx][1], outPairs[dupIdx][2] + multVal};
+          else
+            outPairs := append(outPairs, {subRoots[jIdx], multVal});
+          end;
+        end;
+      end;
+    end;
+    idxK := idxK + 2;
+  end;
+  approx_mode := 0;
+  return outPairs;
+END;
+
+// Internal turning-point root finder (never displays derivatives)
+bp_deriv_roots() :=
+BEGIN
+  local argValues, derivPoly, degVal, facList, totalItems, idxK;
+  local subPoly, degSub, subRoots, jIdx, outRoots, prevSqrt;
+  approx_mode := 0;
+  argValues   := args;
+  derivPoly   := expand(argValues[2]);
+  degVal      := degree(derivPoly, x);
+  if type(degVal) != DOM_INT then return {}; end;
+  if degVal < 1 then return {}; end;
+  if degVal == 1 then
+    return {-coeff(derivPoly, x, 0) / coeff(derivPoly, x, 1)};
+  end;
+  prevSqrt   := with_sqrt(0);
+  facList    := factors(primpart(derivPoly, x));
+  with_sqrt(prevSqrt);
+  totalItems := size(facList);
+  outRoots   := {};
+  idxK       := 1;
+  while (idxK + 1) <= totalItems do
+    subPoly := facList[idxK];
+    if has(subPoly, x) > 0 then
+      degSub := degree(subPoly, x);
+      if degSub == 1 then
+        outRoots := append(outRoots, -coeff(subPoly, x, 0) / coeff(subPoly, x, 1));
+      else
+        subRoots    := proot(symb2poly(subPoly, x));
+        approx_mode := 0;
+        if type(subRoots) == DOM_LIST then
+          for jIdx from 1 to size(subRoots) do
+            if ts_is0(im(subRoots[jIdx])) == 1 then
+              outRoots := append(outRoots, bp_dec6(re(subRoots[jIdx])));
+            end;
+          end;
+        end;
+      end;
+    end;
+    idxK := idxK + 2;
+  end;
+  approx_mode := 0;
+  return outRoots;
+END;
+
+//=============================================================================
+//  4. Core Polynomial Analyzer Engine (bp_core)
+//     Zero Calculus | Paginated IVT Cards (< 189px) | Split End Behavior
+//     Aligned (M = ...) Column & Sequential Zero 1..N Numbering
+//     Accepts Optional Arg 6 Pre-Known {root, mult} & Arg 7 IVT Header Cards
+//=============================================================================
+bp_core() :=
+BEGIN
+  local argValues, argCount, outerIdx, innerIdx, checkIdx, workSlots;
+  local utilSlots, packSlots, cardRows, hasDivArg, hasPreRoots, isIntRzt;
+  local rReal, rImag, isReal, hasFltRt, ivtCards, fullBan;
+  local topBan, multLines, cplxLines, realMultLines, hasTallMult, splitSign;
+  local extBadge, quadH, quadK, realIdx, cplxMeta;
+
+  approx_mode := 0;
+  angle_radian := 1;
+  purge(x);
+
+  argValues := args; argCount := size(argValues);
+  workSlots := ui_zeros_list(95); utilSlots := ui_zeros_list(30); packSlots := ui_zeros_list(14);
+
+  workSlots[1] := bp_parse(argValues[2]);
+  if has(workSlots[1], x) == 0 then
+    return "Error: Polynomial degree must be >= 1.";
+  end;
+  workSlots[2] := degree(workSlots[1], x);
+  if type(workSlots[2]) != DOM_INT then
+    return "Error: Polynomial degree must be >= 1.";
+  end;
+  if workSlots[2] < 1 then
+    return "Error: Polynomial degree must be >= 1.";
+  end;
+
+  utilSlots[12] := coeff(workSlots[1], x); workSlots[4] := size(utilSlots[12]); workSlots[3] := {};
+  for outerIdx from 1 to workSlots[4] do
+    workSlots[3] := append(workSlots[3], exact(ts_ex(utilSlots[12][outerIdx])));
+  end;
+  workSlots[5] := workSlots[3][1]; workSlots[6] := workSlots[3][workSlots[4]];
+
+  if argCount >= 3 then workSlots[7] := exact(ts_ex(argValues[3])); else workSlots[7] := 1; end;
+  if argCount >= 4 then workSlots[8] := exact(ts_ex(argValues[4])); else workSlots[8] := 0; end;
+
+  hasDivArg := 0;
+  if argCount >= 5 then
+    if type(argValues[5]) != DOM_INT then
+      hasDivArg := 1;
+    else
+      if argValues[5] != 0 then hasDivArg := 1; end;
+    end;
+  end;
+  if hasDivArg == 1 then
+    workSlots[9] := bp_parse(argValues[5]);
+  else
+    workSlots[9] := x - workSlots[7];
+  end;
+
+  ivtCards := "";
+  if argCount >= 7 then
+    if type(argValues[7]) == DOM_STRING then ivtCards := argValues[7]; end;
+  end;
+
+  workSlots[10] := workSlots[1];
+  utilSlots[15] := bp_rat_fac_pair(workSlots[1]);
+  workSlots[16] := utilSlots[15][1];
+  workSlots[11] := utilSlots[15][2];
+
+  if workSlots[2] == 2 then
+    quadH         := ratnormal(-workSlots[3][2] / (2 * workSlots[5]));
+    quadK         := ratnormal(subst(workSlots[1], x = quadH));
+    packSlots[12] := workSlots[5] * ((x - quadH)^2) + quadK;
+    workSlots[13] := cat("@N@Vertex Form: @F@", fmt_num(packSlots[12]), ui_cstr(packSlots[12]), "@L@@b@@L@@N@@M@Model:  f(x) = a(x - h)^2 + k");
+    packSlots[8]  := "Expanded & Vertex";
+  else
+    workSlots[13] := cat("@N@@M@Leading Term: ", fmt_num(workSlots[5] * (x ^ workSlots[2])));
+    packSlots[8]  := cat("Degree (n) = ", fmt_num(workSlots[2]));
+  end;
+
+  // Internal slope polynomial for turning points & inc/dec only (never displayed)
+  workSlots[14] := normal(diff(workSlots[1], x));
+
+  // Split End Behavior labels (Rises/Falls: Left / Right)
+  if irem(workSlots[2], 2) == 0 then
+    workSlots[18] := "EVEN";
+    if ts_sgn(workSlots[5]) == 1 then
+      workSlots[19] := "f(x) → +∞;;f(x) → +∞"; workSlots[20] := "Rises: @V@Left    (↖);;Rises: @V@Right    (↗)";
+    else
+      workSlots[19] := "f(x) → -∞;;f(x) → -∞"; workSlots[20] := "Falls: @V@Left    (↙);;Falls: @V@Right    (↘)";
+    end;
+  else
+    workSlots[18] := "ODD";
+    if ts_sgn(workSlots[5]) == 1 then
+      workSlots[19] := "f(x) → -∞;;f(x) → +∞"; workSlots[20] := "Falls: @V@Left    (↙);;Rises: @V@Right    (↗)";
+    else
+      workSlots[19] := "f(x) → +∞;;f(x) → -∞"; workSlots[20] := "Rises: @V@Left    (↖);;Falls: @V@Right    (↘)";
+    end;
+  end;
+
+  workSlots[21] := normal(subst(workSlots[1], x = -x));
+  if ts_is0(workSlots[21] - workSlots[1]) == 1 then
+    workSlots[23] := "Y-Axis Symmetry"; packSlots[10] := "@M@(Even  f(-x) = f(x))";
+  else
+    if ts_is0(workSlots[21] + workSlots[1]) == 1 then
+      workSlots[23] := "Origin Symmetry"; packSlots[10] := "@M@(Odd  f(-x) = -f(x))";
+    else
+      workSlots[23] := "No Symmetry"; packSlots[10] := "@M@(Neither Even/Odd)";
+    end;
+  end;
+
+  // Use pre-known {root, mult} pairs when supplied in arg 6 else run factored solver
+  hasPreRoots := 0;
+  if argCount >= 6 then
+    if type(argValues[6]) == DOM_LIST then
+      if size(argValues[6]) > 0 then hasPreRoots := 1; end;
+    end;
+  end;
+  if hasPreRoots == 1 then
+    utilSlots[10] := argValues[6];
+  else
+    utilSlots[10] := bp_solve_poly(workSlots[1]);
+  end;
+
+  workSlots[26] := {}; workSlots[27] := {}; workSlots[28] := {};
+  workSlots[89] := {}; workSlots[91] := {};
+  utilSlots[21] := 0; utilSlots[22] := 0; utilSlots[27] := ""; utilSlots[28] := "";
+  workSlots[95] := ""; utilSlots[5] := {}; workSlots[75] := {}; workSlots[76] := {};
+  workSlots[78] := ""; hasFltRt := 0;
+  realMultLines := {}; cplxLines := {}; cplxMeta := {}; hasTallMult := 0;
+  realIdx := 0;
+
+  utilSlots[14] := bp_lead_str(workSlots[5]);
+  if ts_is0(workSlots[5] - 1) == 1 then
+    utilSlots[28] := ""; workSlots[78] := "";
+  else
+    if ts_is0(workSlots[5] + 1) == 1 then
+      utilSlots[28] := "-"; workSlots[78] := "-";
+    else
+      utilSlots[28] := cat("(", cat("", workSlots[5]), ")");
+      workSlots[78] := cat("(", cat("", workSlots[5]), ")");
+    end;
+  end;
+
+  // Single-pass Over R and Over C factor builder with cached (rReal, rImag, isReal)
+  for outerIdx from 1 to size(utilSlots[10]) do
+    workSlots[30] := utilSlots[10][outerIdx][1];
+    workSlots[31] := utilSlots[10][outerIdx][2];
+
+    if type(workSlots[30]) == DOM_INT or type(workSlots[30]) == DOM_RAT or type(workSlots[30]) == DOM_FLOAT then
+      rReal  := workSlots[30];
+      rImag  := 0;
+      isReal := 1;
+    else
+      rReal  := bp_rsimp(re(workSlots[30]));
+      rImag  := bp_rsimp(im(workSlots[30]));
+      isReal := ts_is0(rImag);
+    end;
+
+    if isReal == 1 and ts_is0(rReal) == 1 then
+      workSlots[95] := bp_fac(0, workSlots[31], 0, 0, 1);
+      utilSlots[27] := bp_fac_cas(0, workSlots[31], 0, 0, 1);
+      if workSlots[78] == "" or workSlots[78] == "-" then
+        workSlots[78] := cat(workSlots[78], utilSlots[27]);
+      else
+        workSlots[78] := cat(workSlots[78], "*", utilSlots[27]);
+      end;
+      if utilSlots[28] == "" or utilSlots[28] == "-" then
+        utilSlots[28] := cat(utilSlots[28], utilSlots[27]);
+      else
+        utilSlots[28] := cat(utilSlots[28], "*", utilSlots[27]);
+      end;
+    else
+      utilSlots[16] := bp_fac(workSlots[30], workSlots[31], rReal, rImag, isReal);
+      utilSlots[27] := bp_fac_cas(workSlots[30], workSlots[31], rReal, rImag, isReal);
+      utilSlots[5]  := append(utilSlots[5], utilSlots[16]);
+      if utilSlots[28] == "" or utilSlots[28] == "-" then
+        utilSlots[28] := cat(utilSlots[28], utilSlots[27]);
+      else
+        utilSlots[28] := cat(utilSlots[28], "*", utilSlots[27]);
+      end;
+      if isReal == 1 then
+        workSlots[75] := append(workSlots[75], utilSlots[16]);
+        if workSlots[78] == "" or workSlots[78] == "-" then
+          workSlots[78] := cat(workSlots[78], utilSlots[27]);
+        else
+          workSlots[78] := cat(workSlots[78], "*", utilSlots[27]);
+        end;
+      else
+        if ts_sgn(rImag) == 1 then
+          workSlots[76] := append(workSlots[76], bp_qfac_r(workSlots[30], workSlots[31], rReal, rImag));
+          if workSlots[78] == "" or workSlots[78] == "-" then
+            workSlots[78] := cat(workSlots[78], bp_qfac_cas(workSlots[30], workSlots[31], rReal, rImag));
+          else
+            workSlots[78] := cat(workSlots[78], "*", bp_qfac_cas(workSlots[30], workSlots[31], rReal, rImag));
+          end;
+        end;
+      end;
+    end;
+
+    if isReal == 1 then
+      realIdx       := realIdx + 1;
+      workSlots[26] := append(workSlots[26], rReal);
+      workSlots[89] := append(workSlots[89], rReal);
+      utilSlots[17] := fmt_num(rReal);
+      workSlots[28] := append(workSlots[28], utilSlots[17]);
+      workSlots[91] := append(workSlots[91], utilSlots[17]);
+      if inString(cat("", rReal), ".") > 0 then hasFltRt := 1; end;
+      if bp_root_kind(utilSlots[17]) == 2 or inString(utilSlots[17], "@Q@") > 0 then hasTallMult := 1; end;
+      if irem(workSlots[31], 2) == 0 then utilSlots[3] := "Touches"; utilSlots[22] := utilSlots[22] + 1;
+      else utilSlots[3] := "Crosses"; utilSlots[21] := utilSlots[21] + 1; end;
+      realMultLines := append(realMultLines, cat("Zero ", fmt_num(realIdx), ": @V@", utilSlots[17], ";;@G@@M@(M = ", fmt_num(workSlots[31]), ", ", utilSlots[3], ")"));
+    else
+      utilSlots[4]  := rReal + i * rImag;
+      utilSlots[17] := fmt_num(utilSlots[4]);
+      workSlots[27] := append(workSlots[27], utilSlots[17]);
+      workSlots[89] := append(workSlots[89], utilSlots[4]);
+      workSlots[91] := append(workSlots[91], utilSlots[17]);
+      if bp_root_kind(utilSlots[17]) == 2 or inString(utilSlots[17], "@Q@") > 0 then hasTallMult := 1; end;
+      cplxMeta := append(cplxMeta, {utilSlots[17], workSlots[31]});
+    end;
+  end;
+
+  for outerIdx from 1 to size(cplxMeta) do
+    cplxLines := append(cplxLines, cat("Zero ", fmt_num(realIdx + outerIdx), ": @V@", cplxMeta[outerIdx][1], ";;@G@@M@(M = ", fmt_num(cplxMeta[outerIdx][2]), ", Complex)"));
+  end;
+
+  if type(workSlots[28]) != DOM_LIST then workSlots[28] := {}; end;
+
+  // Combine Over-R linear + irreducible quadratic factors
+  utilSlots[23] := workSlots[75];
+  for outerIdx from 1 to size(workSlots[76]) do
+    utilSlots[23] := append(utilSlots[23], workSlots[76][outerIdx]);
+  end;
+
+  if hasFltRt == 1 then packSlots[11] := "Numeric Only (No Radical)"; else packSlots[11] := "Exact Roots"; end;
+
+  // Build X-intercept point payload for tap-to-save M1-M9
+  if size(workSlots[26]) == 0 then
+    utilSlots[29] := "";
+  else
+    packSlots[13] := {};
+    for outerIdx from 1 to size(workSlots[26]) do
+      packSlots[13] := append(packSlots[13], {workSlots[26][outerIdx], 0});
+    end;
+    utilSlots[29] := ui_pstr(packSlots[13]);
+  end;
+
+  // Explicit Linear Factorization Theorem note on 2c
+  if size(workSlots[27]) == 0 then
+    workSlots[79] := "All Real (No i)";
+    workSlots[80] := "@N@@M@(Linear Factors (x - c_k) — 0 Imaginary i terms)";
+  else
+    workSlots[79] := "Has Imaginary i";
+    workSlots[80] := "@N@@M@(Linear Factors a_n(x - c_1)(x - c_2)... from Roots c_k)";
+  end;
+
+  multLines := concat(realMultLines, cplxLines);
+  utilSlots[24] := cat("@L@@N@@Z@@T@X-Axis Summary: @M@ ", fmt_num(utilSlots[21]), " Odd (Cross)   |   ", fmt_num(utilSlots[22]), " Even (Touch)");
+
+  // Internal Turning-Point & Local Extrema Detection (Zero Calculus Output)
+  extBadge := "Min / Max Values";
+  if workSlots[2] >= 2 then
+    workSlots[33] := ts_r6(bp_deriv_roots(workSlots[14]));
+    packSlots[1] := {}; packSlots[2] := ""; workSlots[36] := 0; workSlots[37] := 0; workSlots[83] := 0;
+    for outerIdx from 1 to size(workSlots[33]) do
+      if ts_is0(im(workSlots[33][outerIdx])) == 1 then
+        workSlots[38] := bp_rsimp(re(workSlots[33][outerIdx]));
+        approx_mode   := 1;
+        utilSlots[16] := re(evalf(workSlots[38]));
+        utilSlots[17] := re(evalf(subst(workSlots[14], x = utilSlots[16] - 0.0005)));
+        utilSlots[18] := re(evalf(subst(workSlots[14], x = utilSlots[16] + 0.0005)));
+        approx_mode   := 0;
+        workSlots[40] := ts_sgn(utilSlots[17]) * ts_sgn(utilSlots[18]);
+        if workSlots[40] == -1 then
+          workSlots[39] := bp_eval(workSlots[1], workSlots[38]); utilSlots[15] := bp_dec6(workSlots[39]);
+          if workSlots[83] == 0 then
+            workSlots[36] := workSlots[39]; workSlots[37] := workSlots[39]; workSlots[83] := 1;
+          else
+            if ts_sgn(utilSlots[15] - bp_dec6(workSlots[36])) == -1 then workSlots[36] := workSlots[39]; end;
+            if ts_sgn(utilSlots[15] - bp_dec6(workSlots[37])) == 1  then workSlots[37] := workSlots[39]; end;
+          end;
+          if ts_sgn(utilSlots[17]) == -1 then workSlots[41] := "Min Value (y): @V@";
+          else workSlots[41] := "Max Value (y): @V@"; end;
+          packSlots[1] := append(packSlots[1], {workSlots[38], workSlots[39]});
+          packSlots[9] := cat(workSlots[41], fmt_num(workSlots[39]), ";;Occurs at: @V@x = ", fmt_num(workSlots[38]));
+          if packSlots[2] == "" then packSlots[2] := packSlots[9]; else packSlots[2] := cat(packSlots[2], "@L@@b@@L@@N@", packSlots[9]); end;
+        end;
+      end;
+    end;
+    if size(packSlots[1]) == 0 then
+      workSlots[34] := "NONE    (Strictly Monotonic)";
+      packSlots[2]  := "NONE    (0 Local Extrema)";
+      packSlots[14] := "";
+    else
+      packSlots[14] := ui_pstr(packSlots[1]);
+      workSlots[34] := ui_pts_lines(packSlots[1]);
+      if workSlots[2] == 2 then
+        if ts_sgn(workSlots[5]) == 1 then extBadge := "Opens UP (Min)"; else extBadge := "Opens DOWN (Max)"; end;
+      end;
+    end;
+  else
+    workSlots[34] := "NONE    (Linear)";
+    packSlots[2]  := cat("Slope m: @V@", fmt_num(workSlots[5]), "    (0 Local Extrema)");
+    packSlots[14] := "";
+  end;
+
+  // Rational Zero Theorem (Uses primpart to strip GCD + +-{} with 0 inside)
+  utilSlots[13] := coeff(primpart(workSlots[1], x), x);
+  workSlots[92] := size(utilSlots[13]);
+  while workSlots[92] > 1 and ts_is0(utilSlots[13][workSlots[92]]) == 1 do
+    workSlots[92] := workSlots[92] - 1;
+  end;
+  workSlots[93] := size(utilSlots[13]) - workSlots[92];
+  workSlots[47] := abs(ratnormal(utilSlots[13][workSlots[92]]));
+  workSlots[48] := abs(ratnormal(utilSlots[13][1]));
+  workSlots[90] := {};
+  workSlots[94] := "";
+
+  isIntRzt := 0;
+  if type(workSlots[47]) == DOM_INT then
+    if type(workSlots[48]) == DOM_INT then
+      if workSlots[47] > 0 then
+        if workSlots[48] > 0 then isIntRzt := 1; end;
+      end;
+    end;
+  end;
+
+  if isIntRzt == 1 then
+    if workSlots[93] > 0 then
+      workSlots[90] := append(workSlots[90], 0);
+      if workSlots[93] == 1 then utilSlots[7] := "x"; else utilSlots[7] := cat("x^", fmt_num(workSlots[93])); end;
+      workSlots[94] := cat("@N@@M@(Factored out ", utilSlots[7], ", so x = 0 is a Root)");
+    end;
+    if workSlots[92] == 1 then
+      workSlots[51] := "{0}";
+      packSlots[6]  := "Monomial Only";
+    else
+      workSlots[49] := idivis(workSlots[47]); workSlots[50] := idivis(workSlots[48]);
+      for outerIdx from 1 to size(workSlots[49]) do
+        for innerIdx from 1 to size(workSlots[50]) do
+          utilSlots[16] := workSlots[49][outerIdx] / workSlots[50][innerIdx];
+          utilSlots[17] := 0;
+          for checkIdx from 1 to size(workSlots[90]) do
+            if ts_is0(workSlots[90][checkIdx] - utilSlots[16]) == 1 then utilSlots[17] := 1; break; end;
+          end;
+          if utilSlots[17] == 0 then workSlots[90] := append(workSlots[90], utilSlots[16]); end;
+        end;
+      end;
+      workSlots[90] := ui_sort_rat(workSlots[90]);
+      if size(workSlots[90]) <= 12 then
+        workSlots[51] := cat("±", ui_fmt_brace(workSlots[90]));
+      else
+        utilSlots[18] := {};
+        for outerIdx from 1 to 10 do utilSlots[18] := append(utilSlots[18], workSlots[90][outerIdx]); end;
+        workSlots[51] := cat("±", ui_fmt_brace(utilSlots[18]), "    (+", fmt_num(size(workSlots[90]) - 10), " more)");
+        if workSlots[94] == "" then
+          workSlots[94] := cat("@N@@M@Full ±", ui_fmt_brace(workSlots[90]));
+        end;
+      end;
+      if workSlots[93] == 0 then packSlots[6] := "p|a_0, q|a_n"; else packSlots[6] := "Reduced ±p/q"; end;
+    end;
+  else
+    workSlots[51] := "NONE    (Non-Integer Coeffs)";
+    packSlots[6]  := "RZT N/A";
+  end;
+
+  // Descartes Rule of Signs (verified decrement by 2 down to 0 or 1 via bp_desc)
+  workSlots[52] := 0; workSlots[53] := 0;
+  for outerIdx from 1 to workSlots[4] do
+    if ts_is0(workSlots[3][outerIdx]) == 0 then
+      workSlots[54] := ts_sgn(workSlots[3][outerIdx]);
+      if workSlots[53] != 0 and workSlots[54] != workSlots[53] then workSlots[52] := workSlots[52] + 1; end;
+      workSlots[53] := workSlots[54];
+    end;
+  end;
+  workSlots[55] := coeff(workSlots[21], x); workSlots[56] := 0; workSlots[53] := 0;
+  for outerIdx from 1 to size(workSlots[55]) do
+    if ts_is0(workSlots[55][outerIdx]) == 0 then
+      workSlots[54] := ts_sgn(workSlots[55][outerIdx]);
+      if workSlots[53] != 0 and workSlots[54] != workSlots[53] then workSlots[56] := workSlots[56] + 1; end;
+      workSlots[53] := workSlots[54];
+    end;
+  end;
+
+  // Cauchy Bound and Fast Hardware-Float Synthetic Division Upper and Lower Bounds
+  workSlots[57] := 0;
+  for outerIdx from 2 to workSlots[4] do
+    workSlots[58] := ratnormal(abs(workSlots[3][outerIdx] / workSlots[5]));
+    if ts_sgn(workSlots[58] - workSlots[57]) == 1 then workSlots[57] := workSlots[58]; end;
+  end;
+  workSlots[57] := ratnormal(1 + workSlots[57]);
+  utilSlots[9]  := ts_sgn(workSlots[5]);
+  utilSlots[10] := iquo(abs(numer(workSlots[57])), abs(denom(workSlots[57]))) + 1;
+  workSlots[86] := utilSlots[10];
+  if utilSlots[10] > 25 then utilSlots[10] := 25; end;
+  approx_mode := 1;
+  packSlots[4] := evalf(workSlots[3]);
+  for innerIdx from 1 to utilSlots[10] do
+    utilSlots[11] := 1; utilSlots[15] := utilSlots[9] * packSlots[4][1];
+    for outerIdx from 2 to workSlots[4] do
+      utilSlots[15] := utilSlots[15] * innerIdx + utilSlots[9] * packSlots[4][outerIdx];
+      if utilSlots[15] < -1e-11 then utilSlots[11] := 0; break; end;
+    end;
+    if utilSlots[11] == 1 and innerIdx < workSlots[86] then workSlots[86] := innerIdx; break; end;
+  end;
+  workSlots[87] := -workSlots[86];
+  for innerIdx from 1 to utilSlots[10] do
+    utilSlots[11] := 1; utilSlots[15] := utilSlots[9] * packSlots[4][1]; packSlots[5] := -1;
+    for outerIdx from 2 to workSlots[4] do
+      utilSlots[15] := utilSlots[15] * (-innerIdx) + utilSlots[9] * packSlots[4][outerIdx];
+      if utilSlots[15] * packSlots[5] < -1e-11 then utilSlots[11] := 0; break; end;
+      packSlots[5] := -packSlots[5];
+    end;
+    if utilSlots[11] == 1 then workSlots[87] := -innerIdx; break; end;
+  end;
+  approx_mode := 0;
+
+  packSlots[7]  := quorem(expand(workSlots[1]), expand(workSlots[9]), x);
+  workSlots[59] := normal(packSlots[7][1]); workSlots[60] := normal(packSlots[7][2]);
+  if ts_is0(workSlots[60]) == 1 then
+    utilSlots[6] := "Exact Factor"; utilSlots[25] := "@M@(R = 0)";
+    workSlots[17] := fmt_num(workSlots[59]);
+  else
+    utilSlots[6] := "Not a Factor"; utilSlots[25] := "@M@(R ≠ 0)";
+    if ts_is0(workSlots[59]) == 1 then
+      workSlots[17] := ui_frac(workSlots[60], workSlots[9]);
+    else
+      workSlots[17] := cat(fmt_num(workSlots[59]), " + ", ui_frac(workSlots[60], workSlots[9]));
+    end;
+  end;
+
+  workSlots[61] := ratnormal(subst(workSlots[1], x = workSlots[7]));
+
+  // Target Roots (Solve f(x) = target_y) - reuses cached strings when target_y == 0
+  if ts_is0(workSlots[8]) == 1 then
+    workSlots[67] := workSlots[89];
+    workSlots[88] := workSlots[91];
+  else
+    utilSlots[8] := bp_solve_poly(workSlots[1] - workSlots[8]); workSlots[67] := {}; workSlots[88] := {};
+    for outerIdx from 1 to size(utilSlots[8]) do
+      if ts_is0(im(utilSlots[8][outerIdx][1])) == 1 then
+        workSlots[38] := bp_rsimp(re(utilSlots[8][outerIdx][1]));
+      else
+        workSlots[38] := bp_rsimp(re(utilSlots[8][outerIdx][1])) + i * bp_rsimp(im(utilSlots[8][outerIdx][1]));
+      end;
+      workSlots[67] := append(workSlots[67], workSlots[38]);
+      workSlots[88] := append(workSlots[88], fmt_num(workSlots[38]));
+    end;
+  end;
+
+  if irem(workSlots[2], 2) == 0 then
+    if ts_sgn(workSlots[5]) == 1 then workSlots[68] := cat("R: [", fmt_num(workSlots[36]), "@,@∞)");
+    else workSlots[68] := cat("R: (-∞@,@", fmt_num(workSlots[37]), "]"); end;
+  else
+    workSlots[68] := "R: (-∞@,@∞)";
+  end;
+
+  workSlots[70] := {};
+  if workSlots[2] >= 2 then
+    for outerIdx from 1 to size(workSlots[33]) do
+      if ts_is0(im(workSlots[33][outerIdx])) == 1 then
+        workSlots[70] := append(workSlots[70], bp_rsimp(re(workSlots[33][outerIdx])));
+      end;
+    end;
+  end;
+
+  if type(workSlots[26]) == DOM_LIST then utilSlots[19] := workSlots[26]; else utilSlots[19] := {}; end;
+  workSlots[72] := bp_sign(workSlots[1], utilSlots[19], workSlots[28]);
+  workSlots[73] := bp_sign(workSlots[14], workSlots[70]);
+  utilSlots[20] := cat(fmt_num(size(utilSlots[19])), " Real, ", fmt_num(size(workSlots[89]) - size(utilSlots[19])), " Complex");
+
+  // Detect tall/nested-radical sign intervals so 5a & 5b never exceed 189px
+  splitSign := 0;
+  if size(workSlots[72][1]) > 42 or size(workSlots[72][2]) > 42 then
+    splitSign := 1;
+  else
+    if hasTallMult == 1 and size(utilSlots[19]) >= 4 then splitSign := 1; end;
+  end;
+
+  fullBan := cat("f(x) = ", bp_flat(workSlots[10]));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat("DEGREE ", fmt_num(workSlots[2]), " POLY"); end;
+
+  // Assemble all 4 Precalculus MML sections (Zero Calculus)
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if ivtCards != "" then cardRows := cat(cardRows, ivtCards); end;
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Polynomial:", cat("@F@", fmt_num(workSlots[10]), ui_cstr(workSlots[10])), "", packSlots[8]));
+  end;
+
+  if hasTallMult == 1 and size(multLines) > 3 then
+    cardRows := cat(cardRows, bp_chunk_rows("1. Zeros, Multiplicity & X-Axis:", multLines, 3, utilSlots[24], utilSlots[20], utilSlots[29]));
+  else
+    cardRows := cat(cardRows, bp_chunk_rows("1. Zeros, Multiplicity & X-Axis:", multLines, 6, utilSlots[24], utilSlots[20], utilSlots[29]));
+  end;
+
+  cardRows := cat(cardRows, ui_row("2a. Rational Factors (Over ℚ):", cat("@F@", workSlots[16], ui_cstr(workSlots[11])), "", "No √ or i Allowed"));
+  cardRows := cat(cardRows, bp_fac_rows("2b. Real Factors (Over ℝ):", utilSlots[14], workSlots[95], utilSlots[23], workSlots[78], "", "Splits √ | Keeps i Quad", 0));
+  cardRows := cat(cardRows, bp_fac_rows("2c. Complex Linear Factors (Over ℂ):", utilSlots[14], workSlots[95], utilSlots[5], utilSlots[28], workSlots[80], workSlots[79], 1));
+  cardRows := cat(cardRows, ui_row("3. Standard Form @S@f(x)@S@:", cat("@F@", fmt_num(workSlots[10]), ui_cstr(workSlots[10])), workSlots[13], packSlots[8]));
+  cardRows := cat(cardRows, ui_row("4a. Turning Points @S@(h, k)@S@:", cat(workSlots[34], packSlots[14]), "", "Local Turns"));
+  cardRows := cat(cardRows, ui_row("4b. Local Extrema:", cat(packSlots[2], packSlots[14]), "", extBadge));
+  cardRows := cat(cardRows, ui_row("4c. Y-Intercept (x = 0):", cat("Point (0, y): @Y@{0@,@", fmt_num(workSlots[6]), "}", ui_pstr({0, workSlots[6]})), cat("@N@@M@Value f(0) = ", fmt_num(workSlots[6])), "Single Y-Axis Cross"));
+
+  if splitSign == 1 then
+    cardRows := cat(cardRows, ui_row("5a. Positive Interval @S@(f > 0)@S@:", cat("f>0: ", workSlots[72][1]), "", "Open (a, b)"));
+    cardRows := cat(cardRows, ui_row("5a. Negative Interval @S@(f < 0)@S@:", cat("f<0: ", workSlots[72][2]), "", "Open (a, b)"));
+    cardRows := cat(cardRows, ui_row("5b. Non-Negative @S@(f ≥ 0)@S@:", cat("f≥0: ", workSlots[72][3]), "", "Closed [a, b]"));
+    cardRows := cat(cardRows, ui_row("5b. Non-Positive @S@(f ≤ 0)@S@:", cat("f≤0: ", workSlots[72][4]), "", "Closed [a, b]"));
+  else
+    cardRows := cat(cardRows, ui_row("5a. Strict Sign Intervals:", cat("f>0: ", workSlots[72][1]), cat("@B@@L@@N@f<0: ", workSlots[72][2]), "Open (a, b)"));
+    cardRows := cat(cardRows, ui_row("5b. Closed Sign Intervals:", cat("f≥0: ", workSlots[72][3]), cat("@B@@L@@N@f≤0: ", workSlots[72][4]), "Closed [a, b]"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("6a. Rational Zeros (±p/q):", workSlots[51], workSlots[94], packSlots[6]));
+  cardRows := cat(cardRows, ui_row("6b. Descartes Positive:;;Descartes Negative:", cat(bp_desc(workSlots[52]), ";;", bp_desc(workSlots[56])), "@M@Sign variations in f(x);;@M@Sign variations in f(-x)", ""));
+  cardRows := cat(cardRows, ui_row("7a. Quotient @S@Q(x)@S@:", cat("@F@", fmt_num(workSlots[59]), ui_cstr(workSlots[59])), "@B@@L@@N@@M@Model:  f(x) = D(x)·Q(x) + R(x)", cat("÷ (", bp_flat(workSlots[9]), ")")));
+  cardRows := cat(cardRows, ui_row("7b. Divisor @S@D(x)@S@:;;Remainder @S@R@S@:", cat("@F@", fmt_num(workSlots[9]), ui_cstr(workSlots[9]), ";;", fmt_num(workSlots[60])), cat("@M@f(x) / D(x);;", utilSlots[25]), cat(" ;;", utilSlots[6])));
+
+  cardRows := cat(cardRows, ui_row("#1. POLYNOMIAL & VERTICES", "", "", "STRUCTURE"));
+  cardRows := cat(cardRows, ui_row("Standard Form @S@f(x)@S@:", cat("@F@", fmt_num(workSlots[10]), ui_cstr(workSlots[10])), workSlots[13], packSlots[8]));
+  cardRows := cat(cardRows, ui_row("Coefficients @S@{a_n..a_0}@S@:", workSlots[3], "", "Descending Powers"));
+  cardRows := cat(cardRows, ui_row("Lead & Constant Terms:;;Degree & Max Turns:", cat("Lead (a_n): ", fmt_num(workSlots[5]), ";;Degree (n): ", fmt_num(workSlots[2])), cat("Constant (a_0): ", fmt_num(workSlots[6]), ";;Max Turns (n-1): ", fmt_num(workSlots[2] - 1)), ""));
+  cardRows := cat(cardRows, ui_row("Y-Intercept (x = 0):", cat("Point (0, y): @Y@{0@,@", fmt_num(workSlots[6]), "}", ui_pstr({0, workSlots[6]})), cat("@N@@M@Max Real Zeros = ", fmt_num(workSlots[2])), "Set x = 0"));
+  cardRows := cat(cardRows, ui_row("Symmetry Test:", workSlots[23], cat("@N@", packSlots[10]), workSlots[23]));
+
+  cardRows := cat(cardRows, ui_row("#2. ZEROS & ROOT THEOREMS", "", "", "THEOREMS"));
+  cardRows := cat(cardRows, bp_zeros_rows("Real Zeros (Exact X-Intercepts):", workSlots[28], utilSlots[29], packSlots[11]));
+  if size(workSlots[26]) == 0 then
+    cardRows := cat(cardRows, ui_row("Real Zeros (6-Decimal):", "NONE    (0 Real Zeros)", "", "Rounded 6-Decimal"));
+  else
+    cardRows := cat(cardRows, bp_zeros_rows("Real Zeros (6-Decimal):", bp_dec6(workSlots[26]), utilSlots[29], "Rounded 6-Decimal"));
+  end;
+  if size(workSlots[27]) == 0 then
+    cardRows := cat(cardRows, ui_row("Complex Conjugate Zeros:", "NONE    (0 Non-Real Roots)", "", "Non-Real Pairs"));
+    cardRows := cat(cardRows, ui_row("Complex Multiplicities:", "NONE    (0 Non-Real Roots)", "", "Conjugate Counts"));
+  else
+    cardRows := cat(cardRows, bp_zeros_rows("Complex Conjugate Zeros:", workSlots[27], "", "Non-Real Pairs"));
+    cardRows := cat(cardRows, bp_chunk_rows("Complex Multiplicities:", cplxLines, 3, "", "Conjugate Counts"));
+  end;
+  cardRows := cat(cardRows, ui_row("Descartes Positive:;;Descartes Negative:", cat(bp_desc(workSlots[52]), ";;", bp_desc(workSlots[56])), "@M@Sign variations in f(x);;@M@Sign variations in f(-x)", ""));
+  cardRows := cat(cardRows, ui_row("Increasing Intervals:", workSlots[73][1], "", "Graph Rises"));
+  cardRows := cat(cardRows, ui_row("Decreasing Intervals:", workSlots[73][2], "", "Graph Falls"));
+  cardRows := cat(cardRows, ui_row("End Behavior (x→-∞):;;End Behavior (x→+∞):", workSlots[19], workSlots[20], ""));
+  cardRows := cat(cardRows, ui_row("Domain & Range:;;Root Bounds @S@[m, M]@S@:", cat("D: (-∞@,@∞);;Lower (m): ", fmt_num(workSlots[87]), ", Upper (M): ", fmt_num(workSlots[86])), cat(workSlots[68], ";;Cauchy: [-", fmt_num(workSlots[57]), "@,@", fmt_num(workSlots[57]), "]"), ""));
+
+  cardRows := cat(cardRows, ui_row("#3. DIVISION, EVALUATE & SOLVE", "", "", "SYNTHETIC / SOLVE"));
+  cardRows := cat(cardRows, ui_row("Quotient @S@Q(x)@S@:", cat("@F@", fmt_num(workSlots[59]), ui_cstr(workSlots[59])), "", cat("÷ (", bp_flat(workSlots[9]), ")")));
+  cardRows := cat(cardRows, ui_row("Divisor @S@D(x)@S@:;;Remainder @S@R@S@:", cat("@F@", fmt_num(workSlots[9]), ui_cstr(workSlots[9]), ";;", fmt_num(workSlots[60])), cat("@M@f(x) / D(x);;", utilSlots[25]), cat(" ;;", utilSlots[6])));
+  cardRows := cat(cardRows, ui_row("Division Summary Form:", cat("@F@", workSlots[17], ui_cstr(workSlots[59] + workSlots[60] / workSlots[9])), "", "Q(x) + R/D(x)"));
+  cardRows := cat(cardRows, ui_row(cat("Evaluate @S@f(", fmt_num(workSlots[7]), ")@S@:"), cat("Value y: @V@", fmt_num(workSlots[61]), ";;Point (x_0, y): @Y@{", fmt_num(workSlots[7]), "@,@", fmt_num(workSlots[61]), "}", ui_pstr({workSlots[7], workSlots[61]})), "@B@@L@@N@@M@Remainder Theorem: R = f(x_0) for divisor (x - x_0)", "Exact Eval"));
+  cardRows := cat(cardRows, bp_target_rows(cat("Target Roots (Solve f(x) = ", fmt_num(workSlots[8]), "):"), workSlots[88], cat("y = ", fmt_num(workSlots[8]), " | ", fmt_num(size(workSlots[67])), " Roots")));
+
+  workSlots := 0; utilSlots := 0; packSlots := 0;
+  purge(x); approx_mode := 0;
+  return cardRows;
+END;
+
+//=============================================================================
+//  5. Master Variadic Auto-Dispatch Entry Point (b1Build_Poly)
+//=============================================================================
+b1Build_Poly() :=
+BEGIN
+  local argValues, argCount, outerIdx, innerIdx, cardRows, workSlots;
+  local utilSlots, coeffList, isPtPass, ivtBlk;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x);
+
+  argValues := args; argCount := size(argValues);
+
+  // Zero-Arg Syntax & Parameter Legend Guide (Zero Calculus)
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML CALL MODES & SYNTAX", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Standard Polynomial:", "@F@b1Build_Poly('2x^5-13x^4+36', -1, 36, 'x^2-2')", "@N@@M@Args: (poly_f, [x_0=1], [y_0=0], [div_D=x-x_0])", "Auto Mode"));
+    cardRows := cat(cardRows, ui_row("2. Coefficient List:", "@F@b1Build_Poly({1, -8, 25, -72, 144}, 2, 0)", "@N@@M@Args: ({a_n..a_0_coeffs}, [x_0=1], [y_0=0])", "Include 0s"));
+    cardRows := cat(cardRows, ui_row("3. Zeros & Multiplicities:", "@F@b1Build_Poly({{0,2}, {-3,1}, 3i}, 2, 1, 0)", "@N@@M@Args: ({{r, m}, ...}, [a_n=1], [x_0=1], [y_0=0])", "Auto Conjugate"));
+    cardRows := cat(cardRows, ui_row("4. Zeros + Passing Point:", "@F@b1Build_Poly({{-3,1}, {2,2}, 1-2i}, {0,-120})", "@N@@M@Args: ({zeros_list}, {x_0, y_0}, [eval_x], [y_0])", "Solves Lead a_n"));
+    cardRows := cat(cardRows, ui_row("5. Polynomial Division:", "@F@b1Build_Poly('3x^5-4x^3+5', 'x^2+x-2', 2)", "@N@@M@Args: (dividend_f, divisor_D, [x_0=1], [y_0=0])", "2 Polys in x"));
+    cardRows := cat(cardRows, ui_row("6. Data Table Fit:", "@F@b1Build_Poly({-2,-1,0,1,3}, {-39,-6,1,0,36})", "@N@@M@Args: ({x_list}, {y_list}, [x_0=1], [y_0=0])", "Lagrange Fit"));
+
+    cardRows := cat(cardRows, ui_row("#1. TAGGED SPECIAL MODES", "", "", "MODE TAGS"));
+    cardRows := cat(cardRows, ui_row("7. Quadratic Vertex + Point:", "@F@b1Build_Poly('vtx', {3,-25}, {-1,0}, 2)", "@N@@M@Args: ('vtx', {h, k}, {x_0, y_0}, [eval_x])", "Vertex Form"));
+    cardRows := cat(cardRows, ui_row("8. Revenue Optimization:", "@F@b1Build_Poly('rev', '-3/20*x + 90', 100, 1000)", "@N@@M@Args: ('rev', demand_p(x), [x_0], [target_rev])", "R(x) = x·p(x)"));
+    cardRows := cat(cardRows, ui_row("9. IVT Bisection Check:", "@F@b1Build_Poly('ivt', 'x^5-5x^3+3x', 2, 3)", "@N@@M@Args: ('ivt', poly_f, left_a, right_b)", "IVT on [a, b]"));
+    cardRows := cat(cardRows, ui_row("10. Full Long Div & Horner:", "@F@b1Build_Poly('longdiv', '3x^5-4x^3+5', 'x^2+x-2', 2)", "@N@@M@Args: ('longdiv', dividend_f, [div_D], [x_0=1])", "Step-by-Step"));
+
+    cardRows := cat(cardRows, ui_row("#2. PARAMETER LEGEND (PART 1)", "", "", "WHAT ARGS MEAN"));
+    cardRows := cat(cardRows, ui_row("poly_f / dividend_f:", "@V@Polynomial expression or string in x", "@N@@M@Accepts 'f(x)=...', symbolic x^3-2x, or equations '= 0'", "1st Input"));
+    cardRows := cat(cardRows, ui_row("{a_n..a_0_coeffs}:", "@V@Coefficients from highest power x^n down to a_0", "@N@@M@Include 0 placeholders for missing powers of x!", "1st Input"));
+    cardRows := cat(cardRows, ui_row("{r, m} (Root & Mult):", "@V@Zero value paired with its multiplicity count", "@N@@M@Non-real roots like 1-2i auto-pair with 1+2i", "Zeros Mode"));
+    cardRows := cat(cardRows, ui_row("a_n vs {x_0, y_0}:", "@V@a_n = Leading coeff  |  {x_0, y_0} = Passing point", "@N@@M@Passing {x_0, y_0} automatically solves for lead a_n!", "2nd Input"));
+
+    cardRows := cat(cardRows, ui_row("#3. PARAMETER LEGEND (PART 2)", "", "", "OPTIONAL ARGS"));
+    cardRows := cat(cardRows, ui_row("eval_x_0 (Default = 1):", "@V@X-value used for f(x_0), Remainder & Horner Shift", "@N@@M@Also sets default linear divisor D(x) = x - x_0", "Optional x_0"));
+    cardRows := cat(cardRows, ui_row("target_y (Default = 0):", "@V@Y-value solved in Target Roots f(x) = target_y", "@N@@M@In 'rev' mode, solves R(x) = target_rev for units x", "Optional y_0"));
+    cardRows := cat(cardRows, ui_row("div_D (Default = x - x_0):", "@V@Divisor polynomial D(x) for Quotient Q(x) & R", "@N@@M@Checks if D(x) is an Exact Factor (Remainder = 0)", "Divisor D(x)"));
+    return ui_out(cardRows, "POLY HELP & LEGEND", "1:MODES", "2:TAGS", "3:LEG1", "4:LEG2", "bp_fml");
+  end;
+
+  workSlots := ui_zeros_list(12); utilSlots := ui_zeros_list(4);
+  cardRows  := cat("", argValues[2]);
+
+  if cardRows == "test" or cardRows == "TEST" or cardRows == "'test'" then
+    cardRows := bp_core("x^4+2*x^3+x^2+8*x-12", 1, 0);
+    workSlots := 0; utilSlots := 0;
+    return uidiag(cardRows, "POLYNOMIAL SUITE", "1:MML;;2:POLY;;3:ZERO;;4:DIV", "bp_fml");
+  end;
+
+  //---------------------------------------------------------------------------
+  // A. Explicit Mode Tags (rev, longdiv, vtx, ivt, z, pts, div, interp)
+  //---------------------------------------------------------------------------
+  if type(argValues[2]) != DOM_LIST then
+    if inString(cardRows, "rev") > 0 or inString(cardRows, "REV") > 0 then
+      if argCount == 3 then workSlots := 0; utilSlots := 0; return bp_rev_mode(argValues[3]); end;
+      if argCount == 4 then workSlots := 0; utilSlots := 0; return bp_rev_mode(argValues[3], argValues[4]); end;
+      if argCount == 5 then workSlots := 0; utilSlots := 0; return bp_rev_mode(argValues[3], argValues[4], argValues[5]); end;
+      workSlots := 0; utilSlots := 0; return bp_rev_mode(argValues[3], argValues[4], argValues[5], argValues[6]);
+    end;
+
+    if inString(cardRows, "longdiv") > 0 or inString(cardRows, "LONGDIV") > 0 then
+      if argCount == 3 then cardRows := bp_longdiv_mode(argValues[3]); workSlots := 0; utilSlots := 0; return ui_out(cardRows, "LONG DIV & HORNER", "1:LDIV", "2:DEFL", "3:HORN", "4:VERF", "bp_fml"); end;
+      if argCount == 4 then cardRows := bp_longdiv_mode(argValues[3], argValues[4]); workSlots := 0; utilSlots := 0; return ui_out(cardRows, "LONG DIV & HORNER", "1:LDIV", "2:DEFL", "3:HORN", "4:VERF", "bp_fml"); end;
+      cardRows := bp_longdiv_mode(argValues[3], argValues[4], argValues[5]); workSlots := 0; utilSlots := 0;
+      return ui_out(cardRows, "LONG DIV & HORNER", "1:LDIV", "2:DEFL", "3:HORN", "4:VERF", "bp_fml");
+    end;
+
+    if cardRows == "z" or cardRows == "Z" or cardRows == "'z'" or inString(cardRows, "zero") > 0 or inString(cardRows, "ZERO") > 0 then
+      if argCount >= 3 then
+        if type(argValues[3]) == DOM_LIST then
+          isPtPass := 0;
+          if argCount >= 4 then
+            if bp_is_pt2(argValues[4]) == 1 then isPtPass := 1; end;
+          end;
+          if isPtPass == 1 then
+            workSlots[2] := exact(ts_ex(argValues[4]));
+            if argCount >= 5 then workSlots[3] := exact(ts_ex(argValues[5])); else workSlots[3] := workSlots[2][1]; end;
+            if argCount >= 6 then workSlots[4] := argValues[6]; else workSlots[4] := 0; end;
+            workSlots[9] := bp_zpairs(argValues[3]);
+            workSlots[5] := bp_zeros(workSlots[9], 1); workSlots[6] := normal(subst(workSlots[5], x = workSlots[2][1]));
+            if ts_is0(workSlots[6]) == 1 then workSlots := 0; utilSlots := 0; return bp_out("Error: Passing point x0 cannot be a root."); end;
+            workSlots[8] := normal(expand((workSlots[2][2] / workSlots[6]) * workSlots[5]));
+            cardRows := bp_core(workSlots[8], workSlots[3], workSlots[4], x - workSlots[3], workSlots[9]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+          end;
+          workSlots[1] := argValues[3];
+          if argCount >= 4 then workSlots[2] := argValues[4]; else workSlots[2] := 1; end;
+          if argCount >= 5 then workSlots[3] := exact(ts_ex(argValues[5])); else workSlots[3] := 1; end;
+          if argCount >= 6 then workSlots[4] := argValues[6]; else workSlots[4] := 0; end;
+        else
+          workSlots[1] := {};
+          for outerIdx from 3 to argCount do workSlots[1] := append(workSlots[1], argValues[outerIdx]); end;
+          workSlots[2] := 1; workSlots[3] := 1; workSlots[4] := 0;
+        end;
+        workSlots[9] := bp_zpairs(workSlots[1]);
+        workSlots[5] := bp_zeros(workSlots[9], workSlots[2]);
+        cardRows := bp_core(workSlots[5], workSlots[3], workSlots[4], x - workSlots[3], workSlots[9]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+    end;
+
+    if inString(cardRows, "pt") > 0 or inString(cardRows, "PT") > 0 then
+      if argCount >= 4 then
+        workSlots[1] := argValues[3]; workSlots[2] := exact(ts_ex(argValues[4]));
+        if argCount >= 5 then workSlots[3] := exact(ts_ex(argValues[5])); else workSlots[3] := workSlots[2][1]; end;
+        if argCount >= 6 then workSlots[4] := argValues[6]; else workSlots[4] := 0; end;
+        workSlots[9] := bp_zpairs(workSlots[1]);
+        workSlots[5] := bp_zeros(workSlots[9], 1); workSlots[6] := normal(subst(workSlots[5], x = workSlots[2][1]));
+        if ts_is0(workSlots[6]) == 1 then workSlots := 0; utilSlots := 0; return bp_out("Error: Passing point x0 cannot be one of the zeros."); end;
+        workSlots[8] := normal(expand(normal(workSlots[2][2] / workSlots[6]) * workSlots[5]));
+        cardRows := bp_core(workSlots[8], workSlots[3], workSlots[4], x - workSlots[3], workSlots[9]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+    end;
+
+    if inString(cardRows, "vtx") > 0 or inString(cardRows, "VTX") > 0 then
+      if argCount >= 4 then
+        if type(argValues[3]) == DOM_LIST then
+          workSlots[1] := exact(ts_ex(argValues[3][1])); workSlots[2] := exact(ts_ex(argValues[3][2]));
+          workSlots[3] := exact(ts_ex(argValues[4][1])); workSlots[4] := exact(ts_ex(argValues[4][2]));
+          if argCount >= 5 then workSlots[5] := exact(ts_ex(argValues[5])); else workSlots[5] := workSlots[3]; end;
+          if argCount >= 6 then workSlots[6] := exact(ts_ex(argValues[6])); else workSlots[6] := 0; end;
+        else
+          workSlots[1] := exact(ts_ex(argValues[3])); workSlots[2] := exact(ts_ex(argValues[4]));
+          workSlots[3] := exact(ts_ex(argValues[5])); workSlots[4] := exact(ts_ex(argValues[6]));
+          if argCount >= 7 then workSlots[5] := exact(ts_ex(argValues[7])); else workSlots[5] := workSlots[3]; end;
+          if argCount >= 8 then workSlots[6] := exact(ts_ex(argValues[8])); else workSlots[6] := 0; end;
+        end;
+        if ts_is0(workSlots[3] - workSlots[1]) == 1 then workSlots := 0; utilSlots := 0; return bp_out("Error: Point x0 cannot equal vertex h."); end;
+        workSlots[7] := ratnormal((workSlots[4] - workSlots[2]) / ((workSlots[3] - workSlots[1])^2));
+        workSlots[8] := normal(expand(workSlots[7] * ((x - workSlots[1])^2) + workSlots[2]));
+        cardRows := bp_core(workSlots[8], workSlots[5], workSlots[6]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+    end;
+
+    if inString(cardRows, "ivt") > 0 or inString(cardRows, "IVT") > 0 then
+      if argCount >= 5 then
+        workSlots[1] := bp_parse(argValues[3]); workSlots[2] := exact(ts_ex(argValues[4])); workSlots[3] := exact(ts_ex(argValues[5]));
+        workSlots[4] := bp_eval(workSlots[1], workSlots[2]); workSlots[5] := bp_eval(workSlots[1], workSlots[3]);
+        workSlots[8] := "@M@(Bisection N/A)";
+        if ts_sgn(workSlots[4] * workSlots[5]) == -1 then
+          workSlots[6]  := cat("VERIFIED    (Opposite Signs -> Zero in (", fmt_num(workSlots[2]), "@,@", fmt_num(workSlots[3]), "))");
+          workSlots[10] := workSlots[2]; workSlots[11] := ratnormal((workSlots[3] - workSlots[2]) / 10);
+          for outerIdx from 1 to 10 do
+            approx_mode := 1;
+            utilSlots[1] := re(evalf(subst(workSlots[1], x = evalf(workSlots[10]))));
+            utilSlots[2] := re(evalf(subst(workSlots[1], x = evalf(workSlots[10] + workSlots[11]))));
+            approx_mode := 0;
+            if utilSlots[1] * utilSlots[2] <= 0 then
+              utilSlots[3]  := {bp_dec6(workSlots[10]), bp_dec6(workSlots[10] + workSlots[11])};
+              workSlots[12] := workSlots[10];
+              for innerIdx from 1 to 10 do
+                approx_mode := 1;
+                utilSlots[1] := re(evalf(subst(workSlots[1], x = evalf(workSlots[12]))));
+                utilSlots[2] := re(evalf(subst(workSlots[1], x = evalf(workSlots[12] + workSlots[11] / 10))));
+                approx_mode := 0;
+                if utilSlots[1] * utilSlots[2] <= 0 then
+                  utilSlots[4] := {bp_dec6(workSlots[12]), bp_dec6(workSlots[12] + workSlots[11] / 10)}; break;
+                end;
+                workSlots[12] := workSlots[12] + workSlots[11] / 10;
+              end;
+              workSlots[8] := cat("@N@0.1-Width: [", fmt_num(utilSlots[3][1]), "@,@", fmt_num(utilSlots[3][2]), "];;0.01-Width: [", fmt_num(utilSlots[4][1]), "@,@", fmt_num(utilSlots[4][2]), "]");
+              break;
+            end;
+            workSlots[10] := workSlots[10] + workSlots[11];
+          end;
+        else
+          workSlots[6] := "FALSE    (Same Sign - No IVT Guarantee)";
+        end;
+        ivtBlk := cat(
+          ui_row(cat("0a. IVT Endpoints @S@[", fmt_num(workSlots[2]), ", ", fmt_num(workSlots[3]), "]@S@:"), cat("f(", fmt_num(workSlots[2]), "): @V@", fmt_num(workSlots[4]), ui_pstr({workSlots[2], workSlots[4]}), ";;f(", fmt_num(workSlots[3]), "): @V@", fmt_num(workSlots[5]), ui_pstr({workSlots[3], workSlots[5]})), cat("Point: @Y@{", fmt_num(workSlots[2]), "@,@", fmt_num(workSlots[4]), "};;Point: @Y@{", fmt_num(workSlots[3]), "@,@", fmt_num(workSlots[5]), "}"), "IVT Check"),
+          ui_row("0b. IVT Verdict & Narrowing:", workSlots[6], workSlots[8], "Bisection")
+        );
+        cardRows := bp_core(workSlots[1], workSlots[2], 0, x - workSlots[3], {}, ivtBlk);
+        workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+    end;
+
+    if inString(cardRows, "div") > 0 or inString(cardRows, "DIV") > 0 then
+      if argCount >= 4 then
+        workSlots[1] := bp_parse(argValues[3]); workSlots[5] := bp_parse(argValues[4]);
+        isPtPass := 0;
+        if has(workSlots[5], x) > 0 then
+          if degree(workSlots[5], x) >= 1 then isPtPass := 1; end;
+        end;
+        if isPtPass == 1 then
+          workSlots[2] := workSlots[5]; workSlots[3] := 1;
+        else
+          workSlots[3] := workSlots[5]; workSlots[2] := x - workSlots[3];
+        end;
+        if argCount >= 5 then workSlots[4] := argValues[5]; else workSlots[4] := 0; end;
+        cardRows := bp_core(workSlots[1], workSlots[3], workSlots[4], workSlots[2]);
+        workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+    end;
+
+    if inString(cardRows, "interp") > 0 or inString(cardRows, "INTERP") > 0 then
+      if argCount >= 4 then
+        utilSlots[1] := []; utilSlots[2] := [];
+        for outerIdx from 1 to size(argValues[3]) do
+          utilSlots[1] := append(utilSlots[1], exact(ts_ex(argValues[3][outerIdx])));
+          utilSlots[2] := append(utilSlots[2], exact(ts_ex(argValues[4][outerIdx])));
+        end;
+        workSlots[1] := normal(expand(lagrange(utilSlots[1], utilSlots[2])));
+        if argCount == 4 then cardRows := bp_core(workSlots[1]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+        if argCount == 5 then cardRows := bp_core(workSlots[1], argValues[5]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+        cardRows := bp_core(workSlots[1], argValues[5], argValues[6]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+    end;
+  end;
+
+  //---------------------------------------------------------------------------
+  // B. Tag-Free Smart List Auto-Dispatcher ({} Curly Braces Native)
+  //---------------------------------------------------------------------------
+  if type(argValues[2]) == DOM_LIST then
+    if bp_is_zlist(argValues[2]) == 1 then
+      isPtPass := 0;
+      if argCount >= 3 then
+        if bp_is_pt2(argValues[3]) == 1 then isPtPass := 1; end;
+      end;
+      if isPtPass == 1 then
+        workSlots[2] := exact(ts_ex(argValues[3]));
+        if argCount >= 4 then workSlots[3] := exact(ts_ex(argValues[4])); else workSlots[3] := workSlots[2][1]; end;
+        if argCount >= 5 then workSlots[4] := argValues[5]; else workSlots[4] := 0; end;
+        workSlots[9] := bp_zpairs(argValues[2]);
+        workSlots[5] := bp_zeros(workSlots[9], 1); workSlots[6] := normal(subst(workSlots[5], x = workSlots[2][1]));
+        if ts_is0(workSlots[6]) == 1 then workSlots := 0; utilSlots := 0; return bp_out("Error: Passing point x0 cannot be one of the zeros."); end;
+        workSlots[8] := normal(expand(normal(workSlots[2][2] / workSlots[6]) * workSlots[5]));
+        cardRows := bp_core(workSlots[8], workSlots[3], workSlots[4], x - workSlots[3], workSlots[9]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+      end;
+      if argCount >= 3 then workSlots[2] := argValues[3]; else workSlots[2] := 1; end;
+      if argCount >= 4 then workSlots[3] := exact(ts_ex(argValues[4])); else workSlots[3] := 1; end;
+      if argCount >= 5 then workSlots[4] := argValues[5]; else workSlots[4] := 0; end;
+      workSlots[9] := bp_zpairs(argValues[2]);
+      workSlots[5] := bp_zeros(workSlots[9], workSlots[2]);
+      cardRows := bp_core(workSlots[5], workSlots[3], workSlots[4], x - workSlots[3], workSlots[9]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+    end;
+
+    if argCount >= 3 then
+      if bp_is_pt2(argValues[3]) == 1 then
+        if size(argValues[2]) != 2 then
+          workSlots[2] := exact(ts_ex(argValues[3]));
+          if argCount >= 4 then workSlots[3] := exact(ts_ex(argValues[4])); else workSlots[3] := workSlots[2][1]; end;
+          if argCount >= 5 then workSlots[4] := argValues[5]; else workSlots[4] := 0; end;
+          workSlots[9] := bp_zpairs(argValues[2]);
+          workSlots[5] := bp_zeros(workSlots[9], 1); workSlots[6] := normal(subst(workSlots[5], x = workSlots[2][1]));
+          if ts_is0(workSlots[6]) == 1 then workSlots := 0; utilSlots := 0; return bp_out("Error: Passing point x0 cannot be one of the zeros."); end;
+          workSlots[8] := normal(expand(normal(workSlots[2][2] / workSlots[6]) * workSlots[5]));
+          cardRows := bp_core(workSlots[8], workSlots[3], workSlots[4], x - workSlots[3], workSlots[9]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+        end;
+      end;
+
+      if type(argValues[3]) == DOM_LIST then
+        if size(argValues[2]) == size(argValues[3]) then
+          if size(argValues[2]) >= 2 then
+            utilSlots[1] := []; utilSlots[2] := [];
+            for outerIdx from 1 to size(argValues[2]) do
+              utilSlots[1] := append(utilSlots[1], exact(ts_ex(argValues[2][outerIdx])));
+              utilSlots[2] := append(utilSlots[2], exact(ts_ex(argValues[3][outerIdx])));
+            end;
+            workSlots[1] := normal(expand(lagrange(utilSlots[1], utilSlots[2])));
+            if argCount == 3 then cardRows := bp_core(workSlots[1]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+            if argCount == 4 then cardRows := bp_core(workSlots[1], argValues[4]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+            cardRows := bp_core(workSlots[1], argValues[4], argValues[5]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+          end;
+        end;
+      end;
+    end;
+
+    workSlots[1] := bp_parse(argValues[2]);
+    if argCount == 2 then cardRows := bp_core(workSlots[1]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+    if argCount == 3 then cardRows := bp_core(workSlots[1], argValues[3]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+    if argCount == 4 then cardRows := bp_core(workSlots[1], argValues[3], argValues[4]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+    cardRows := bp_core(workSlots[1], argValues[3], argValues[4], argValues[5]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+  end;
+
+  //---------------------------------------------------------------------------
+  // C. Tag-Free Polynomial & Auto-Division Dispatcher
+  //---------------------------------------------------------------------------
+  workSlots[5] := bp_parse(argValues[2]);
+  if has(workSlots[5], x) > 0 then
+    if degree(workSlots[5], x) >= 1 then
+      if argCount >= 3 then
+        if bp_is_xpoly(argValues[3]) == 1 then
+          workSlots[2] := bp_parse(argValues[3]);
+          if argCount >= 4 then workSlots[3] := argValues[4]; else workSlots[3] := 1; end;
+          if argCount >= 5 then workSlots[4] := argValues[5]; else workSlots[4] := 0; end;
+          cardRows := bp_core(workSlots[5], workSlots[3], workSlots[4], workSlots[2]);
+          workSlots := 0; utilSlots := 0;
+          return bp_out(cardRows);
+        end;
+      end;
+      if argCount == 2 then cardRows := bp_core(workSlots[5]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+      if argCount == 3 then cardRows := bp_core(workSlots[5], argValues[3]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+      if argCount == 4 then cardRows := bp_core(workSlots[5], argValues[3], argValues[4]); workSlots := 0; utilSlots := 0; return bp_out(cardRows); end;
+      cardRows := bp_core(workSlots[5], argValues[3], argValues[4], argValues[5]); workSlots := 0; utilSlots := 0; return bp_out(cardRows);
+    end;
+  end;
+
+  coeffList := {};
+  for outerIdx from 2 to argCount do coeffList := append(coeffList, exact(ts_ex(argValues[outerIdx]))); end;
+  workSlots[1] := bp_parse(coeffList);
+  cardRows := bp_core(workSlots[1]); workSlots := 0; utilSlots := 0;
+  return bp_out(cardRows);
+END;
+
+// Native CAS 10-Command Benchmark Runner - Run bp_bench() in CAS View
+bp_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := b1Build_Poly();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly("f(x)=2x^5-13x^4+28x^3-10x^2-42x+36=0", -1, 36, "x^2-2");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Quintic_Eq  ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly({{-3, 1}, {2, 2}, {1 - 2*i, 1}}, {0, -120});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Zeros_PassPt", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly({{0, 2}, {-3/2, 1}, {4, 3}, {3*i, 1}}, 2, -1, 10);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Zeros_Mults ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly("z", -2, 5, 2 - sqrt(3), 2 + sqrt(3), 1 + i);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Zeros_TagRad", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly("3x^5-4x^3+2x^2-7x+5", "x^2+x-2", 2);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Poly_AutoDiv", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly({-2, -1, 0, 1, 3}, {-39, -6, 1, 0, 36}, 2, 1);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Lagrange_Fit", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly("vtx", {3/2, -25/4}, {-1, 0}, 4, 12);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Vertex_Quad ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly("rev", "-3/20*x+90");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Revenue_Opt ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Poly("ivt", "x^5-5x^3+3x", 2, 3);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_IVT_Quintic ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all 10 Polynomial modes
+bp_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_bp_Help");
+  dummyRes := b1Build_Poly();
+
+  uishot_set("02_bp_Quintic");
+  dummyRes := b1Build_Poly("f(x)=2x^5-13x^4+28x^3-10x^2-42x+36=0", -1, 36, "x^2-2");
+
+  uishot_set("03_bp_ZerosPt");
+  dummyRes := b1Build_Poly({{-3, 1}, {2, 2}, {1 - 2*i, 1}}, {0, -120});
+
+  uishot_set("04_bp_ZerosMult");
+  dummyRes := b1Build_Poly({{0, 2}, {-3/2, 1}, {4, 3}, {3*i, 1}}, 2, -1, 10);
+
+  uishot_set("05_bp_ZerosRad");
+  dummyRes := b1Build_Poly("z", -2, 5, 2 - sqrt(3), 2 + sqrt(3), 1 + i);
+
+  uishot_set("06_bp_AutoDiv");
+  dummyRes := b1Build_Poly("3x^5-4x^3+2x^2-7x+5", "x^2+x-2", 2);
+
+  uishot_set("07_bp_Lagrange");
+  dummyRes := b1Build_Poly({-2, -1, 0, 1, 3}, {-39, -6, 1, 0, 36}, 2, 1);
+
+  uishot_set("08_bp_Vertex");
+  dummyRes := b1Build_Poly("vtx", {3/2, -25/4}, {-1, 0}, 4, 12);
+
+  uishot_set("09_bp_Revenue");
+  dummyRes := b1Build_Poly("rev", "-3/20*x+90");
+
+  uishot_set("10_bp_IVT");
+  dummyRes := b1Build_Poly("ivt", "x^5-5x^3+3x", 2, 3);
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

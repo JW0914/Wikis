@@ -1,0 +1,1145 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Discrete.hpppl (v1.2)
+//   Sequences, Arithmetic & Geometric Series, Sigma Sums, Induction,
+//   Binomial Theorem, Permutations, Combinations, Sets & Probability
+//   Clean-Room 1.2 - UI v12.4 | Zero Calculus | Full 4-Tab Completeness
+//                         Expanded Binomial Terms | Clean n_i & S∞ Notation
+//                         Safe VERIFIED/FALSE/NONE Colors | Single Entry
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Helpers, Formatters & Safe MML Parsers
+//=============================================================================
+
+ds_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  return inVal;
+END;
+
+// Fast O(1) formatter with explicit @Q@ 2D fractions
+ds_fmt() :=
+BEGIN
+  local argValues, inVal, numEx, denEx, signPfx, numS;
+  local isUnitDen;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return ui_fmt_brace(inVal); end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_FLOAT then
+    return fmt_num(inVal);
+  end;
+  if type(inVal) == DOM_RAT then
+    if inVal < 0 then
+      return cat("-@Q@", fmt_num(-numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+    end;
+    return cat("@Q@", fmt_num(numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+  end;
+  numEx     := numer(inVal);
+  denEx     := denom(inVal);
+  isUnitDen := 0;
+  if type(denEx) == DOM_INT then
+    if denEx == 1 then isUnitDen := 1; end;
+  end;
+  if isUnitDen == 1 then return fmt_num(inVal); end;
+  signPfx := "";
+  if type(numEx) == DOM_INT then
+    if numEx < 0 then signPfx := "-"; numEx := -numEx; end;
+  else
+    numS := cat("", numEx);
+    if left(numS, 1) == "-" then
+      if inString(mid(numS, 2, size(numS) - 1), "+") == 0 and inString(mid(numS, 2, size(numS) - 1), "-") == 0 then
+        signPfx := "-";
+        numEx   := normal(-numEx);
+      end;
+    end;
+  end;
+  return cat(signPfx, "@Q@", fmt_num(numEx), "@D@", fmt_num(denEx), "@Q@");
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+ds_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := ds_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+ds_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 5) == "FALSE" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", ds_fmt(inVal));
+END;
+
+ds_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", ds_fmt(inVal), ui_cstr(inVal));
+END;
+
+ds_dec6() :=
+BEGIN
+  local argValues, inVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  approx_mode := 1;
+  fltVal := evalf(inVal);
+  approx_mode := 0;
+  return ts_r6(fltVal);
+END;
+
+// Normalizes mode tags without quotes or spaces
+ds_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "SEQ" or tagStr == "seq" then return "seq"; end;
+  if tagStr == "REC" or tagStr == "rec" then return "rec"; end;
+  if tagStr == "SUM" or tagStr == "sum" or tagStr == "SIGMA" or tagStr == "sigma" then return "sum"; end;
+  if tagStr == "ARITH" or tagStr == "arith" then return "arith"; end;
+  if tagStr == "GEOM" or tagStr == "geom" then return "geom"; end;
+  if tagStr == "IND" or tagStr == "ind" then return "ind"; end;
+  if tagStr == "BIN" or tagStr == "bin" or tagStr == "BINOM" or tagStr == "binom" then return "bin"; end;
+  if tagStr == "SET" or tagStr == "set" then return "set"; end;
+  if tagStr == "PERM" or tagStr == "perm" or tagStr == "MULTI" or tagStr == "multi" then return "perm"; end;
+  if tagStr == "PROB" or tagStr == "prob" then return "prob"; end;
+  if tagStr == "BPROB" or tagStr == "bprob" then return "bprob"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+  return tagStr;
+END;
+
+// Pre-cleans MyMathLab expression string without calling expr() yet
+ds_prep_str() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  rawIn := argValues[2];
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+  cleanS := ts_norm_str(cleanS);
+  return cleanS;
+END;
+
+//=============================================================================
+//  2. Sequences, Arithmetic, Geometric, Recursive & Sigma Summation Suite
+//=============================================================================
+ds_seq_suite() :=
+BEGIN
+  local argValues, subMode, seqList, nCnt, isArith, isGeom;
+  local dVal, rVal, a1Val, anVal, snVal, infVal;
+  local idxK, termsL, pSumsL, curSum, curT, formEx;
+  local cardRows, topBan, fullBan, recStr, convStr, loK;
+  local hiK, exprK, rawS, termCnt, avgVal;
+
+  approx_mode := 0;
+  purge(n); purge(k); purge(a);
+  argValues := args;
+  subMode   := argValues[2];
+
+  // Sub-Mode 1 - Auto-Classify List {a_1, a_2, a_3, ...}
+  if subMode == 1 then
+    seqList := argValues[3];
+    nCnt    := size(seqList);
+    a1Val   := ds_rat(seqList[1]);
+    isArith := 1;
+    isGeom  := 1;
+    dVal    := 0;
+    rVal    := 0;
+
+    if nCnt >= 2 then
+      dVal := ds_rat(seqList[2] - seqList[1]);
+      if ts_is0(seqList[1]) == 0 then
+        rVal := ds_rat(seqList[2] / seqList[1]);
+      else
+        isGeom := 0;
+      end;
+      for idxK from 2 to nCnt - 1 do
+        if ts_is0((seqList[idxK + 1] - seqList[idxK]) - dVal) == 0 then isArith := 0; end;
+        if isGeom == 1 then
+          if ts_is0(seqList[idxK]) == 1 then
+            isGeom := 0;
+          else
+            if ts_is0((seqList[idxK + 1] / seqList[idxK]) - rVal) == 0 then isGeom := 0; end;
+          end;
+        end;
+      end;
+    end;
+
+    curSum := 0;
+    pSumsL := {};
+    for idxK from 1 to nCnt do
+      curSum := ds_rat(curSum + seqList[idxK]);
+      pSumsL := append(pSumsL, curSum);
+    end;
+
+    fullBan := ui_fmt_brace(seqList);
+    topBan  := ds_flat(fullBan);
+    if size(topBan) > 38 then topBan := "SEQUENCE ANALYSIS"; end;
+
+    if isArith == 1 then
+      formEx := expand(a1Val + (n - 1) * dVal);
+      anVal  := ds_rat(a1Val + 9 * dVal);
+      snVal  := ds_rat(5 * (a1Val + anVal));
+      cardRows := "";
+      cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+      cardRows := cat(cardRows, ui_row("1. Sequence Type & Common Diff:", cat("Arithmetic    (d = ", ds_vcard(dVal), ")"), cat("@B@@L@@N@@M@a₁ = ", ds_fmt(a1Val), "  |  Next Term = ", ds_fmt(ds_rat(seqList[nCnt] + dVal)), "@L@@b@@L@@N@@M@Model:  aₙ = a₁ + (n - 1)d"), "Arithmetic"));
+      cardRows := cat(cardRows, ui_row("2. Explicit Formula @S@aₙ@S@:", cat("@F@aₙ = ", fmt_num(formEx), ui_cstr(formEx)), cat("@B@@L@@N@Recursive: @F@aₙ = aₙ₋₁ + ", ds_fmt(dVal)), "Explicit"));
+      cardRows := cat(cardRows, ui_row("3. Sum of Given Terms & S₁₀:", cat("Sum(", fmt_num(nCnt), "): ", ds_vcard(curSum), ";;S₁₀: ", ds_vcard(snVal)), cat("@B@@L@@N@@M@10th Term a₁₀ = ", ds_fmt(anVal), "@L@@b@@L@@N@@M@Model:  Sₙ = (n/2)(a₁ + aₙ)"), "Partial Sum"));
+      cardRows := cat(cardRows, ui_row("#1. PARTIAL SUMS SEQUENCE", "", "", "S₁ .. Sₙ"));
+      cardRows := cat(cardRows, ui_row("Partial Sums @S@{S₁, S₂, ...}@S@:", ds_vcard(pSumsL), "", "Running Sum"));
+      cardRows := cat(cardRows, ui_row("#2. FORMULAS & RULES", "", "", "ARITHMETIC"));
+      cardRows := cat(cardRows, ui_row("Arithmetic Identities:", "@M@aₙ = a₁ + (n - 1)d  |  Sₙ = @Q@n@D@2@Q@(a₁ + aₙ)", "@B@@L@@N@@M@Alternate Sum:  Sₙ = @Q@n@D@2@Q@[2a₁ + (n - 1)d]", "Core Rules"));
+      cardRows := cat(cardRows, ui_row("#3. CONVERGENCE NOTE", "", "", "SERIES"));
+      cardRows := cat(cardRows, ui_row("Infinite Series Behavior:", "NONE    (Nonzero Arithmetic Series Always Diverges)", "", "Diverges"));
+      return ui_out(cardRows, "ARITHMETIC SEQ", "1:MML", "2:SUMS", "3:RULE", "4:INF", "ds_fml");
+    end;
+
+    if isGeom == 1 then
+      formEx := a1Val * rVal^(n - 1);
+      if ts_sgn(1 - abs(rVal)) == 1 then
+        infVal  := ds_rat(a1Val / (1 - rVal));
+        convStr := "VERIFIED    (Converges, |r| < 1)";
+      else
+        infVal  := "NONE    (Diverges, |r| ≥ 1)";
+        convStr := "FALSE    (Diverges, |r| ≥ 1)";
+      end;
+      cardRows := "";
+      cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+      cardRows := cat(cardRows, ui_row("1. Sequence Type & Common Ratio:", cat("Geometric    (r = ", ds_vcard(rVal), ")"), cat("@B@@L@@N@@M@a₁ = ", ds_fmt(a1Val), "  |  Next Term = ", ds_fmt(ds_rat(seqList[nCnt] * rVal)), "@L@@b@@L@@N@@M@Model:  aₙ = a₁ · r^(n - 1)"), "Geometric"));
+      cardRows := cat(cardRows, ui_row("2. Explicit Formula @S@aₙ@S@:", cat("@F@aₙ = ", fmt_num(formEx), ui_cstr(formEx)), cat("@B@@L@@N@Recursive: @F@aₙ = ", ds_fmt(rVal), " · aₙ₋₁"), "Explicit"));
+      cardRows := cat(cardRows, ui_row("3. Infinite Sum @S@S∞ = a₁ / (1 - r)@S@:", ds_vcard(infVal), cat("@B@@L@@N@", convStr), "Infinite Series"));
+      cardRows := cat(cardRows, ui_row("#1. PARTIAL SUMS SEQUENCE", "", "", "S₁ .. Sₙ"));
+      cardRows := cat(cardRows, ui_row("Sum of Given Terms:", ds_vcard(curSum), cat("@B@@L@@N@Running Sums: ", ds_vcard(pSumsL)), "Partial Sums"));
+      cardRows := cat(cardRows, ui_row("#2. GEOMETRIC FORMULAS", "", "", "REFERENCE"));
+      cardRows := cat(cardRows, ui_row("Geometric Identities:", "@M@aₙ = a₁·r^(n-1)  |  Sₙ = a₁·@Q@1 - r^n@D@1 - r@Q@  (r ≠ 1)", "@B@@L@@N@@M@Infinite Sum:  S∞ = @Q@a₁@D@1 - r@Q@  iff  |r| < 1", "Core Rules"));
+      cardRows := cat(cardRows, ui_row("#3. 6-DECIMAL CHECK", "", "", "DECIMALS"));
+      cardRows := cat(cardRows, ui_row("6-Dec Ratio & Finite Sum:", cat("r: @V@", fmt_num(ds_dec6(rVal)), ";;Sum: @V@", fmt_num(ds_dec6(curSum))), "", "6-Dec"));
+      return ui_out(cardRows, "GEOMETRIC SEQ", "1:MML", "2:SUMS", "3:RULE", "4:DEC", "ds_fml");
+    end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row("1. Sequence Classification:", "Neither Arithmetic Nor Geometric", cat("@B@@L@@N@@M@a₁ = ", ds_fmt(a1Val), "  |  Terms Given = ", fmt_num(nCnt)), "General Seq"));
+    cardRows := cat(cardRows, ui_row("#1. PARTIAL SUMS", "", "", "S₁ .. Sₙ"));
+    cardRows := cat(cardRows, ui_row("Sum of Given Terms:", ds_vcard(curSum), cat("@B@@L@@N@Partial Sums: ", ds_vcard(pSumsL)), "Running Sum"));
+    cardRows := cat(cardRows, ui_row("#2. 6-DECIMAL SUMMARY", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec Total & Average:", cat("Sum: @V@", fmt_num(ds_dec6(curSum)), ";;Mean: @V@", fmt_num(ds_dec6(curSum / nCnt))), "", "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. CLASSIFICATION RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Arith vs Geom Check:", "@M@Arithmetic: constant aₙ - aₙ₋₁ = d", "@B@@L@@N@@M@Geometric: constant aₙ / aₙ₋₁ = r", "Core Rules"));
+    return ui_out(cardRows, "GENERAL SEQUENCE", "1:MML", "2:SUMS", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 2 - Arithmetic Parameters (a1, d, n)
+  if subMode == 2 then
+    a1Val  := ds_rat(argValues[3]);
+    dVal   := ds_rat(argValues[4]);
+    nCnt   := exact(argValues[5]);
+    formEx := expand(a1Val + (n - 1) * dVal);
+    anVal  := ds_rat(a1Val + (nCnt - 1) * dVal);
+    snVal  := ds_rat((nCnt / 2) * (a1Val + anVal));
+    termsL := {};
+    pSumsL := {};
+    curSum := 0;
+    for idxK from 1 to min(5, nCnt) do
+      curT   := ds_rat(a1Val + (idxK - 1) * dVal);
+      curSum := ds_rat(curSum + curT);
+      termsL := append(termsL, curT);
+      pSumsL := append(pSumsL, curSum);
+    end;
+    topBan := cat("a₁=", ds_flat(a1Val), ", d=", ds_flat(dVal), ", n=", fmt_num(nCnt));
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row(cat("1. Term a_", fmt_num(nCnt), " & Partial Sum S_", fmt_num(nCnt), ":"), cat("aₙ: ", ds_vcard(anVal), ";;Sₙ: ", ds_vcard(snVal)), "@B@@L@@N@@M@Model:  aₙ = a₁ + (n - 1)d  |  Sₙ = (n/2)(a₁ + aₙ)", "Arithmetic"));
+    cardRows := cat(cardRows, ui_row("2. Explicit Formula @S@aₙ@S@:", cat("@F@aₙ = ", fmt_num(formEx), ui_cstr(formEx)), cat("@B@@L@@N@Recursive: @F@aₙ = aₙ₋₁ + ", ds_fmt(dVal)), "Formula"));
+    cardRows := cat(cardRows, ui_row("#1. FIRST 5 TERMS & SUMS", "", "", "PREVIEW"));
+    cardRows := cat(cardRows, ui_row("Opening Terms & Running Sums:", cat("Terms: ", ds_vcard(termsL)), cat("@B@@L@@N@Sums: ", ds_vcard(pSumsL)), "First 5"));
+    cardRows := cat(cardRows, ui_row("#2. 6-DECIMAL SUMMARY", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec Term & Partial Sum:", cat("aₙ: @V@", fmt_num(ds_dec6(anVal)), ";;Sₙ: @V@", fmt_num(ds_dec6(snVal))), "@B@@L@@N@NONE    (Nonzero Arithmetic Series Diverges)", "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. ARITHMETIC RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Core Formulas:", "@M@aₙ = a₁ + (n - 1)d  |  Sₙ = @Q@n@D@2@Q@(a₁ + aₙ)", "@B@@L@@N@@M@Alternate Sum:  Sₙ = @Q@n@D@2@Q@[2a₁ + (n - 1)d]", "Core Rules"));
+    return ui_out(cardRows, "ARITHMETIC SERIES", "1:MML", "2:TERM", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 3 - Geometric Parameters (a1, r, n)
+  if subMode == 3 then
+    a1Val  := ds_rat(argValues[3]);
+    rVal   := ds_rat(argValues[4]);
+    nCnt   := exact(argValues[5]);
+    formEx := a1Val * rVal^(n - 1);
+    anVal  := ds_rat(a1Val * rVal^(nCnt - 1));
+    if ts_is0(rVal - 1) == 1 then
+      snVal := ds_rat(nCnt * a1Val);
+    else
+      snVal := ds_rat(a1Val * (1 - rVal^nCnt) / (1 - rVal));
+    end;
+    if ts_sgn(1 - abs(rVal)) == 1 then
+      infVal  := ds_rat(a1Val / (1 - rVal));
+      convStr := "VERIFIED    (Converges, |r| < 1)";
+    else
+      infVal  := "NONE    (Diverges, |r| ≥ 1)";
+      convStr := "FALSE    (Diverges, |r| ≥ 1)";
+    end;
+    termsL := {};
+    pSumsL := {};
+    curSum := 0;
+    for idxK from 1 to min(5, nCnt) do
+      curT   := ds_rat(a1Val * rVal^(idxK - 1));
+      curSum := ds_rat(curSum + curT);
+      termsL := append(termsL, curT);
+      pSumsL := append(pSumsL, curSum);
+    end;
+    topBan := cat("a₁=", ds_flat(a1Val), ", r=", ds_flat(rVal), ", n=", fmt_num(nCnt));
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row(cat("1. Term a_", fmt_num(nCnt), " & Partial Sum S_", fmt_num(nCnt), ":"), cat("aₙ: ", ds_vcard(anVal), ";;Sₙ: ", ds_vcard(snVal)), cat("@B@@L@@N@@M@6-Dec Sₙ = ", fmt_num(ds_dec6(snVal)), "@L@@b@@L@@N@@M@Model:  Sₙ = a₁(1 - r^n) / (1 - r)"), "Geometric"));
+    cardRows := cat(cardRows, ui_row("2. Infinite Sum @S@S∞@S@:", ds_vcard(infVal), cat("@B@@L@@N@", convStr), "Infinite Series"));
+    cardRows := cat(cardRows, ui_row("3. Explicit Formula @S@aₙ@S@:", cat("@F@aₙ = ", fmt_num(formEx), ui_cstr(formEx)), cat("@B@@L@@N@Recursive: @F@aₙ = ", ds_fmt(rVal), " · aₙ₋₁"), "Formula"));
+    cardRows := cat(cardRows, ui_row("#1. FIRST 5 TERMS & PARTIAL SUMS", "", "", "PREVIEW"));
+    cardRows := cat(cardRows, ui_row("Opening Terms & Running Sums:", cat("Terms: ", ds_vcard(termsL)), cat("@B@@L@@N@Sums: ", ds_vcard(pSumsL)), "First 5"));
+    cardRows := cat(cardRows, ui_row("#2. 6-DECIMAL & CONVERGENCE", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec Term, Sum & Ratio:", cat("aₙ: @V@", fmt_num(ds_dec6(anVal)), ";;Sₙ: @V@", fmt_num(ds_dec6(snVal))), cat("@B@@L@@N@@M@|r| = ", fmt_num(ds_dec6(abs(rVal))), "  |  S∞ = ", fmt_num(ds_dec6(infVal))), "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. GEOMETRIC RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Core Formulas:", "@M@aₙ = a₁·r^(n-1)  |  Sₙ = a₁·@Q@1 - r^n@D@1 - r@Q@", "@B@@L@@N@@M@Infinite Sum:  S∞ = @Q@a₁@D@1 - r@Q@  iff  |r| < 1", "Core Rules"));
+    return ui_out(cardRows, "GEOMETRIC SERIES", "1:MML", "2:TERM", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 4 - Explicit Formula (expr in n, N) OR Recursive (expr in a, a1, N)
+  if subMode == 4 or subMode == 5 then
+    rawS   := ds_prep_str(argValues[3]);
+    termsL := {};
+    pSumsL := {};
+    curSum := 0;
+
+    if subMode == 4 then
+      nCnt   := exact(argValues[4]);
+      formEx := ts_ex(expr(ts_swap_all(rawS, "k", "n")));
+      for idxK from 1 to nCnt do
+        curT   := ds_rat(subst(formEx, n = idxK));
+        curSum := ds_rat(curSum + curT);
+        termsL := append(termsL, curT);
+        pSumsL := append(pSumsL, curSum);
+      end;
+      topBan := cat("aₙ = ", rawS, ", N=", fmt_num(nCnt));
+      recStr := "Model:  Evaluate aₙ for n = 1, 2, ..., N";
+    else
+      a1Val  := ds_rat(argValues[4]);
+      nCnt   := exact(argValues[5]);
+      formEx := ts_ex(expr(rawS));
+      curT   := a1Val;
+      for idxK from 1 to nCnt do
+        if idxK > 1 then curT := ds_rat(subst(formEx, a = curT)); end;
+        curSum := ds_rat(curSum + curT);
+        termsL := append(termsL, curT);
+        pSumsL := append(pSumsL, curSum);
+      end;
+      topBan := cat("aₙ=", rawS, ", a₁=", ds_flat(a1Val), ", N=", fmt_num(nCnt));
+      recStr := "Model:  aₙ = f(aₙ₋₁) starting from a₁";
+    end;
+
+    if size(topBan) > 38 then topBan := "SEQUENCE TERMS"; end;
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row(cat("1. First ", fmt_num(nCnt), " Terms:"), ds_vcard(termsL), cat("@B@@L@@N@@M@", recStr), "Terms"));
+    cardRows := cat(cardRows, ui_row(cat("2. Sum S_", fmt_num(nCnt), " & Last Term:"), cat("Sum: ", ds_vcard(curSum), ";;a_", fmt_num(nCnt), ": ", ds_vcard(termsL[nCnt])), cat("@B@@L@@N@@M@6-Dec Sum = ", fmt_num(ds_dec6(curSum))), "Total"));
+    cardRows := cat(cardRows, ui_row("#1. PARTIAL SUMS", "", "", "S₁ .. Sₙ"));
+    cardRows := cat(cardRows, ui_row("Running Partial Sums:", ds_vcard(pSumsL), "", "Partial Sums"));
+    cardRows := cat(cardRows, ui_row("#2. 6-DECIMAL SUMMARY", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec Endpoints & Total:", cat("a₁: @V@", fmt_num(ds_dec6(termsL[1])), ";;aₙ: @V@", fmt_num(ds_dec6(termsL[nCnt]))), cat("@B@@L@@N@@M@Sum = ", fmt_num(ds_dec6(curSum)), "  |  Mean = ", fmt_num(ds_dec6(curSum / nCnt))), "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. SEQUENCE RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Explicit vs Recursive:", "@M@Explicit: plug index n directly into aₙ = f(n)", "@B@@L@@N@@M@Recursive: feed previous term aₙ₋₁ into aₙ = f(aₙ₋₁)", "Core Rules"));
+    return ui_out(cardRows, "SEQUENCE SUITE", "1:MML", "2:SUMS", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 6 - Sigma Summation (expr in k, lo, hi, "sum")
+  rawS    := ds_prep_str(argValues[3]);
+  loK     := exact(argValues[4]);
+  hiK     := exact(argValues[5]);
+  exprK   := ts_ex(expr(ts_swap_all(rawS, "n", "k")));
+  termCnt := hiK - loK + 1;
+  snVal   := ds_rat(sum(exprK, k, loK, hiK));
+  a1Val   := ds_rat(subst(exprK, k = loK));
+  anVal   := ds_rat(subst(exprK, k = hiK));
+  avgVal  := ds_rat(snVal / termCnt);
+
+  termsL := {};
+  pSumsL := {};
+  curSum := 0;
+  for idxK from loK to min(hiK, loK + 4) do
+    curT   := ds_rat(subst(exprK, k = idxK));
+    curSum := ds_rat(curSum + curT);
+    termsL := append(termsL, curT);
+    pSumsL := append(pSumsL, curSum);
+  end;
+
+  topBan := cat("Σ(", rawS, "), k=", fmt_num(loK), "..", fmt_num(hiK));
+  if size(topBan) > 38 then topBan := "SIGMA SUMMATION"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row("1. Exact Summation Value:", ds_vcard(snVal), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(snVal)), "  |  Terms = ", fmt_num(termCnt), "@L@@b@@L@@N@@M@Model:  Σ a_k  (k = m..n)"), "Exact Sum"));
+  cardRows := cat(cardRows, ui_row("2. First & Last Terms:", cat("First: ", ds_vcard(a1Val), ";;Last: ", ds_vcard(anVal)), cat("@B@@L@@N@Opening Terms: ", ds_vcard(termsL)), "Endpoints"));
+  cardRows := cat(cardRows, ui_row("#1. OPENING TERMS & RUNNING SUMS", "", "", "PREVIEW"));
+  cardRows := cat(cardRows, ui_row("First 5 Terms & Partial Sums:", cat("Terms: ", ds_vcard(termsL)), cat("@B@@L@@N@Sums: ", ds_vcard(pSumsL)), "Running Sum"));
+  cardRows := cat(cardRows, ui_row("#2. INDEX BOUNDS & MEAN TERM", "", "", "SUMMARY"));
+  cardRows := cat(cardRows, ui_row("Index Range & Average Term:", cat("Count: ", ds_vcard(termCnt), ";;Mean: ", ds_vcard(avgVal)), cat("@B@@L@@N@@M@Lower k = ", fmt_num(loK), "  |  Upper k = ", fmt_num(hiK), "  |  Count = hi - lo + 1"), "Bounds"));
+  cardRows := cat(cardRows, ui_row("#3. SUMMATION IDENTITIES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Power Sum Formulas (k=1..n):", "@M@Σk = @Q@n(n+1)@D@2@Q@  |  Σk^2 = @Q@n(n+1)(2n+1)@D@6@Q@", "@B@@L@@N@@M@Σk^3 = [@Q@n(n+1)@D@2@Q@]^2  |  Σc = c·n", "Core Rules"));
+  return ui_out(cardRows, "SIGMA SUM SUITE", "1:MML", "2:TERM", "3:INFO", "4:RULE", "ds_fml");
+END;
+
+//=============================================================================
+//  3. Mathematical Induction Verifier (Base Case n = 1 & Inductive Step k -> k+1)
+//=============================================================================
+ds_ind_suite() :=
+BEGIN
+  local argValues, termRaw, sumRaw, termEx, sumEx, lhs1;
+  local rhs1, baseOk, skEx, ak1Ex, lhsStep, rhsStep;
+  local diffStep, stepOk, verdStr, cardRows, topBan, fullBan;
+  local chkL, idxN, runS, fVal, baseBadge, stepBadge;
+
+  approx_mode := 0;
+  purge(n); purge(k);
+  argValues := args;
+  termRaw   := ds_prep_str(argValues[2]);
+  sumRaw    := ds_prep_str(argValues[3]);
+  termEx    := ts_ex(expr(ts_swap_all(termRaw, "k", "n")));
+  sumEx     := ts_ex(expr(ts_swap_all(sumRaw, "k", "n")));
+
+  // Step 1 - Base Case n = 1
+  lhs1   := ds_rat(subst(termEx, n = 1));
+  rhs1   := ds_rat(subst(sumEx, n = 1));
+  baseOk := ts_is0(lhs1 - rhs1);
+  if baseOk == 1 then
+    baseBadge := "VERIFIED    (Base Case Holds)";
+  else
+    baseBadge := "FALSE    (Base Case Fails)";
+  end;
+
+  // Step 2 - Inductive Step S(k) + a(k+1) = S(k+1)
+  skEx     := subst(sumEx, n = k);
+  ak1Ex    := subst(termEx, n = k + 1);
+  lhsStep  := expand(normal(skEx + ak1Ex));
+  rhsStep  := expand(normal(subst(sumEx, n = k + 1)));
+  diffStep := expand(normal(lhsStep - rhsStep));
+  stepOk   := ts_is0(diffStep);
+  if stepOk == 1 then
+    stepBadge := "VERIFIED    (LHS = RHS for All k ≥ 1)";
+  else
+    stepBadge := "FALSE    (Inductive Step Fails)";
+  end;
+
+  if baseOk == 1 and stepOk == 1 then
+    verdStr := "VERIFIED    (True for All Integers n ≥ 1)";
+  else
+    verdStr := "FALSE    (Induction Proof Fails)";
+  end;
+
+  // Step 3 - Numerical Sanity Table for n = 1..4
+  runS := 0;
+  chkL := {};
+  for idxN from 1 to 4 do
+    runS := ds_rat(runS + subst(termEx, n = idxN));
+    fVal := ds_rat(subst(sumEx, n = idxN));
+    chkL := append(chkL, {runS, fVal});
+  end;
+
+  fullBan := cat("Σ(", termRaw, ") = ", sumRaw);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "MATH INDUCTION"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Statement:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Induction Proof Verdict:", verdStr, "@B@@L@@N@@M@Model:  Verify n = 1, then prove S_k + a(k+1) = S(k+1)", "Proof Result"));
+  cardRows := cat(cardRows, ui_row("2. Base Case @S@(n = 1)@S@:", cat("LHS: ", ds_vcard(lhs1), ";;RHS: ", ds_vcard(rhs1)), cat("@B@@L@@N@", baseBadge), "Step 1"));
+  cardRows := cat(cardRows, ui_row("3. Inductive Step @S@(k -> k + 1)@S@:", stepBadge, cat("@B@@L@@N@Target S(k+1): ", ds_fcard(factor(rhsStep))), "Step 2"));
+
+  cardRows := cat(cardRows, ui_row("#1. ALGEBRAIC INDUCTIVE STEP", "", "", "S_k + a(k+1)"));
+  cardRows := cat(cardRows, ui_row("Hypothesis @S@S_k@S@ & Next @S@a(k+1)@S@:", cat("S_k: ", ds_fcard(skEx)), cat("@B@@L@@N@a(k+1): ", ds_fcard(ak1Ex)), "Assume True"));
+  cardRows := cat(cardRows, ui_row("LHS @S@S_k + a(k+1)@S@ Expanded:", ds_fcard(lhsStep), cat("@B@@L@@N@Factored: ", ds_fcard(factor(lhsStep))), "LHS"));
+  cardRows := cat(cardRows, ui_row("RHS @S@S(k+1)@S@ Expanded:", ds_fcard(rhsStep), cat("@B@@L@@N@LHS - RHS = ", ds_vcard(diffStep)), "RHS"));
+
+  cardRows := cat(cardRows, ui_row("#2. NUMERICAL CHECK (n = 1..4)", "", "", "VERIFY"));
+  cardRows := cat(cardRows, ui_row("n = 1 & n = 2 @S@{Sum, Formula}@S@:", cat("n=1: ", ds_vcard(chkL[1]), ";;n=2: ", ds_vcard(chkL[2])), "", "n = 1, 2"));
+  cardRows := cat(cardRows, ui_row("n = 3 & n = 4 @S@{Sum, Formula}@S@:", cat("n=3: ", ds_vcard(chkL[3]), ";;n=4: ", ds_vcard(chkL[4])), "", "n = 3, 4"));
+
+  cardRows := cat(cardRows, ui_row("#3. PRINCIPLE OF INDUCTION", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("2-Step Proof Structure:", "@M@1. Show statement holds for n = 1 (Base Case)", "@B@@L@@N@@M@2. Assume true for n = k; prove it implies n = k + 1", "Core Rules"));
+
+  purge(n); purge(k);
+  return ui_out(cardRows, "MATH INDUCTION", "1:MML", "2:STEP", "3:CHK", "4:RULE", "ds_fml");
+END;
+
+//=============================================================================
+//  4. Binomial Theorem Expansion & Specific Term Finder (ds_binom_suite)
+//=============================================================================
+ds_binom_suite() :=
+BEGIN
+  local argValues, aRaw, bRaw, nPow, hasK, kPos;
+  local aEx, bEx, expPoly, pascRow, idxJ, cVal;
+  local termEx, termLines, jIdx, curTerm, maxShow, cardRows;
+  local topBan, fullBan, sumCoeff;
+
+  approx_mode := 0;
+  purge(x); purge(y);
+  argValues := args;
+  aRaw      := ds_prep_str(argValues[2]);
+  bRaw      := ds_prep_str(argValues[3]);
+  nPow      := exact(argValues[4]);
+  hasK      := 0;
+  kPos      := 1;
+  if size(argValues) >= 5 then
+    if type(argValues[5]) == DOM_INT then
+      kPos := exact(argValues[5]);
+      hasK := 1;
+    end;
+  end;
+
+  aEx     := ts_ex(expr(aRaw));
+  bEx     := ts_ex(expr(bRaw));
+  expPoly := expand(normal((aEx + bEx)^nPow));
+
+  pascRow := {};
+  for idxJ from 0 to nPow do
+    pascRow := append(pascRow, comb(nPow, idxJ));
+  end;
+  sumCoeff := 2^nPow;
+
+  // Build Term-by-Term Preview (all terms if n <= 6, else first 3 + last)
+  termLines := "";
+  if nPow <= 6 then
+    maxShow := nPow;
+    for idxJ from 0 to maxShow do
+      curTerm := expand(normal(comb(nPow, idxJ) * normal(aEx^(nPow - idxJ)) * normal(bEx^idxJ)));
+      if idxJ == 0 then
+        termLines := cat("T_1: @F@", fmt_num(curTerm));
+      else
+        termLines := cat(termLines, "@L@@b@@L@@N@T_", fmt_num(idxJ + 1), ": @F@", fmt_num(curTerm));
+      end;
+    end;
+  else
+    for idxJ from 0 to 2 do
+      curTerm := expand(normal(comb(nPow, idxJ) * normal(aEx^(nPow - idxJ)) * normal(bEx^idxJ)));
+      if idxJ == 0 then
+        termLines := cat("T_1: @F@", fmt_num(curTerm));
+      else
+        termLines := cat(termLines, "@L@@b@@L@@N@T_", fmt_num(idxJ + 1), ": @F@", fmt_num(curTerm));
+      end;
+    end;
+    curTerm   := expand(normal(bEx^nPow));
+    termLines := cat(termLines, "@L@@b@@L@@N@T_", fmt_num(nPow + 1), ": @F@", fmt_num(curTerm));
+  end;
+
+  if hasK == 1 then
+    if kPos >= 1 and kPos <= nPow + 1 then
+      jIdx   := kPos - 1;
+      cVal   := comb(nPow, jIdx);
+      termEx := expand(normal(cVal * normal(aEx^(nPow - jIdx)) * normal(bEx^jIdx)));
+    else
+      jIdx   := 0;
+      cVal   := 0;
+      termEx := "NONE    (Term k Out of Range 1..n+1)";
+    end;
+    fullBan := cat("(", aRaw, " + ", bRaw, ")^", fmt_num(nPow), "  [T", fmt_num(kPos), "]");
+  else
+    fullBan := cat("(", aRaw, " + ", bRaw, ")^", fmt_num(nPow));
+  end;
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "BINOMIAL THEOREM"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if hasK == 1 then
+    if type(termEx) == DOM_STRING then
+      cardRows := cat(cardRows, ui_row(cat("1. Term #", fmt_num(kPos), ":"), termEx, "", "Out of Range"));
+    else
+      cardRows := cat(cardRows, ui_row(cat("1. Specific Term T_", fmt_num(kPos), " @S@(j = ", fmt_num(jIdx), ")@S@:"), ds_fcard(termEx), cat("@B@@L@@N@Coeff C(", fmt_num(nPow), ",", fmt_num(jIdx), ") = ", ds_vcard(cVal), "@L@@b@@L@@N@@M@Model:  T(j+1) = C(n, j)·a^(n-j)·b^j"), cat("Term ", fmt_num(kPos))));
+    end;
+    cardRows := cat(cardRows, ui_row("2. Full Binomial Expansion:", ds_fcard(expPoly), cat("@B@@L@@N@@M@Total Terms = n + 1 = ", fmt_num(nPow + 1)), "Expanded"));
+  else
+    cardRows := cat(cardRows, ui_row("1. Full Binomial Expansion:", ds_fcard(expPoly), cat("@B@@L@@N@@M@Total Terms = n + 1 = ", fmt_num(nPow + 1), "@L@@b@@L@@N@@M@Model:  (a + b)^n = Σ C(n, j)·a^(n-j)·b^j"), "Expanded"));
+    cardRows := cat(cardRows, ui_row(cat("2. Pascal Row n = ", fmt_num(nPow), ":"), ds_vcard(pascRow), cat("@B@@L@@N@@M@Sum of Binomial Coeffs = 2^n = ", fmt_num(sumCoeff)), "C(n, j)"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. TERM-BY-TERM BREAKDOWN", "", "", cat(fmt_num(nPow + 1), " TERMS")));
+  cardRows := cat(cardRows, ui_row("Individual Terms @S@T_1 .. T(n+1)@S@:", termLines, "", "Terms"));
+
+  cardRows := cat(cardRows, ui_row("#2. PASCAL ROW & COEFFICIENTS", "", "", "BINOMIAL"));
+  cardRows := cat(cardRows, ui_row(cat("Binomial Coeffs @S@C(", fmt_num(nPow), ", j)@S@:"), ds_vcard(pascRow), cat("@B@@L@@N@Row Sum 2^n: ", ds_vcard(sumCoeff)), "Pascal Row"));
+
+  cardRows := cat(cardRows, ui_row("#3. BINOMIAL THEOREM RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Expansion & Specific Term:", "@M@(a + b)^n = Σ C(n, j)·a^(n-j)·b^j  (j = 0..n)", "@B@@L@@N@@M@k-th Term (j = k - 1):  T_k = C(n, k - 1)·a^(n-k+1)·b^(k-1)", "Core Rules"));
+  return ui_out(cardRows, "BINOMIAL SUITE", "1:MML", "2:TERM", "3:PASC", "4:RULE", "ds_fml");
+END;
+
+//=============================================================================
+//  5. Counting, Permutations, Combinations, Multinomials & Set Counting
+//=============================================================================
+ds_count_suite() :=
+BEGIN
+  local argValues, subMode, nVal, rVal, nPr, nCr;
+  local nFac, rFac, nrFac, repPerm, repComb, grpList;
+  local idxK, totN, denomP, multiP, nA, nB;
+  local nInt, nUni, nOnlyA, nOnlyB, nSymD, hasU;
+  local nU, nComp, cardRows, topBan, facList, nCompA;
+  local nCompB;
+
+  approx_mode := 0;
+  argValues := args;
+  subMode   := argValues[2];
+
+  // Sub-Mode 1 - Standard nPr & nCr Counting (n, r)
+  if subMode == 1 then
+    nVal := exact(argValues[3]);
+    rVal := exact(argValues[4]);
+    if rVal < 0 or nVal < 0 or rVal > nVal then
+      cardRows := ui_row("#0. MML", "", "", cat("n=", fmt_num(nVal), ", r=", fmt_num(rVal)));
+      cardRows := cat(cardRows, ui_row("1. Domain Check:", "FALSE    (Requires 0 ≤ r ≤ n for P(n, r) and C(n, r))", "", "Invalid"));
+      return ui_out(cardRows, "COUNTING SUITE", "1:MML", "2:REP", "3:SYM", "4:RULE", "ds_fml");
+    end;
+
+    nPr     := perm(nVal, rVal);
+    nCr     := comb(nVal, rVal);
+    nFac    := factorial(nVal);
+    rFac    := factorial(rVal);
+    nrFac   := factorial(nVal - rVal);
+    repPerm := nVal^rVal;
+    repComb := comb(nVal + rVal - 1, rVal);
+    topBan  := cat("n = ", fmt_num(nVal), ", r = ", fmt_num(rVal));
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row("1. Permutations @S@P(n, r) (Order Matters)@S@:", ds_vcard(nPr), "@B@@L@@N@@M@Model:  P(n, r) = n! / (n - r)!", "Ordered"));
+    cardRows := cat(cardRows, ui_row("2. Combinations @S@C(n, r) (Order Ignored)@S@:", ds_vcard(nCr), "@B@@L@@N@@M@Model:  C(n, r) = n! / [r!(n - r)!]", "Unordered"));
+    cardRows := cat(cardRows, ui_row("3. Factorials @S@{n!, r!, (n - r)!}@S@:", cat("n!: ", ds_vcard(nFac), ";;r!: ", ds_vcard(rFac)), cat("@B@@L@@N@(n - r)!: ", ds_vcard(nrFac)), "Factorials"));
+
+    cardRows := cat(cardRows, ui_row("#1. WITH-REPETITION COUNTS", "", "", "REPETITION"));
+    cardRows := cat(cardRows, ui_row("Ordered w/ Rep @S@n^r@S@ & Unordered:", cat("n^r: ", ds_vcard(repPerm), ";;C(n+r-1,r): ", ds_vcard(repComb)), "@B@@L@@N@@M@n^r = slots w/ replacement  |  C(n+r-1, r) = stars & bars", "With Rep"));
+
+    cardRows := cat(cardRows, ui_row("#2. RATIO & SYMMETRY CHECK", "", "", "IDENTITIES"));
+    cardRows := cat(cardRows, ui_row("Relation @S@P(n, r) = r! · C(n, r)@S@:", cat("C(n, n - r): ", ds_vcard(comb(nVal, nVal - rVal))), "@B@@L@@N@VERIFIED    (Binomial Symmetry C(n, r) = C(n, n - r))", "Symmetry"));
+
+    cardRows := cat(cardRows, ui_row("#3. COUNTING RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Decision Guide:", "@M@Order matters -> P(n, r)  |  Group/Committee -> C(n, r)", "@B@@L@@N@@M@Multiplication Principle: Multiply independent choices", "Core Rules"));
+    return ui_out(cardRows, "COUNTING SUITE", "1:MML", "2:REP", "3:SYM", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 2 - Nondistinguishable Permutations / Multinomial ({n1, n2, ...})
+  if subMode == 2 then
+    grpList := argValues[3];
+    totN    := 0;
+    denomP  := 1;
+    facList := {};
+    for idxK from 1 to size(grpList) do
+      totN    := totN + exact(grpList[idxK]);
+      nFac    := factorial(exact(grpList[idxK]));
+      denomP  := denomP * nFac;
+      facList := append(facList, nFac);
+    end;
+    multiP := exact(factorial(totN) / denomP);
+    topBan := cat("Groups = ", ui_fmt_brace(grpList));
+    if size(topBan) > 38 then topBan := "MULTINOMIAL PERM"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row("1. Distinct Arrangements:", ds_vcard(multiP), cat("@B@@L@@N@@M@Total Objects n = ", fmt_num(totN), "@L@@b@@L@@N@@M@Model:  n! / (n₁! · n₂! · ... · nₖ!)"), "Multinomial"));
+    cardRows := cat(cardRows, ui_row("2. Numerator & Denominator:", cat("n!: ", ds_vcard(factorial(totN)), ";;Π(n_i!): ", ds_vcard(denomP)), "", "Breakdown"));
+    cardRows := cat(cardRows, ui_row("#1. GROUP FACTORIAL BREAKDOWN", "", "", "n_i!"));
+    cardRows := cat(cardRows, ui_row("Group Factorials @S@{n_i!}@S@:", ds_vcard(facList), cat("@B@@L@@N@@M@Group Sizes = ", ui_fmt_brace(grpList)), "Factorials"));
+    cardRows := cat(cardRows, ui_row("#2. REDUCTION & 6-DEC CHECK", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec Count & Reduction Factor:", cat("Count: @V@", fmt_num(ds_dec6(multiP)), ";;Divisor: @V@", fmt_num(ds_dec6(denomP))), cat("@B@@L@@N@@M@Total n! reduced by factor of ", fmt_num(denomP)), "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. NONDISTINGUISHABLE RULE", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Repeated-Object Formula:", "@M@Divide n! by each repeated group's factorial n_i!", "@B@@L@@N@@M@Sum of group sizes equals total objects n = Σ n_i", "Core Rules"));
+    return ui_out(cardRows, "MULTINOMIAL PERM", "1:MML", "2:FAC", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 3 - Set Counting Formula (nA, nB, nInter [, nU])
+  nA   := exact(argValues[3]);
+  nB   := exact(argValues[4]);
+  nInt := exact(argValues[5]);
+  hasU := 0;
+  nU   := 0;
+  nComp := 0;
+  if size(argValues) >= 6 then
+    if type(argValues[6]) == DOM_INT then
+      nU    := exact(argValues[6]);
+      hasU  := 1;
+    end;
+  end;
+
+  nUni   := nA + nB - nInt;
+  nOnlyA := nA - nInt;
+  nOnlyB := nB - nInt;
+  nSymD  := nOnlyA + nOnlyB;
+  if hasU == 1 then nComp := nU - nUni; end;
+  topBan := cat("n(A)=", fmt_num(nA), ", n(B)=", fmt_num(nB), ", n(A∩B)=", fmt_num(nInt));
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row("1. Union @S@n(A ∪ B)@S@:", ds_vcard(nUni), "@B@@L@@N@@M@Model:  n(A ∪ B) = n(A) + n(B) - n(A ∩ B)", "Union"));
+  cardRows := cat(cardRows, ui_row("2. Exclusive Regions:", cat("A Only: ", ds_vcard(nOnlyA), ";;B Only: ", ds_vcard(nOnlyB)), cat("@B@@L@@N@Exactly One (A Δ B): ", ds_vcard(nSymD)), "Venn Regions"));
+  if hasU == 1 then
+    cardRows := cat(cardRows, ui_row("3. Neither @S@n((A ∪ B)')@S@:", ds_vcard(nComp), cat("@B@@L@@N@@M@Universal Set n(U) = ", fmt_num(nU)), "Complement"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. VENN REGION BREAKDOWN", "", "", "DISJOINT"));
+  if hasU == 1 then
+    cardRows := cat(cardRows, ui_row("All 4 Disjoint Venn Regions:", cat("A Only: ", ds_vcard(nOnlyA), ";;Both (A∩B): ", ds_vcard(nInt)), cat("@B@@L@@N@B Only: ", ds_vcard(nOnlyB), ";;Neither: ", ds_vcard(nComp)), "Sum = n(U)"));
+  else
+    cardRows := cat(cardRows, ui_row("3 Disjoint Union Regions:", cat("A Only: ", ds_vcard(nOnlyA), ";;Both (A∩B): ", ds_vcard(nInt)), cat("@B@@L@@N@B Only: ", ds_vcard(nOnlyB)), "Sum = n(A∪B)"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. COMPLEMENTS & TOTALS", "", "", "COMPLEMENTS"));
+  if hasU == 1 then
+    nCompA   := nU - nA;
+    nCompB   := nU - nB;
+    cardRows := cat(cardRows, ui_row("Individual Complements:", cat("n(A'): ", ds_vcard(nCompA), ";;n(B'): ", ds_vcard(nCompB)), cat("@B@@L@@N@@M@n(U) = ", fmt_num(nU), "  |  n((A ∪ B)') = ", fmt_num(nComp)), "In U"));
+  else
+    cardRows := cat(cardRows, ui_row("Universal Set @S@n(U)@S@:", "NONE    (Pass Optional nU Arg for Complements)", cat("@B@@L@@N@@M@n(A ∪ B) = ", fmt_num(nUni), "  |  n(A Δ B) = ", fmt_num(nSymD)), "Optional nU"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#3. SET COUNTING RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Inclusion-Exclusion:", "@M@n(A ∪ B) = n(A) + n(B) - n(A ∩ B)", "@B@@L@@N@@M@n(A') = n(U) - n(A)  |  n(A Δ B) = n(A) + n(B) - 2n(A ∩ B)", "Core Rules"));
+  return ui_out(cardRows, "SET COUNTING", "1:MML", "2:VENN", "3:COMP", "4:RULE", "ds_fml");
+END;
+
+//=============================================================================
+//  6. Probability, Odds, Addition, Conditional & Binomial Probability
+//=============================================================================
+ds_prob_suite() :=
+BEGIN
+  local argValues, subMode, favN, totN, pE, pComp;
+  local gVal, oNum, oDen, pA, pB, pInt;
+  local pUni, pAgB, pBgA, indStr, mutStr, nTr;
+  local kSuc, pSuc, qFail, pEq, pLe, pGe;
+  local idxJ, muV, varV, sdV, cardRows, topBan;
+  local pctE, pctC, indDiff, pLt, pGt, pNe;
+
+  approx_mode := 0;
+  argValues := args;
+  subMode   := argValues[2];
+
+  // Sub-Mode 1 - Basic Probability & Odds (fav, tot)
+  if subMode == 1 then
+    favN := ds_rat(argValues[3]);
+    totN := ds_rat(argValues[4]);
+    if ts_sgn(totN) <= 0 or ts_sgn(favN) < 0 or ts_sgn(favN - totN) == 1 then
+      cardRows := ui_row("#0. MML", "", "", "PROBABILITY");
+      cardRows := cat(cardRows, ui_row("1. Input Check:", "FALSE    (Requires 0 ≤ Favorable ≤ Total and Total > 0)", "", "Invalid"));
+      return ui_out(cardRows, "PROBABILITY SUITE", "1:MML", "2:ODDS", "3:DEC", "4:RULE", "ds_fml");
+    end;
+
+    pE    := ds_rat(favN / totN);
+    pComp := ds_rat(1 - pE);
+    pctE  := ds_dec6(pE * 100);
+    pctC  := ds_dec6(pComp * 100);
+
+    oNum := favN;
+    oDen := ds_rat(totN - favN);
+    if type(oNum) == DOM_INT then
+      if type(oDen) == DOM_INT then
+        if oNum > 0 and oDen > 0 then
+          gVal := gcd(oNum, oDen);
+          oNum := exact(oNum / gVal);
+          oDen := exact(oDen / gVal);
+        end;
+      end;
+    end;
+
+    topBan := cat("n(E)=", ds_flat(favN), ", n(S)=", ds_flat(totN));
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row("1. Probability @S@P(E) = n(E) / n(S)@S@:", ds_vcard(pE), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pE)), "  (", fmt_num(pctE), "%)@L@@b@@L@@N@@M@Model:  P(E) = n(E) / n(S)"), "Exact P(E)"));
+    cardRows := cat(cardRows, ui_row("2. Complement @S@P(E') = 1 - P(E)@S@:", ds_vcard(pComp), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pComp)), "  (", fmt_num(pctC), "%)"), "Complement"));
+    cardRows := cat(cardRows, ui_row("#1. ODDS IN FAVOR & AGAINST", "", "", "ODDS"));
+    cardRows := cat(cardRows, ui_row("Reduced Odds Ratios:", cat("Favor: @V@", ds_fmt(oNum), " : ", ds_fmt(oDen), ";;Against: @V@", ds_fmt(oDen), " : ", ds_fmt(oNum)), "@B@@L@@N@@M@Model:  Odds in Favor = P(E) : P(E')", "Odds"));
+    cardRows := cat(cardRows, ui_row("#2. PERCENT & 6-DEC CHECK", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec & Percentage Form:", cat("P(E): @V@", fmt_num(ds_dec6(pE)), ";;P(E'): @V@", fmt_num(ds_dec6(pComp))), cat("@B@@L@@N@@M@Percent: ", fmt_num(pctE), "%  vs  ", fmt_num(pctC), "%"), "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. PROBABILITY AXIOMS", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Core Rules:", "@M@0 ≤ P(E) ≤ 1  |  P(E) + P(E') = 1  |  P(∅) = 0, P(S) = 1", "", "Core Rules"));
+    return ui_out(cardRows, "PROBABILITY SUITE", "1:MML", "2:ODDS", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 2 - Addition, Conditional & Independence (pA, pB, pInt)
+  if subMode == 2 then
+    pA   := ds_rat(argValues[3]);
+    pB   := ds_rat(argValues[4]);
+    pInt := ds_rat(argValues[5]);
+    pUni := ds_rat(pA + pB - pInt);
+
+    if ts_is0(pB) == 0 then
+      pAgB := ds_rat(pInt / pB);
+    else
+      pAgB := "Undef    (P(B) = 0)";
+    end;
+    if ts_is0(pA) == 0 then
+      pBgA := ds_rat(pInt / pA);
+    else
+      pBgA := "Undef    (P(A) = 0)";
+    end;
+
+    indDiff := ds_rat(pInt - pA * pB);
+    if ts_is0(indDiff) == 1 then
+      indStr := "VERIFIED    (Independent, P(A∩B) = P(A)·P(B))";
+    else
+      indStr := "FALSE    (Dependent, P(A∩B) ≠ P(A)·P(B))";
+    end;
+    if ts_is0(pInt) == 1 then
+      mutStr := "VERIFIED    (Mutually Exclusive, P(A∩B) = 0)";
+    else
+      mutStr := "FALSE    (Not Mutually Exclusive, P(A∩B) > 0)";
+    end;
+
+    topBan := cat("P(A)=", ds_flat(pA), ", P(B)=", ds_flat(pB), ", P(A∩B)=", ds_flat(pInt));
+    if size(topBan) > 38 then topBan := "COMPOUND PROBABILITY"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row("1. Union @S@P(A ∪ B)@S@:", ds_vcard(pUni), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pUni)), "@L@@b@@L@@N@@M@Model:  P(A ∪ B) = P(A) + P(B) - P(A ∩ B)"), "Addition Rule"));
+    cardRows := cat(cardRows, ui_row("2. Conditional @S@P(A|B) & P(B|A)@S@:", cat("P(A|B): ", ds_vcard(pAgB), ";;P(B|A): ", ds_vcard(pBgA)), "@B@@L@@N@@M@Model:  P(A | B) = P(A ∩ B) / P(B)", "Conditional"));
+    cardRows := cat(cardRows, ui_row("3. Independence & Disjoint Tests:", indStr, cat("@B@@L@@N@", mutStr), "Events"));
+    cardRows := cat(cardRows, ui_row("#1. COMPLEMENTARY REGIONS", "", "", "VENN PROB"));
+    cardRows := cat(cardRows, ui_row("Neither @S@P((A ∪ B)')@S@ & Product:", cat("Neither: ", ds_vcard(ds_rat(1 - pUni)), ";;P(A)·P(B): ", ds_vcard(ds_rat(pA * pB))), "", "Extra Probs"));
+    cardRows := cat(cardRows, ui_row("#2. 6-DECIMAL PROBABILITIES", "", "", "DECIMALS"));
+    cardRows := cat(cardRows, ui_row("6-Dec Union & Product:", cat("P(A∪B): @V@", fmt_num(ds_dec6(pUni)), ";;P(A)·P(B): @V@", fmt_num(ds_dec6(pA * pB))), cat("@B@@L@@N@@M@Neither = ", fmt_num(ds_dec6(1 - pUni))), "6-Dec"));
+    cardRows := cat(cardRows, ui_row("#3. COMPOUND PROBABILITY RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Key Identities:", "@M@Independent <-> P(A ∩ B) = P(A)·P(B)", "@B@@L@@N@@M@Mutually Exclusive <-> P(A ∩ B) = 0", "Core Rules"));
+    return ui_out(cardRows, "COMPOUND PROB", "1:MML", "2:VENN", "3:DEC", "4:RULE", "ds_fml");
+  end;
+
+  // Sub-Mode 3 - Binomial Probability (n, k, p)
+  nTr  := exact(argValues[3]);
+  kSuc := exact(argValues[4]);
+  pSuc := ds_rat(argValues[5]);
+  if nTr < 1 or kSuc < 0 or kSuc > nTr or ts_sgn(pSuc) < 0 or ts_sgn(pSuc - 1) == 1 then
+    cardRows := ui_row("#0. MML", "", "", "BINOMIAL PROB");
+    cardRows := cat(cardRows, ui_row("1. Input Check:", "FALSE    (Requires 0 ≤ k ≤ n and 0 ≤ p ≤ 1)", "", "Invalid"));
+    return ui_out(cardRows, "BINOMIAL PROB", "1:MML", "2:STAT", "3:TAIL", "4:RULE", "ds_fml");
+  end;
+
+  qFail := ds_rat(1 - pSuc);
+  pEq   := ds_rat(comb(nTr, kSuc) * (pSuc^kSuc) * (qFail^(nTr - kSuc)));
+
+  pLe := 0;
+  for idxJ from 0 to kSuc do
+    pLe := ds_rat(pLe + comb(nTr, idxJ) * (pSuc^idxJ) * (qFail^(nTr - idxJ)));
+  end;
+  pGe := ds_rat(1 - pLe + pEq);
+  pLt := ds_rat(pLe - pEq);
+  pGt := ds_rat(1 - pLe);
+  pNe := ds_rat(1 - pEq);
+
+  muV  := ds_rat(nTr * pSuc);
+  varV := ds_rat(nTr * pSuc * qFail);
+  sdV  := ds_rat(sqrt(varV));
+
+  topBan := cat("n=", fmt_num(nTr), ", k=", fmt_num(kSuc), ", p=", ds_flat(pSuc));
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row(cat("1. Exact @S@P(X = ", fmt_num(kSuc), ")@S@:"), ds_vcard(pEq), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pEq)), "@L@@b@@L@@N@@M@Model:  P(X = k) = C(n, k)·p^k·(1 - p)^(n - k)"), "Exact P(X=k)"));
+  cardRows := cat(cardRows, ui_row(cat("2. At Most @S@P(X ≤ ", fmt_num(kSuc), ")@S@:"), ds_vcard(pLe), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pLe))), "Cumulative ≤"));
+  cardRows := cat(cardRows, ui_row(cat("3. At Least @S@P(X ≥ ", fmt_num(kSuc), ")@S@:"), ds_vcard(pGe), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pGe))), "Cumulative ≥"));
+
+  cardRows := cat(cardRows, ui_row("#1. MEAN, VARIANCE & STD DEV", "", "", "DISTRIBUTION"));
+  cardRows := cat(cardRows, ui_row("Mean μ & Variance σ^2:", cat("μ = np: ", ds_vcard(muV), ";;σ^2: ", ds_vcard(varV)), cat("@B@@L@@N@Std Dev σ: ", ds_vcard(sdV), "@L@@b@@L@@N@@M@6-Dec σ = ", fmt_num(ds_dec6(sdV))), "Moments"));
+
+  cardRows := cat(cardRows, ui_row("#2. STRICT TAIL PROBABILITIES", "", "", "STRICT TAILS"));
+  cardRows := cat(cardRows, ui_row(cat("Fewer @S@P(X < ", fmt_num(kSuc), ")@S@ & More @S@P(X > ", fmt_num(kSuc), ")@S@:"), cat("P(X < ", fmt_num(kSuc), "): ", ds_vcard(pLt), ";;P(X > ", fmt_num(kSuc), "): ", ds_vcard(pGt)), cat("@B@@L@@N@@M@6-Dec {<, >} = ", ui_fmt_brace({ds_dec6(pLt), ds_dec6(pGt)})), "Strict Tails"));
+  cardRows := cat(cardRows, ui_row(cat("Complement @S@P(X ≠ ", fmt_num(kSuc), ")@S@:"), ds_vcard(pNe), cat("@B@@L@@N@@M@6-Dec = ", fmt_num(ds_dec6(pNe))), "1 - P(X=k)"));
+
+  cardRows := cat(cardRows, ui_row("#3. BINOMIAL PROBABILITY RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Bernoulli Trial Formulas:", "@M@P(X = k) = C(n, k)·p^k·q^(n-k),   q = 1 - p", "@B@@L@@N@@M@μ = np  |  σ^2 = npq  |  σ = √(npq)", "Core Rules"));
+  return ui_out(cardRows, "BINOMIAL PROB", "1:MML", "2:STAT", "3:TAIL", "4:RULE", "ds_fml");
+END;
+
+//=============================================================================
+//  7. Sole Master Variadic Entry Point (a1Solve_Discrete)
+//=============================================================================
+a1Solve_Discrete() :=
+BEGIN
+  local argValues, argCount, firstTag, lastTag, cardRows, isIntPair;
+  local isStrPair;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(n); purge(k); purge(a); purge(x); purge(y);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML SEQUENCES & SERIES", "", "", "AUTO-DETECT"));
+    cardRows := cat(cardRows, ui_row("1. Auto-Classify List:", "@F@a1Solve_Discrete({3, 7, 11, 15})", "@B@@L@@N@@M@Detects Arithmetic/Geometric -> aₙ, d or r, Sₙ & S∞!", "List Mode"));
+    cardRows := cat(cardRows, ui_row("2. Arith / Geom Series:", "@F@a1Solve_Discrete(4, 0.5, 8, 'geom')", "@B@@L@@N@@M@(a₁, d|r, n, 'arith'|'geom') -> aₙ, Sₙ & S∞!", "Series Mode"));
+    cardRows := cat(cardRows, ui_row("3. Explicit / Recursive:", "@F@a1Solve_Discrete('2*a+1', 3, 5, 'rec')", "@B@@L@@N@@M@Explicit: ('2*n+1', 6, 'seq') | Rec: ('2*a+1', a₁, N, 'rec')", "Term Gen"));
+    cardRows := cat(cardRows, ui_row("4. Sigma Summation:", "@F@a1Solve_Discrete('2*k+1', 1, 10, 'sum')", "@B@@L@@N@@M@(expr, lo, hi, 'sum') -> Exact Σ value & endpoints!", "Sigma Sum"));
+
+    cardRows := cat(cardRows, ui_row("#1. INDUCTION & BINOMIAL THEOREM", "", "", "PROOFS & EXP"));
+    cardRows := cat(cardRows, ui_row("5. Math Induction Proof:", "@F@a1Solve_Discrete('2*n-1', 'n^2', 'ind')", "@B@@L@@N@@M@(aₙ, Sₙ, 'ind') -> Base n=1 & S_k + a(k+1) = S(k+1)!", "Induction"));
+    cardRows := cat(cardRows, ui_row("6. Binomial Theorem:", "@F@a1Solve_Discrete('2*x', '-3*y', 5, 3, 'bin')", "@B@@L@@N@@M@(a, b, n [, k], 'bin') -> Full expansion + k-th term!", "Binomial"));
+
+    cardRows := cat(cardRows, ui_row("#2. COUNTING, SETS & PROBABILITY", "", "", "COMBINATORICS"));
+    cardRows := cat(cardRows, ui_row("7. Perm & Comb (n, r):", "@F@a1Solve_Discrete(10, 4)", "@B@@L@@N@@M@Computes P(n,r), C(n,r), factorials & with-rep counts!", "nPr & nCr"));
+    cardRows := cat(cardRows, ui_row("8. Multinomial / Sets:", "@F@a1Solve_Discrete({4, 4, 2, 1}, 'perm')", "@B@@L@@N@@M@Sets: (nA, nB, nInt [, nU], 'set') -> Venn counts!", "Multi / Sets"));
+    cardRows := cat(cardRows, ui_row("9. Probability & Odds:", "@F@a1Solve_Discrete(3, 8, 'prob')", "@B@@L@@N@@M@Or (P(A), P(B), P(A∩B), 'prob') -> Union, Cond & Indep!", "Probability"));
+    cardRows := cat(cardRows, ui_row("10. Binomial Probability:", "@F@a1Solve_Discrete(8, 3, 0.25, 'bprob')", "@B@@L@@N@@M@(n, k, p, 'bprob') -> P(X=k), P(X≤k), P(X≥k), μ & σ!", "Binom Prob"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Pink Formula:", "@F@Copies exact sequence/binomial formula into ds_fml!", "", "Touch Copy"));
+    return ui_out(cardRows, "DISCRETE HELP", "1:SEQ", "2:BIN", "3:PROB", "4:TIPS", "ds_fml");
+  end;
+
+  firstTag := ds_tag(argValues[2]);
+  lastTag  := ds_tag(argValues[argCount]);
+
+  if firstTag == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "DISCRETE SUITE", "1:MML;;2:SEC1;;3:SEC2;;4:SEC3", "ds_fml");
+  end;
+
+  // 1. Explicit Tagged Modes (100% Nested Guards)
+  if lastTag == "arith" then
+    if argCount == 5 then return ds_seq_suite(2, argValues[2], argValues[3], argValues[4]); end;
+  end;
+  if lastTag == "geom" then
+    if argCount == 5 then return ds_seq_suite(3, argValues[2], argValues[3], argValues[4]); end;
+  end;
+  if lastTag == "seq" then
+    if argCount == 4 then return ds_seq_suite(4, argValues[2], argValues[3]); end;
+  end;
+  if lastTag == "rec" then
+    if argCount == 5 then return ds_seq_suite(5, argValues[2], argValues[3], argValues[4]); end;
+  end;
+  if lastTag == "sum" then
+    if argCount == 5 then return ds_seq_suite(6, argValues[2], argValues[3], argValues[4]); end;
+  end;
+  if lastTag == "ind" then
+    if argCount == 4 then return ds_ind_suite(argValues[2], argValues[3]); end;
+  end;
+  if lastTag == "bin" then
+    if argCount == 5 then return ds_binom_suite(argValues[2], argValues[3], argValues[4]); end;
+    if argCount == 6 then return ds_binom_suite(argValues[2], argValues[3], argValues[4], argValues[5]); end;
+  end;
+  if lastTag == "perm" then
+    if argCount == 3 then return ds_count_suite(2, argValues[2]); end;
+  end;
+  if lastTag == "set" then
+    if argCount == 5 then return ds_count_suite(3, argValues[2], argValues[3], argValues[4]); end;
+    if argCount == 6 then return ds_count_suite(3, argValues[2], argValues[3], argValues[4], argValues[5]); end;
+  end;
+  if lastTag == "prob" then
+    if argCount == 4 then return ds_prob_suite(1, argValues[2], argValues[3]); end;
+    if argCount == 5 then return ds_prob_suite(2, argValues[2], argValues[3], argValues[4]); end;
+  end;
+  if lastTag == "bprob" then
+    if argCount == 5 then return ds_prob_suite(3, argValues[2], argValues[3], argValues[4]); end;
+  end;
+
+  // 2. Smart Tag-Free Auto-Dispatcher
+  if argCount == 2 then
+    if type(argValues[2]) == DOM_LIST then
+      return ds_seq_suite(1, argValues[2]);
+    end;
+  end;
+
+  if argCount == 3 then
+    isIntPair := 0;
+    if type(argValues[2]) == DOM_INT then
+      if type(argValues[3]) == DOM_INT then isIntPair := 1; end;
+    end;
+    if isIntPair == 1 then
+      return ds_count_suite(1, argValues[2], argValues[3]);
+    end;
+    if type(argValues[2]) == DOM_STRING then
+      return ds_seq_suite(4, argValues[2], argValues[3]);
+    end;
+  end;
+
+  if argCount == 4 then
+    isStrPair := 0;
+    if type(argValues[2]) == DOM_STRING then
+      if type(argValues[3]) == DOM_STRING then isStrPair := 1; end;
+    end;
+    if isStrPair == 1 then
+      return ds_binom_suite(argValues[2], argValues[3], argValues[4]);
+    end;
+  end;
+
+  return a1Solve_Discrete();
+END;
+
+// Native CAS 10-Command Discrete Benchmark Runner - Run ds_bench() in CAS View
+ds_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Discrete();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete({3, 7, 11, 15});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Arith_List  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete(4, 1/2, 8, "geom");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Geom_Series ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete("2*k + 1", 1, 10, "sum");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Sigma_Sum   ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete("2*n - 1", "n^2", "ind");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Math_Induct ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete("2*x", "-3*y", 5, 3, "bin");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Binom_Term  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete(10, 4);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Perm_Comb   ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete({4, 4, 2, 1}, "perm");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Multi_Perm  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete(25, 18, 7, 50, "set");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Set_Count   ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Discrete(8, 3, 1/4, "bprob");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Binom_Prob  ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Discrete modes
+ds_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_ds_Help");
+  dummyRes := a1Solve_Discrete();
+
+  uishot_set("02_ds_Arith");
+  dummyRes := a1Solve_Discrete({3, 7, 11, 15});
+
+  uishot_set("03_ds_Geom");
+  dummyRes := a1Solve_Discrete(4, 1/2, 8, "geom");
+
+  uishot_set("04_ds_Sigma");
+  dummyRes := a1Solve_Discrete("2*k + 1", 1, 10, "sum");
+
+  uishot_set("05_ds_Induct");
+  dummyRes := a1Solve_Discrete("2*n - 1", "n^2", "ind");
+
+  uishot_set("06_ds_Binom");
+  dummyRes := a1Solve_Discrete("2*x", "-3*y", 5, 3, "bin");
+
+  uishot_set("07_ds_PermCmb");
+  dummyRes := a1Solve_Discrete(10, 4);
+
+  uishot_set("08_ds_Multi");
+  dummyRes := a1Solve_Discrete({4, 4, 2, 1}, "perm");
+
+  uishot_set("09_ds_Sets");
+  dummyRes := a1Solve_Discrete(25, 18, 7, 50, "set");
+
+  uishot_set("10_ds_BProb");
+  dummyRes := a1Solve_Discrete(8, 3, 1/4, "bprob");
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

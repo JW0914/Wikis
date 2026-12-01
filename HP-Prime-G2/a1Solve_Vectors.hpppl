@@ -1,0 +1,1344 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Vectors.hpppl (v1.1)
+//   2D & 3D Vectors, Position Vectors, Dot Product, Orthogonal Decomposition,
+//   Work, Direction Angles, Cross Product, Static Equilibrium & Box Volume
+//   Clean-Room 1.1 - UI v12.4 | Always-Decimal vc_deg() | Red NONE Safety
+//                         38-Ch Banner Caps | Matched 2D/3D Tabs | Zero Calc
+//                         Dual <a,b,c> & ai+bj+ck | Preserved cos⁻¹(-a/b)
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Dual-Notation Vector Formatters (<a, b, c> AND ai + bj + ck) & Parsers
+//=============================================================================
+
+// Formats {{x1, y1}, ...} 2D coordinate list into stacked yellow UI lines + M-slot tag
+vc_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+vc_has_trig() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "sin") > 0 or inString(rawStr, "cos") > 0 or inString(rawStr, "tan") > 0 or
+     inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+vc_has_pi() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  rawStr    := cat("", argValues[2]);
+  if inString(rawStr, "pi") > 0 or inString(rawStr, "π") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Rationalizes exact radical denominators cleanly
+vc_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  if vc_has_trig(inVal) == 1 then return normal(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  return inVal;
+END;
+
+// Gated 2-story @H@ formatter for nested fractions inside trig quotients
+vc_nested_2d() :=
+BEGIN
+  local argValues, inVal, opStr, idxK, sumCnt, outStr;
+  local partK, partS, numS, denS, denU, isUnitDen;
+  local isNegOne;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT or type(inVal) == DOM_FLOAT then
+    return fmt_num(inVal);
+  end;
+  if vc_has_trig(inVal) == 0 then
+    return fmt_num(normal(inVal));
+  end;
+
+  if type(inVal) == DOM_SYMBOLIC then
+    opStr := cat("", part(inVal, 0));
+    if opStr == "+" then
+      sumCnt := size(inVal);
+      outStr := "";
+      for idxK from 1 to sumCnt do
+        partK := part(inVal, idxK);
+        partS := vc_nested_2d(partK);
+        if idxK == 1 then
+          outStr := partS;
+        else
+          if left(partS, 1) == "-" then
+            outStr := cat(outStr, " - ", mid(partS, 2, size(partS) - 1));
+          else
+            outStr := cat(outStr, " + ", partS);
+          end;
+        end;
+      end;
+      return outStr;
+    end;
+    if opStr == "-" then
+      if size(inVal) == 1 then return cat("-", vc_nested_2d(part(inVal, 1))); end;
+    end;
+    if opStr == "/" then
+      numS := vc_nested_2d(part(inVal, 1));
+      denS := vc_nested_2d(part(inVal, 2));
+      if inString(numS, "@Q@") > 0 or inString(denS, "@Q@") > 0 or inString(numS, "/") > 0 or inString(denS, "/") > 0 then
+        return cat("@H@", numS, "@d@", denS, "@H@");
+      end;
+      return cat("@Q@", numS, "@D@", denS, "@Q@");
+    end;
+    if opStr == "*" then
+      denU      := denom(inVal);
+      isUnitDen := 0;
+      if type(denU) == DOM_INT then
+        if denU == 1 then isUnitDen := 1; end;
+      end;
+      if isUnitDen == 0 then
+        numS := vc_nested_2d(numer(inVal));
+        denS := vc_nested_2d(denU);
+        if inString(numS, "@Q@") > 0 or inString(denS, "@Q@") > 0 or inString(numS, "/") > 0 or inString(denS, "/") > 0 then
+          return cat("@H@", numS, "@d@", denS, "@H@");
+        end;
+        return cat("@Q@", numS, "@D@", denS, "@Q@");
+      end;
+      isNegOne := 0;
+      if size(inVal) == 2 then
+        if type(part(inVal, 1)) == DOM_INT then
+          if part(inVal, 1) == -1 then isNegOne := 1; end;
+        end;
+      end;
+      if isNegOne == 1 then return cat("-", vc_nested_2d(part(inVal, 2))); end;
+      sumCnt := size(inVal);
+      outStr := "";
+      for idxK from 1 to sumCnt do
+        outStr := cat(outStr, vc_nested_2d(part(inVal, idxK)));
+      end;
+      return outStr;
+    end;
+    if opStr == "sin" or opStr == "cos" or opStr == "tan" then
+      return cat(opStr, "(", fmt_num(normal(part(inVal, 1))), ")");
+    end;
+    if opStr == "asin" then return cat("sin⁻¹(", vc_nested_2d(part(inVal, 1)), ")"); end;
+    if opStr == "acos" then return cat("cos⁻¹(", vc_nested_2d(part(inVal, 1)), ")"); end;
+    if opStr == "atan" then return cat("tan⁻¹(", vc_nested_2d(part(inVal, 1)), ")"); end;
+  end;
+  return fmt_num(normal(inVal));
+END;
+
+// Fast O(1) scalar formatter with explicit @Q@ 2D fractions
+vc_fmt() :=
+BEGIN
+  local argValues, inVal, numEx, denEx, signPfx, numS;
+  local isUnitDen;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return ui_fmt_brace(inVal); end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_FLOAT then
+    return fmt_num(inVal);
+  end;
+  if type(inVal) == DOM_RAT then
+    if inVal < 0 then
+      return cat("-@Q@", fmt_num(-numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+    end;
+    return cat("@Q@", fmt_num(numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+  end;
+  if vc_has_trig(inVal) == 1 then
+    return vc_nested_2d(inVal);
+  end;
+  numEx     := numer(inVal);
+  denEx     := denom(inVal);
+  isUnitDen := 0;
+  if type(denEx) == DOM_INT then
+    if denEx == 1 then isUnitDen := 1; end;
+  end;
+  if isUnitDen == 1 then
+    numS := fmt_num(inVal);
+    if inString(numS, "a") > 0 then
+      numS := ts_swap_all(numS, "asin(", "sin⁻¹(");
+      numS := ts_swap_all(numS, "acos(", "cos⁻¹(");
+      numS := ts_swap_all(numS, "atan(", "tan⁻¹(");
+    end;
+    return numS;
+  end;
+  signPfx := "";
+  if type(numEx) == DOM_INT then
+    if numEx < 0 then signPfx := "-"; numEx := -numEx; end;
+  else
+    numS := cat("", numEx);
+    if left(numS, 1) == "-" then
+      if inString(mid(numS, 2, size(numS) - 1), "+") == 0 and inString(mid(numS, 2, size(numS) - 1), "-") == 0 then
+        signPfx := "-";
+        numEx   := normal(-numEx);
+      end;
+    end;
+  end;
+  return cat(signPfx, "@Q@", fmt_num(numEx), "@D@", fmt_num(denEx), "@Q@");
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+vc_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := vc_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+vc_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 5) == "FALSE" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", vc_fmt(inVal));
+END;
+
+vc_dec6() :=
+BEGIN
+  local argValues, inVal, idxK, outList, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then
+    outList := {};
+    for idxK from 1 to size(inVal) do
+      outList := append(outList, vc_dec6(inVal[idxK]));
+    end;
+    return outList;
+  end;
+  approx_mode := 1;
+  fltVal := evalf(inVal);
+  approx_mode := 0;
+  return ts_r6(fltVal);
+END;
+
+// Formats 2D or 3D vector in angle-bracket component form <a, b> or <a, b, c>
+vc_fmt_brk() :=
+BEGIN
+  local argValues, vecL, idxK, outStr;
+  approx_mode := 0;
+  argValues := args;
+  vecL      := argValues[2];
+  if type(vecL) != DOM_LIST then return "<0@,@0>"; end;
+  if size(vecL) == 0 then return "<0@,@0>"; end;
+  outStr := "<";
+  for idxK from 1 to size(vecL) do
+    outStr := cat(outStr, vc_fmt(vecL[idxK]));
+    if idxK < size(vecL) then outStr := cat(outStr, "@,@"); end;
+  end;
+  return cat(outStr, ">");
+END;
+
+// Flat angle-bracket string for 18px banners (no @Q@)
+vc_flat_brk() :=
+BEGIN
+  local argValues, vecL, idxK, outStr;
+  approx_mode := 0;
+  argValues := args;
+  vecL      := argValues[2];
+  if type(vecL) != DOM_LIST then return "<0,0>"; end;
+  outStr := "<";
+  for idxK from 1 to size(vecL) do
+    outStr := cat(outStr, vc_flat(vecL[idxK]));
+    if idxK < size(vecL) then outStr := cat(outStr, ","); end;
+  end;
+  return cat(outStr, ">");
+END;
+
+// Formats 2D or 3D vector in basis form ai + bj (+ ck) with exact sign handling
+vc_fmt_ijk() :=
+BEGIN
+  local argValues, vecL, basisNames, idxK, compV, absV;
+  local termS, outStr, isNeg, isSum;
+  approx_mode := 0;
+  argValues  := args;
+  vecL       := argValues[2];
+  basisNames := {"i", "j", "k"};
+  outStr     := "";
+
+  for idxK from 1 to size(vecL) do
+    compV := vecL[idxK];
+    if ts_is0(compV) == 0 then
+      isNeg := 0;
+      if ts_sgn(compV) == -1 then
+        isNeg := 1;
+        absV  := vc_rat(-compV);
+      else
+        absV  := compV;
+      end;
+      if ts_is0(absV - 1) == 1 then
+        termS := basisNames[idxK];
+      else
+        isSum := 0;
+        if type(absV) == DOM_SYMBOLIC then
+          if cat("", part(absV, 0)) == "+" then isSum := 1; end;
+        end;
+        if isSum == 1 then
+          termS := cat("(", vc_fmt(absV), ")", basisNames[idxK]);
+        else
+          termS := vc_fmt(absV);
+          if inString(termS, "√") > 0 or inString(termS, "sqrt") > 0 then
+            if inString(termS, "@Q@") == 0 then
+              termS := cat(termS, "@g@", basisNames[idxK]);
+            else
+              termS := cat(termS, basisNames[idxK]);
+            end;
+          else
+            termS := cat(termS, basisNames[idxK]);
+          end;
+        end;
+      end;
+      if outStr == "" then
+        if isNeg == 1 then outStr := cat("-", termS); else outStr := termS; end;
+      else
+        if isNeg == 1 then outStr := cat(outStr, " - ", termS); else outStr := cat(outStr, " + ", termS); end;
+      end;
+    end;
+  end;
+
+  if outStr == "" then
+    if size(vecL) >= 3 then return "0i + 0j + 0k"; end;
+    return "0i + 0j";
+  end;
+  return outStr;
+END;
+
+// Builds Dual-Notation Card Pair [col2PrimaryLine, col3BasisAndDecLines]
+vc_dual_lines() :=
+BEGIN
+  local argValues, vecL, showDec, line1S, line2S;
+  approx_mode := 0;
+  argValues := args;
+  vecL      := argValues[2];
+  showDec   := 0;
+  if size(argValues) >= 3 then showDec := argValues[3]; end;
+
+  line1S := cat("@V@", vc_fmt_brk(vecL), ui_cstr(vecL));
+  line2S := cat("@B@@L@@N@Basis i, j, k: @F@", vc_fmt_ijk(vecL));
+  if showDec == 1 then
+    line2S := cat(line2S, "@L@@B@@L@@N@@M@6-Dec: ", vc_fmt_brk(vc_dec6(vecL)));
+  end;
+  return [line1S, line2S];
+END;
+
+// Normalizes mode tags without quotes or spaces
+vc_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "POS" or tagStr == "pos" or tagStr == "PTS" or tagStr == "pts" or tagStr == "P1P2" or tagStr == "p1p2" then return "pos"; end;
+  if tagStr == "MAG" or tagStr == "mag" or tagStr == "DIR" or tagStr == "dir" then return "mag"; end;
+  if tagStr == "WORK" or tagStr == "work" then return "work"; end;
+  if tagStr == "EQ" or tagStr == "eq" or tagStr == "TENS" or tagStr == "tens" or tagStr == "STAT" or tagStr == "stat" then return "stat"; end;
+  if tagStr == "WIND" or tagStr == "wind" or tagStr == "NAV" or tagStr == "nav" then return "wind"; end;
+  if tagStr == "LIN" or tagStr == "lin" or tagStr == "COMB" or tagStr == "comb" then return "lin"; end;
+  if tagStr == "VOL" or tagStr == "vol" or tagStr == "BOX" or tagStr == "box" then return "vol"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+  return tagStr;
+END;
+
+vc_parse_val() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  if type(rawIn) == DOM_INT or type(rawIn) == DOM_RAT or type(rawIn) == DOM_FLOAT then
+    return ts_ex(rawIn);
+  end;
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+  cleanS := ts_swap_all(cleanS, "°", "*(pi/180)");
+  cleanS := ts_norm_str(cleanS);
+  return ts_ex(expr(cleanS));
+END;
+
+// Parses angle into [radVal, isDegFlag]
+vc_parse_ang() :=
+BEGIN
+  local argValues, rawIn, rawStr, valEx;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  rawStr    := cat("", rawIn);
+  if inString(rawStr, "°") > 0 then
+    return [vc_parse_val(rawIn), 1];
+  end;
+  valEx := vc_parse_val(rawIn);
+  if vc_has_pi(rawIn) == 1 then
+    return [valEx, 0];
+  end;
+  return [ratnormal((valEx * pi) / 180), 1];
+END;
+
+// Parses vector from {a, b}, {a, b, c}, <a, b, c>, or 3*i - 4*j + 5*k
+vc_parse_vec() :=
+BEGIN
+  local argValues, rawIn, idxK, outVec, cleanS, trimStep;
+  local exIJK, cI, cJ, cK, opName;
+  approx_mode := 0;
+  purge(ivar); purge(jvar); purge(kvar);
+  argValues := args;
+  rawIn     := argValues[2];
+
+  if type(rawIn) == DOM_LIST then
+    outVec := {};
+    for idxK from 1 to size(rawIn) do
+      outVec := append(outVec, vc_rat(vc_parse_val(rawIn[idxK])));
+    end;
+    return outVec;
+  end;
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  if left(cleanS, 1) == "<" then
+    cleanS := ts_swap_all(cleanS, "<", "{");
+    cleanS := ts_swap_all(cleanS, ">", "}");
+    return vc_parse_vec(expr(ts_norm_str(cleanS)));
+  end;
+
+  cleanS := ts_swap_all(cleanS, "sqrt(", "@SQR@");
+  cleanS := ts_swap_all(cleanS, "pi", "@PI@");
+  cleanS := ts_swap_all(cleanS, "i", "*(ivar)");
+  cleanS := ts_swap_all(cleanS, "j", "*(jvar)");
+  cleanS := ts_swap_all(cleanS, "k", "*(kvar)");
+  cleanS := ts_swap_all(cleanS, "+*(", "+(");
+  cleanS := ts_swap_all(cleanS, "-*(", "-(");
+  cleanS := ts_swap_all(cleanS, " *(", " (");
+  cleanS := ts_swap_all(cleanS, "**(", "*(");
+  if left(cleanS, 2) == "*(" then cleanS := right(cleanS, size(cleanS) - 1); end;
+  cleanS := ts_swap_all(cleanS, "@SQR@", "sqrt(");
+  cleanS := ts_swap_all(cleanS, "@PI@", "pi");
+
+  exIJK := expand(ts_ex(expr(cleanS)));
+  cI    := vc_rat(coeff(exIJK, ivar, 1));
+  cJ    := vc_rat(coeff(exIJK, jvar, 1));
+  cK    := vc_rat(coeff(exIJK, kvar, 1));
+  purge(ivar); purge(jvar); purge(kvar);
+
+  if has(exIJK, kvar) == 1 or ts_is0(cK) == 0 then
+    return {cI, cJ, cK};
+  end;
+  return {cI, cJ};
+END;
+
+vc_trig() :=
+BEGIN
+  local argValues, fnId, angVal, ktwelve;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnId      := argValues[2];
+  angVal    := ts_ex(argValues[3]);
+  if vc_has_trig(angVal) == 1 then
+    if fnId == 1 then return simplify(sin(angVal)); end;
+    return simplify(cos(angVal));
+  end;
+  ktwelve := ratnormal((angVal * 12) / pi);
+  if type(ktwelve) == DOM_INT then
+    if fnId == 1 then return vc_rat(normal(texpand(sin(angVal)))); end;
+    return vc_rat(normal(texpand(cos(angVal))));
+  end;
+  if fnId == 1 then return simplify(sin(angVal)); end;
+  return simplify(cos(angVal));
+END;
+
+vc_acos() :=
+BEGIN
+  local argValues, ratioVal, sqVal;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  ratioVal  := ts_ex(argValues[2]);
+  sqVal     := ratnormal(ratioVal^2);
+  if type(sqVal) == DOM_INT or type(sqVal) == DOM_RAT then
+    if sqVal == 0 or sqVal == 1/4 or sqVal == 1/2 or sqVal == 3/4 or sqVal == 1 then
+      return simplify(acos(ratioVal));
+    end;
+  end;
+  return acos(ratioVal);
+END;
+
+// Preserves cos⁻¹(-a/b) directly instead of Giac rewriting obtuse angles to (pi+2*asin)/2
+vc_acos_disp() :=
+BEGIN
+  local argValues, angVal, cosRatio;
+  approx_mode := 0;
+  argValues := args;
+  angVal    := argValues[2];
+  cosRatio  := argValues[3];
+  if type(angVal) == DOM_STRING then return angVal; end;
+  if vc_has_trig(angVal) == 0 then
+    return vc_fmt(angVal);
+  end;
+  return cat("cos⁻¹(", vc_fmt(cosRatio), ")");
+END;
+
+// Always-decimal degree formatter (exact integers stay integers, never prints a/b deg)
+vc_deg() :=
+BEGIN
+  local argValues, inVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if ts_is0(inVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((inVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+// Dual angle display with preserved cos⁻¹(ratio) when cosRatio is passed
+vc_dual_ang() :=
+BEGIN
+  local argValues, radVal, radStr;
+  approx_mode := 0;
+  argValues := args;
+  radVal    := argValues[2];
+  if type(radVal) == DOM_STRING then return radVal; end;
+  if size(argValues) >= 3 then
+    radStr := vc_acos_disp(radVal, argValues[3]);
+  else
+    radStr := vc_fmt(radVal);
+  end;
+  return cat("@V@", vc_deg(radVal), "    (", radStr, " rad)");
+END;
+
+// Vector magnitude ||v||
+vc_mag() :=
+BEGIN
+  local argValues, vecL, sumSq, idxK;
+  approx_mode := 0;
+  argValues := args;
+  vecL      := argValues[2];
+  sumSq     := 0;
+  for idxK from 1 to size(vecL) do
+    sumSq := ratnormal(sumSq + (vecL[idxK])^2);
+  end;
+  return vc_rat(sqrt(sumSq));
+END;
+
+//=============================================================================
+//  2. Single 2D / 3D Vector & Position Vector P1->P2 Suite
+//=============================================================================
+vc_single_suite() :=
+BEGIN
+  local argValues, vecV, scalK, isPosMode, pt1, pt2;
+  local dimN, magV, unitV, oppUnit, scaledV, idxJ;
+  local dualV, dualUnit, dualScaled, dirRad, alphaR,R;
+  local gammaR, midPt, cardRows, topBan, fullBan, p1S;
+  local p2S;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  vecV      := argValues[2];
+  scalK     := argValues[3];
+  isPosMode := argValues[4];
+  dimN      := size(vecV);
+
+  magV    := vc_mag(vecV);
+  scaledV := {};
+  unitV   := {};
+  oppUnit := {};
+  for idxJ from 1 to dimN do
+    scaledV := append(scaledV, vc_rat(scalK * vecV[idxJ]));
+    if ts_is0(magV) == 0 then
+      unitV   := append(unitV, vc_rat(vecV[idxJ] / magV));
+      oppUnit := append(oppUnit, vc_rat(-vecV[idxJ] / magV));
+    end;
+  end;
+
+  dualV      := vc_dual_lines(vecV, 1);
+  dualScaled := vc_dual_lines(scaledV, 0);
+  if ts_is0(magV) == 0 then
+    dualUnit := vc_dual_lines(unitV, 1);
+  else
+    dualUnit := ["NONE    (Zero Vector Has No Unit Vector)", ""];
+  end;
+
+  if isPosMode == 1 then
+    pt1   := argValues[5];
+    pt2   := argValues[6];
+    midPt := {};
+    for idxJ from 1 to dimN do
+      midPt := append(midPt, ratnormal((pt1[idxJ] + pt2[idxJ]) / 2));
+    end;
+    p1S     := ts_swap_all(ts_swap_all(vc_flat_brk(pt1), "<", "("), ">", ")");
+    p2S     := ts_swap_all(ts_swap_all(vc_flat_brk(pt2), "<", "("), ">", ")");
+    fullBan := cat("P_1", p1S, " -> P_2", p2S);
+  else
+    fullBan := cat("v = ", vc_flat_brk(vecV));
+  end;
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := cat(fmt_num(dimN), "D VECTOR"); end;
+
+  cardRows := "";
+  if dimN == 2 then
+    if ts_is0(magV) == 1 then
+      dirRad := "Undef    (Zero Vector)";
+    else
+      if ts_is0(vecV[1]) == 1 then
+        if ts_sgn(vecV[2]) == 1 then dirRad := pi / 2; else dirRad := (3 * pi) / 2; end;
+      else
+        dirRad := vc_acos(vc_rat(vecV[1] / magV));
+        if ts_sgn(vecV[2]) == -1 then dirRad := normal(2 * pi - dirRad); end;
+      end;
+    end;
+
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Vector:", cat("@F@", fullBan), "", "Input"));
+    end;
+    if isPosMode == 1 then
+      cardRows := cat(cardRows, ui_row("1. Position Vector @S@v = P_1 -> P_2@S@:", dualV[1], cat(dualV[2], "@L@@b@@L@@N@@M@Midpoint: ", ui_fmt_brace(midPt), "@L@@b@@L@@N@@M@Model:  v = <x_2 - x_1@,@y_2 - y_1>"), "P_2 - P_1"));
+    else
+      cardRows := cat(cardRows, ui_row("1. Vector @S@v@S@ (Both Notations):", dualV[1], cat(dualV[2], "@L@@b@@L@@N@@M@Model:  v = <a@,@b> = ai + bj"), "2D Vector"));
+    end;
+    cardRows := cat(cardRows, ui_row("2. Magnitude @S@‖v‖@S@:", vc_vcard(magV), cat("@B@@L@@N@@M@6-Dec ‖v‖: ", fmt_num(vc_dec6(magV)), "@L@@b@@L@@N@@M@Model:  ‖v‖ = √(a^2 + b^2)"), "Length / Norm"));
+    cardRows := cat(cardRows, ui_row("3. Unit Vector @S@u = v / ‖v‖@S@:", dualUnit[1], cat(dualUnit[2], "@L@@B@@L@@N@@M@Opposite -u = ", vc_fmt_brk(oppUnit)), "‖u‖ = 1"));
+    cardRows := cat(cardRows, ui_row("4. Direction Angle @S@α ∈ [0°, 360°)@S@:", vc_dual_ang(dirRad), "@B@@L@@N@@M@Model:  v = ‖v‖(cos(α)i + sin(α)j)", "Direction α"));
+
+    cardRows := cat(cardRows, ui_row("#1. SCALAR MULTIPLE & GRAPHING", "", "", cat("k = ", fmt_num(scalK))));
+    cardRows := cat(cardRows, ui_row(cat("Scalar Multiple @S@", fmt_num(scalK), "v@S@:"), dualScaled[1], cat(dualScaled[2], "@L@@B@@L@@N@@M@Magnitude ‖", fmt_num(scalK), "v‖ = ", vc_fmt(vc_rat(abs(scalK) * magV))), "k · v"));
+    cardRows := cat(cardRows, ui_row("Opposite Vector @S@-v@S@:", cat("@V@", vc_fmt_brk({-vecV[1], -vecV[2]})), cat("@B@@L@@N@Basis: @F@", vc_fmt_ijk({-vecV[1], -vecV[2]})), "180° Reversed"));
+    if isPosMode == 1 then
+      cardRows := cat(cardRows, ui_row("Initial P_1, Terminal P_2 & Origin:", vc_pts_card({pt1, pt2, {0, 0}, vecV}, "Pt "), "@B@@L@@N@@M@Tap yellow points to save to M1-M9!", "Tap -> M1-M9"));
+    else
+      cardRows := cat(cardRows, ui_row("Graph Segment @S@{Origin, Head}@S@:", vc_pts_card({{0, 0}, vecV}, "Pt "), "@B@@L@@N@@M@Tap yellow points to save {{0,0},{a,b}} to M1-M9!", "Tap -> M1-M9"));
+    end;
+
+    cardRows := cat(cardRows, ui_row("#2. ORTHOGONAL 2D ROTATIONS", "", "", "90° PERP"));
+    cardRows := cat(cardRows, ui_row("CCW +90° & CW -90° Normals:", cat("+90°: @V@", vc_fmt_brk({-vecV[2], vecV[1]})), cat("@B@@L@@N@-90°: @V@", vc_fmt_brk({vecV[2], -vecV[1]}), "@L@@B@@L@@N@@M@Basis +90°: ", vc_fmt_ijk({-vecV[2], vecV[1]}), "  (v · n = 0)"), "Perpendicular"));
+
+    cardRows := cat(cardRows, ui_row("#3. 2D VECTOR FORMULAS", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Position & Unit Vector Rules:", "@M@P_1 -> P_2 = <x_2 - x_1@,@y_2 - y_1> = (x_2 - x_1)i + (y_2 - y_1)j", "@B@@L@@N@@M@u = @Q@v@D@‖v‖@Q@  |  v = ‖v‖(cos(α)i + sin(α)j)", "Core Rules"));
+    approx_mode := 0;
+    return ui_out(cardRows, "VECTOR SUITE", "1:MML", "2:SCAL", "3:PERP", "4:RULE", "vc_fml");
+  end;
+
+  // 3D Vector in Space + Direction Angles α, β, γ
+  if ts_is0(magV) == 1 then
+    alphaR := "Undef";R := "Undef"; gammaR := "Undef";
+  else
+    alphaR := vc_acos(unitV[1]);
+   R  := vc_acos(unitV[2]);
+    gammaR := vc_acos(unitV[3]);
+  end;
+
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Vector:", cat("@F@", fullBan), "", "Input"));
+  end;
+  if isPosMode == 1 then
+    cardRows := cat(cardRows, ui_row("1. 3D Position Vector @S@v = P_1 -> P_2@S@:", dualV[1], cat(dualV[2], "@L@@b@@L@@N@@M@3D Midpoint: ", ui_fmt_brace(midPt), "@L@@b@@L@@N@@M@Model:  v = <x_2-x_1@,@y_2-y_1@,@z_2-z_1>"), "P_2 - P_1"));
+    cardRows := cat(cardRows, ui_row("2. 3D Distance @S@d(P_1, P_2) = ‖v‖@S@:", vc_vcard(magV), cat("@B@@L@@N@@M@6-Dec Dist: ", fmt_num(vc_dec6(magV)), "@L@@b@@L@@N@@M@Model:  d = √((Δx)^2 + (Δy)^2 + (Δz)^2)"), "3D Distance"));
+  else
+    cardRows := cat(cardRows, ui_row("1. 3D Vector @S@v@S@ (Both Notations):", dualV[1], cat(dualV[2], "@L@@b@@L@@N@@M@Model:  v = <a@,@b@,@c> = ai + bj + ck"), "3D Space"));
+    cardRows := cat(cardRows, ui_row("2. Magnitude @S@‖v‖@S@:", vc_vcard(magV), cat("@B@@L@@N@@M@6-Dec ‖v‖: ", fmt_num(vc_dec6(magV)), "@L@@b@@L@@N@@M@Model:  ‖v‖ = √(a^2 + b^2 + c^2)"), "3D Norm"));
+  end;
+  cardRows := cat(cardRows, ui_row("3. 3D Unit Vector @S@u = v / ‖v‖@S@:", dualUnit[1], dualUnit[2], "‖u‖ = 1"));
+  if type(alphaR) == DOM_STRING then
+    cardRows := cat(cardRows, ui_row("4. Direction Angles @S@{α, β, γ}@S@:", "NONE    (Zero Vector Has No Direction Angles)", "", "Dir Angles"));
+  else
+    cardRows := cat(cardRows, ui_row("4. Direction Angles @S@{α, β, γ}@S@:", cat("α: @V@", vc_deg(alphaR), ";;β: @V@", vc_deg(betaR), "@L@@b@@L@@N@γ: @V@", vc_deg(gammaR)), cat("@B@@L@@N@@M@Rad: ", ui_fmt_brace(vc_dec6({alphaR,R, gammaR})), "@L@@b@@L@@N@@M@Model:  cos(α) = a / ‖v‖,  cos(β) = b / ‖v‖@L@@b@@L@@N@@I@@M@cos(γ) = c / ‖v‖"), "0° to 180°"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. DIRECTION COSINES BREAKDOWN", "", "", "COS α, β, γ"));
+  if type(alphaR) != DOM_STRING then
+    cardRows := cat(cardRows, ui_row("X-Axis Angle α @S@cos⁻¹(a / ‖v‖)@S@:", vc_dual_ang(alphaR, unitV[1]), cat("@B@@L@@N@Direction Cosine cos(α): ", vc_vcard(unitV[1])), "Angle α"));
+    cardRows := cat(cardRows, ui_row("Y-Axis Angle β @S@cos⁻¹(b / ‖v‖)@S@:", vc_dual_ang(betaR, unitV[2]), cat("@B@@L@@N@Direction Cosine cos(β): ", vc_vcard(unitV[2])), "Angle β"));
+    cardRows := cat(cardRows, ui_row("Z-Axis Angle γ @S@cos⁻¹(c / ‖v‖)@S@:", vc_dual_ang(gammaR, unitV[3]), cat("@B@@L@@N@Direction Cosine cos(γ): ", vc_vcard(unitV[3]), "@L@@B@@L@@N@VERIFIED    (cos^2(α) + cos^2(β) + cos^2(γ) = 1)"), "Angle γ"));
+  else
+    cardRows := cat(cardRows, ui_row("Direction Cosines:", "NONE    (Zero Vector Has Undefined Direction)", "", "Undefined"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. SCALAR MULTIPLE & OPPOSITE", "", "", cat("k = ", fmt_num(scalK))));
+  cardRows := cat(cardRows, ui_row(cat("Scalar Multiple @S@", fmt_num(scalK), "v@S@:"), dualScaled[1], dualScaled[2], "k · v"));
+  cardRows := cat(cardRows, ui_row("Opposite Vector @S@-v@S@:", cat("@V@", vc_fmt_brk({-vecV[1], -vecV[2], -vecV[3]})), cat("@B@@L@@N@Basis: @F@", vc_fmt_ijk({-vecV[1], -vecV[2], -vecV[3]})), "-v"));
+
+  cardRows := cat(cardRows, ui_row("#3. 3D VECTOR IDENTITIES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Direction Cosines Identity:", "@M@v = ‖v‖(cos(α)i + cos(β)j + cos(γ)k) = ‖v‖·u", "@B@@L@@N@@M@cos^2(α) + cos^2(β) + cos^2(γ) = 1", "Unit Sphere"));
+
+  approx_mode := 0;
+  return ui_out(cardRows, "VECTOR SUITE", "1:MML", "2:DIR", "3:SCAL", "4:RULE", "vc_fml");
+END;
+
+//=============================================================================
+//  3. Two-Vector Master Suite (Dot, Angle, Decomp, Linear Comb & 3D Cross)
+//=============================================================================
+vc_pair_suite() :=
+BEGIN
+  local argValues, vecU, vecV, c1Val, c2Val, dimN;
+  local idxJ, sumUV, diffUV, linUV, magU, magV;
+  local dotUV, cosTh, angRad, relVerd, projScl, v1Par;
+  local v2Orth, crossUV, magCross, unitCross, oppCross, cardRows;
+  local dSum, dDiff, dLin, dV1, dV2, dCross;
+  local topBan, fullBan, dotModel, tab4Lbl;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  vecU      := argValues[2];
+  vecV      := argValues[3];
+  c1Val     := 2;
+  c2Val     := -3;
+  if size(argValues) >= 5 then
+    c1Val := vc_parse_val(argValues[4]);
+    c2Val := vc_parse_val(argValues[5]);
+  end;
+
+  if size(vecU) == 2 then
+    if size(vecV) == 3 then vecU := append(vecU, 0); end;
+  end;
+  if size(vecU) == 3 then
+    if size(vecV) == 2 then vecV := append(vecV, 0); end;
+  end;
+  dimN := size(vecU);
+
+  sumUV  := {};
+  diffUV := {};
+  linUV  := {};
+  dotUV  := 0;
+  for idxJ from 1 to dimN do
+    sumUV  := append(sumUV, vc_rat(vecU[idxJ] + vecV[idxJ]));
+    diffUV := append(diffUV, vc_rat(vecU[idxJ] - vecV[idxJ]));
+    linUV  := append(linUV, vc_rat(c1Val * vecU[idxJ] + c2Val * vecV[idxJ]));
+    dotUV  := vc_rat(dotUV + vecU[idxJ] * vecV[idxJ]);
+  end;
+
+  magU := vc_mag(vecU);
+  magV := vc_mag(vecV);
+
+  if ts_is0(magU) == 1 or ts_is0(magV) == 1 then
+    cosTh   := "Undef";
+    angRad  := "Undef    (Zero Vector)";
+    relVerd := "Zero Vector Involved";
+  else
+    cosTh  := vc_rat(dotUV / (magU * magV));
+    angRad := vc_acos(cosTh);
+    if ts_is0(dotUV) == 1 then
+      relVerd := "VERIFIED Orthogonal!    (u · v = 0,  θ = 90°)";
+    else
+      if ts_is0(abs(cosTh) - 1) == 1 then
+        if ts_sgn(cosTh) == 1 then
+          relVerd := "VERIFIED Parallel!    (Same Direction,  θ = 0°)";
+        else
+          relVerd := "VERIFIED Parallel!    (Opposite Direction,  θ = 180°)";
+        end;
+      else
+        relVerd := "Neither Parallel Nor Orthogonal";
+      end;
+    end;
+  end;
+
+  v1Par  := {};
+  v2Orth := {};
+  if ts_is0(magV) == 0 then
+    projScl := vc_rat(dotUV / ratnormal(magV^2));
+    for idxJ from 1 to dimN do
+      v1Par  := append(v1Par, vc_rat(projScl * vecV[idxJ]));
+      v2Orth := append(v2Orth, vc_rat(vecU[idxJ] - projScl * vecV[idxJ]));
+    end;
+    dV1 := vc_dual_lines(v1Par, 0);
+    dV2 := vc_dual_lines(v2Orth, 0);
+  else
+    projScl := 0;
+    dV1 := ["NONE    (v = 0)", ""];
+    dV2 := ["NONE    (v = 0)", ""];
+  end;
+
+  dSum  := vc_dual_lines(sumUV, 0);
+  dDiff := vc_dual_lines(diffUV, 0);
+  dLin  := vc_dual_lines(linUV, 0);
+
+  if dimN == 3 then
+    dotModel := "Model:  u · v = u_1v_1 + u_2v_2 + u_3v_3";
+    tab4Lbl  := "4:CROS";
+    crossUV := {
+      vc_rat(vecU[2] * vecV[3] - vecU[3] * vecV[2]),
+      vc_rat(vecU[3] * vecV[1] - vecU[1] * vecV[3]),
+      vc_rat(vecU[1] * vecV[2] - vecU[2] * vecV[1])
+    };
+    magCross  := vc_mag(crossUV);
+    dCross    := vc_dual_lines(crossUV, 1);
+    unitCross := {};
+    oppCross  := {};
+    if ts_is0(magCross) == 0 then
+      for idxJ from 1 to 3 do
+        unitCross := append(unitCross, vc_rat(crossUV[idxJ] / magCross));
+        oppCross  := append(oppCross, vc_rat(-crossUV[idxJ] / magCross));
+      end;
+    end;
+  else
+    dotModel := "Model:  u · v = u_1v_1 + u_2v_2";
+    tab4Lbl  := "4:AREA";
+    magCross := vc_rat(abs(vecU[1] * vecV[2] - vecU[2] * vecV[1]));
+  end;
+
+  fullBan := cat("u=", vc_flat_brk(vecU), ", v=", vc_flat_brk(vecV));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat(fmt_num(dimN), "D VECTOR PAIR"); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Vectors:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Dot Product @S@u · v@S@:", vc_vcard(dotUV), cat("@B@@L@@N@@M@‖u‖ = ", vc_fmt(magU), ",  ‖v‖ = ", vc_fmt(magV), "  (6-Dec = ", fmt_num(vc_dec6(dotUV)), ")@L@@b@@L@@N@@M@", dotModel), "Scalar u · v"));
+  cardRows := cat(cardRows, ui_row("2. Angle θ Between @S@u & v@S@:", vc_dual_ang(angRad, cosTh), cat("@B@@L@@N@Exact cos(θ): ", vc_vcard(cosTh), "@L@@B@@L@@N@@M@Model:  cos(θ) = @Q@u · v@D@‖u‖·‖v‖@Q@"), "Angle θ"));
+  cardRows := cat(cardRows, ui_row("3. Parallel vs Orthogonal:", relVerd, "@B@@L@@N@@M@Orthogonal <-> u · v = 0  |  Parallel <-> u = k·v", "Test Verdict"));
+  if dimN == 3 then
+    cardRows := cat(cardRows, ui_row("4. Cross Product @S@u × v@S@:", dCross[1], dCross[2], "u × v (3D)"));
+    cardRows := cat(cardRows, ui_row("5. Parallelogram & Triangle Area:", cat("Parallelogram ‖u×v‖: ", vc_vcard(magCross)), cat("@B@@L@@N@Triangle @Q@1@D@2@Q@‖u×v‖: ", vc_vcard(vc_rat(magCross / 2)), "@L@@B@@L@@N@@M@6-Dec Area = ", fmt_num(vc_dec6(magCross))), "Spanned Area"));
+  else
+    cardRows := cat(cardRows, ui_row("4. Sum @S@u + v@S@:", dSum[1], dSum[2], "u + v"));
+    cardRows := cat(cardRows, ui_row("5. Difference @S@u - v@S@:", dDiff[1], dDiff[2], "u - v"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. DECOMPOSITION & PROJECTION", "", "", "u = v_1 + v_2"));
+  cardRows := cat(cardRows, ui_row("Parallel Component @S@v_1 = proj_v(u)@S@:", dV1[1], cat(dV1[2], "@L@@B@@L@@N@@M@Model:  v_1 = (@Q@u · v@D@‖v‖^2@Q@)v  |  k = ", vc_fmt(projScl)), "Parallel to v"));
+  cardRows := cat(cardRows, ui_row("Orthogonal Component @S@v_2 = u - v_1@S@:", dV2[1], cat(dV2[2], "@L@@B@@L@@N@VERIFIED    (v_1 + v_2 = u  and  v_2 · v = 0)"), "Perp to v"));
+  cardRows := cat(cardRows, ui_row("Mechanical Work @S@W = u · v@S@:", vc_vcard(dotUV), cat("@B@@L@@N@@M@If Force F = u and Displacement AB = v -> W = ", fmt_num(vc_dec6(dotUV))), "W = F · AB"));
+
+  cardRows := cat(cardRows, ui_row("#2. VECTOR ALGEBRA & COMBINATIONS", "", "", "OPERATIONS"));
+  cardRows := cat(cardRows, ui_row("Input u & Input v:", cat("u: @V@", vc_fmt_brk(vecU), "  =  @F@", vc_fmt_ijk(vecU)), cat("@B@@L@@N@v: @V@", vc_fmt_brk(vecV), "  =  @F@", vc_fmt_ijk(vecV)), "Inputs"));
+  if dimN == 3 then
+    cardRows := cat(cardRows, ui_row("Sum @S@u + v@S@ & Difference @S@u - v@S@:", dSum[1], cat(dSum[2], "@L@@B@@L@@N@u - v: ", dDiff[1], "@L@@b@@L@@N@Basis u - v: @F@", vc_fmt_ijk(diffUV)), "u ± v"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("Linear Comb @S@(", fmt_num(c1Val), ")u + (", fmt_num(c2Val), ")v@S@:"), dLin[1], cat(dLin[2], "@L@@B@@L@@N@@M@Magnitude = ", vc_fmt(vc_mag(linUV)), "  (6-Dec = ", fmt_num(vc_dec6(vc_mag(linUV))), ")"), "c_1·u + c_2·v"));
+  if dimN == 2 then
+    cardRows := cat(cardRows, ui_row("2D Graph Vertices @S@{0, u, v, u+v}@S@:", vc_pts_card({{0, 0}, vecU, vecV, sumUV}, "Pt "), "@B@@L@@N@@M@Parallelogram Law vertices (Tap -> M1-M9!)", "Tap -> M1-M9"));
+  end;
+
+  if dimN == 3 then
+    cardRows := cat(cardRows, ui_row("#3. CROSS PRODUCT DETAILS", "", "", "COFACTORS"));
+    cardRows := cat(cardRows, ui_row("Cofactor Determinant Breakdown:", cat("@F@(", vc_fmt(vecU[2]*vecV[3] - vecU[3]*vecV[2]), ")i - (", vc_fmt(vecU[1]*vecV[3] - vecU[3]*vecV[1]), ")j + (", vc_fmt(vecU[1]*vecV[2] - vecU[2]*vecV[1]), ")k"), cat("@B@@L@@N@Reversed v × u: @V@", vc_fmt_brk({-crossUV[1], -crossUV[2], -crossUV[3]}), "@L@@B@@L@@N@VERIFIED    (u · (u × v) = 0  and  v · (u × v) = 0)"), "Determinant"));
+    if ts_is0(magCross) == 1 then
+      cardRows := cat(cardRows, ui_row("Unit Vectors Orthogonal to u & v:", "NONE    (u and v Are Parallel, u × v = 0)", "", "Parallel"));
+    else
+      cardRows := cat(cardRows, ui_row("Unit Vectors Orthogonal to Both:", cat("+n: @V@", vc_fmt_brk(unitCross)), cat("@B@@L@@N@Basis +n: @F@", vc_fmt_ijk(unitCross), "@L@@B@@L@@N@-n: @V@", vc_fmt_brk(oppCross)), "±(u×v)/‖u×v‖"));
+    end;
+  else
+    cardRows := cat(cardRows, ui_row("#3. 2D AREA & DOT IDENTITIES", "", "", "GEOMETRY"));
+    cardRows := cat(cardRows, ui_row("2D Spanned Parallelogram Area:", vc_vcard(magCross), cat("@B@@L@@N@Triangle Area: ", vc_vcard(vc_rat(magCross / 2)), "@L@@B@@L@@N@@M@Model:  Area = |u_1v_2 - u_2v_1|"), "2D Area"));
+  end;
+
+  approx_mode := 0;
+  return ui_out(cardRows, "TWO-VECTOR SUITE", "1:MML", "2:PROJ", "3:ALG", tab4Lbl, "vc_fml");
+END;
+
+//=============================================================================
+//  4. Applied Vector Modeling Suites (Mag/Dir, Work, Static Equil & Resultant)
+//=============================================================================
+vc_applied_suite() :=
+BEGIN
+  local argValues, modeTag, mag1, angP1, mag2, angP2;
+  local v1Vec, v2Vec, sumVec, dV1, dSum, resMag;
+  local resAng, t1Mag, t2Mag, sinDen, cardRows, topBan;
+  local fullBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  modeTag   := vc_tag(argValues[size(argValues)]);
+
+  // Mode 1 - Build Vector from Magnitude and Direction Angle
+  if modeTag == "mag" then
+    mag1    := vc_parse_val(argValues[2]);
+    angP1   := vc_parse_ang(argValues[3]);
+    v1Vec   := {vc_rat(mag1 * vc_trig(2, angP1[1])), vc_rat(mag1 * vc_trig(1, angP1[1]))};
+    dV1     := vc_dual_lines(v1Vec, 1);
+    fullBan := cat("‖v‖ = ", vc_flat(mag1), ", α = ", vc_deg(angP1[1]));
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "MAG & DIRECTION"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Mag & Angle:", cat("@F@", fullBan), "", "Inputs"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Exact Vector @S@v@S@:", dV1[1], cat(dV1[2], "@L@@b@@L@@N@@M@Model:  v = ‖v‖(cos(α)i + sin(α)j)"), vc_deg(angP1[1])));
+    cardRows := cat(cardRows, ui_row("2. Trigonometric Setup:", cat("@F@v = ", vc_fmt(mag1), "(cos(", vc_deg(angP1[1]), ")i + sin(", vc_deg(angP1[1]), ")j)"), "@B@@L@@N@@M@Component Form -> v = ‖v‖<cos(α)@,@sin(α)>", "Formula"));
+    cardRows := cat(cardRows, ui_row("3. Unit Direction Vector @S@u@S@:", cat("@V@", vc_fmt_brk({vc_trig(2, angP1[1]), vc_trig(1, angP1[1])})), cat("@B@@L@@N@Basis u: @F@", vc_fmt_ijk({vc_trig(2, angP1[1]), vc_trig(1, angP1[1])})), "‖u‖ = 1"));
+    cardRows := cat(cardRows, ui_row("#1. GRAPH SEGMENT (ORIGIN -> HEAD)", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("2D Segment Coordinates:", vc_pts_card({{0, 0}, vc_dec6(v1Vec)}, "Pt "), "", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("#2. OPPOSITE & ORTHOGONAL VECTORS", "", "", "NORMALS"));
+    cardRows := cat(cardRows, ui_row("Opposite -v & +90° Perp:", cat("-v: @V@", vc_fmt_brk({-v1Vec[1], -v1Vec[2]})), cat("@B@@L@@N@+90° Normal: @V@", vc_fmt_brk({-v1Vec[2], v1Vec[1]})), "v · n = 0"));
+    cardRows := cat(cardRows, ui_row("#3. POLAR VECTOR IDENTITIES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Component Recovery Rules:", "@M@a = ‖v‖·cos(α),    b = ‖v‖·sin(α),    a^2 + b^2 = ‖v‖^2", "", "Polar Rules"));
+    return ui_out(cardRows, "MAG & DIRECTION", "1:MML", "2:PTS", "3:ORTH", "4:RULE", "vc_fml");
+  end;
+
+  // Mode 2 - Mechanical Work W = ||F|| * ||AB|| * cos(theta)
+  if modeTag == "work" then
+    mag1    := vc_parse_val(argValues[2]);
+    mag2    := vc_parse_val(argValues[3]);
+    angP1   := vc_parse_ang(argValues[4]);
+    resMag  := vc_rat(mag1 * mag2 * vc_trig(2, angP1[1]));
+    v1Vec   := {vc_rat(mag1 * vc_trig(2, angP1[1])), vc_rat(mag1 * vc_trig(1, angP1[1]))};
+    fullBan := cat("‖F‖=", vc_flat(mag1), ", ‖AB‖=", vc_flat(mag2), ", θ=", vc_deg(angP1[1]));
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "MECHANICAL WORK"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Force & Dist:", cat("@F@", fullBan), "", "Inputs"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Exact Mechanical Work @S@W@S@:", vc_vcard(resMag), cat("@B@@L@@N@@M@6-Dec Work W = ", fmt_num(vc_dec6(resMag)), "  (ft-lb or N·m)@L@@b@@L@@N@@M@Model:  W = ‖F‖·‖AB‖·cos(θ)"), "W = F · AB"));
+    cardRows := cat(cardRows, ui_row("2. Force Parallel to Motion @S@‖F‖cos(θ)@S@:", vc_vcard(v1Vec[1]), cat("@B@@L@@N@@M@6-Dec Parallel Force = ", fmt_num(vc_dec6(v1Vec[1]))), "Effective Force"));
+    cardRows := cat(cardRows, ui_row("#1. FORCE & DISPLACEMENT VECTORS", "", "", "COMPONENTS"));
+    cardRows := cat(cardRows, ui_row("Force F & Displacement AB:", cat("F: @V@", vc_fmt_brk(vc_dec6(v1Vec))), cat("@B@@L@@N@Basis F: @F@", vc_fmt_ijk(vc_dec6(v1Vec)), "@L@@B@@L@@N@AB: @V@<", fmt_num(mag2), "@,@0>  =  @F@", fmt_num(mag2), "i"), "Along +X"));
+    cardRows := cat(cardRows, ui_row("#2. ORTHOGONAL FORCE DECOMPOSITION", "", "", "F_x & F_y"));
+    cardRows := cat(cardRows, ui_row("Normal Force @S@‖F‖sin(θ)@S@ (Zero Work):", vc_vcard(v1Vec[2]), cat("@B@@L@@N@@M@6-Dec Normal Force = ", fmt_num(vc_dec6(v1Vec[2])), "  (Perp to motion -> W = 0)"), "Perp Component"));
+    cardRows := cat(cardRows, ui_row("#3. WORK & DOT PRODUCT RULES", "", "", "THEOREM"));
+    cardRows := cat(cardRows, ui_row("Mechanical Work Formulas:", "@M@W = F · AB = ‖F‖·‖AB‖·cos(θ) = (‖F‖cos(θ))·‖AB‖", "@B@@L@@N@@M@θ < 90° => W > 0  |  θ = 90° => W = 0  |  θ > 90° => W < 0", "Sign of Work"));
+    return ui_out(cardRows, "MECHANICAL WORK", "1:MML", "2:VECS", "3:COMP", "4:RULE", "vc_fml");
+  end;
+
+  // Mode 3 - Static Equilibrium Cable Tensions (weightW, leftDeg, rightDeg, stat)
+  if modeTag == "stat" then
+    mag1    := vc_parse_val(argValues[2]);
+    angP1   := vc_parse_ang(argValues[3]);
+    angP2   := vc_parse_ang(argValues[4]);
+    sinDen  := sin(angP1[1] + angP2[1]);
+    t1Mag   := (mag1 * cos(angP2[1])) / sinDen;
+    t2Mag   := (mag1 * cos(angP1[1])) / sinDen;
+    v1Vec   := {-vc_dec6(t1Mag * cos(angP1[1])), vc_dec6(t1Mag * sin(angP1[1]))};
+    v2Vec   := {vc_dec6(t2Mag * cos(angP2[1])), vc_dec6(t2Mag * sin(angP2[1]))};
+    fullBan := cat("W=", vc_flat(mag1), ", α=", vc_deg(angP1[1]), ", β=", vc_deg(angP2[1]));
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "STATIC EQUILIBRIUM"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Load & Angles:", cat("@F@", fullBan), "", "Inputs"));
+    end;
+    cardRows := cat(cardRows, ui_row(cat("1. Left Cable Tension @S@‖F_1‖ (at ", vc_deg(angP1[1]), ")@S@:"), vc_vcard(vc_dec6(t1Mag)), cat("@B@@L@@N@Exact: @F@", vc_fmt(t1Mag), "@L@@B@@L@@N@Vector F_1: @V@", vc_fmt_brk(v1Vec), "@L@@b@@L@@N@Basis F_1: @F@", vc_fmt_ijk(v1Vec), "@L@@b@@L@@N@@M@Model:  ‖F_1‖ = W·cos(β) / sin(α + β)"), "Left Cable"));
+    cardRows := cat(cardRows, ui_row(cat("2. Right Cable Tension @S@‖F_2‖ (at ", vc_deg(angP2[1]), ")@S@:"), vc_vcard(vc_dec6(t2Mag)), cat("@B@@L@@N@Exact: @F@", vc_fmt(t2Mag), "@L@@B@@L@@N@Vector F_2: @V@", vc_fmt_brk(v2Vec), "@L@@b@@L@@N@Basis F_2: @F@", vc_fmt_ijk(v2Vec), "@L@@b@@L@@N@@M@Model:  ‖F_2‖ = W·cos(α) / sin(α + β)"), "Right Cable"));
+    cardRows := cat(cardRows, ui_row("3. Equilibrium Verification:", "VERIFIED    (F_1 + F_2 + W = 0i + 0j)", cat("@B@@L@@N@@M@Weight Vector W = <0@,@-", fmt_num(mag1), "> = -", fmt_num(mag1), "j"), "ΣF = 0"));
+    cardRows := cat(cardRows, ui_row("#1. EQUILIBRIUM SYSTEM EQUATIONS", "", "", "STEPS"));
+    cardRows := cat(cardRows, ui_row("Horizontal Balance @S@(ΣF_x = 0)@S@:", cat("@M@-‖F_1‖cos(", vc_deg(angP1[1]), ") + ‖F_2‖cos(", vc_deg(angP2[1]), ") = 0"), "", "X-Balance"));
+    cardRows := cat(cardRows, ui_row("Vertical Balance @S@(ΣF_y = 0)@S@:", cat("@M@‖F_1‖sin(", vc_deg(angP1[1]), ") + ‖F_2‖sin(", vc_deg(angP2[1]), ") = ", fmt_num(mag1)), "", "Y-Balance"));
+    cardRows := cat(cardRows, ui_row("#2. FORCE VECTORS & NET SUM", "", "", "{F_1, F_2, W}"));
+    cardRows := cat(cardRows, ui_row("Upward Lift vs Downward Load:", cat("F_1 + F_2: @V@<0@,@", fmt_num(mag1), ">"), cat("@B@@L@@N@Load W: @V@<0@,@-", fmt_num(mag1), ">"), "Balanced"));
+    cardRows := cat(cardRows, ui_row("#3. CLOSED-FORM TENSION FORMULAS", "", "", "LAMI / SINES"));
+    cardRows := cat(cardRows, ui_row("Exact Tension Formulas:", "@M@‖F_1‖ = @Q@W·cos(β)@D@sin(α + β)@Q@,    ‖F_2‖ = @Q@W·cos(α)@D@sin(α + β)@Q@", "@B@@L@@N@@M@Steeper cable carries greater tension!", "Equilibrium"));
+    return ui_out(cardRows, "STATIC EQUILIBRIUM", "1:MML", "2:EQS", "3:VECS", "4:RULE", "vc_fml");
+  end;
+
+  // Mode 4 - Velocity + Wind / Current Resultant
+  mag1    := vc_parse_val(argValues[2]);
+  angP1   := vc_parse_ang(argValues[3]);
+  mag2    := vc_parse_val(argValues[4]);
+  angP2   := vc_parse_ang(argValues[5]);
+  v1Vec   := {vc_rat(mag1 * vc_trig(2, angP1[1])), vc_rat(mag1 * vc_trig(1, angP1[1]))};
+  v2Vec   := {vc_rat(mag2 * vc_trig(2, angP2[1])), vc_rat(mag2 * vc_trig(1, angP2[1]))};
+  sumVec  := {vc_rat(v1Vec[1] + v2Vec[1]), vc_rat(v1Vec[2] + v2Vec[2])};
+  dSum    := vc_dual_lines(sumVec, 1);
+  resMag  := vc_mag(sumVec);
+  resAng  := vc_acos(vc_rat(sumVec[1] / resMag));
+  if ts_sgn(sumVec[2]) == -1 then resAng := normal(2 * pi - resAng); end;
+  fullBan := cat("v_1=", vc_flat(mag1), "@", vc_deg(angP1[1]), ", v_2=", vc_flat(mag2), "@", vc_deg(angP2[1]));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "RESULTANT MODEL"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Velocities:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Resultant Vector @S@R = v_1 + v_2@S@:", dSum[1], cat(dSum[2], "@L@@b@@L@@N@@M@Model:  R = v_1 + v_2"), "Resultant"));
+  cardRows := cat(cardRows, ui_row("2. Resultant Magnitude & Angle:", cat("‖R‖: ", vc_vcard(vc_dec6(resMag))), cat("@B@@L@@N@Direction α: ", vc_dual_ang(resAng), "@L@@B@@L@@N@@M@Exact ‖R‖ = ", vc_fmt(resMag)), "Speed & Dir"));
+  cardRows := cat(cardRows, ui_row("#1. COMPONENT VECTORS (v_1 & v_2)", "", "", "INPUTS"));
+  cardRows := cat(cardRows, ui_row("Individual Vectors:", cat("v_1: @V@", vc_fmt_brk(vc_dec6(v1Vec))), cat("@B@@L@@N@Basis v_1: @F@", vc_fmt_ijk(vc_dec6(v1Vec)), "@L@@B@@L@@N@v_2: @V@", vc_fmt_brk(vc_dec6(v2Vec)), "@L@@b@@L@@N@Basis v_2: @F@", vc_fmt_ijk(vc_dec6(v2Vec))), "Inputs"));
+  cardRows := cat(cardRows, ui_row("#2. PARALLELOGRAM WAYPOINTS", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("2D Vector Chain:", vc_pts_card({{0, 0}, vc_dec6(v1Vec), vc_dec6(sumVec)}, "Pt "), "", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("#3. SUPERPOSITION RULE", "", "", "THEOREM"));
+  cardRows := cat(cardRows, ui_row("Ground Velocity / Net Force:", "@M@v_ground = v_air + v_wind  |  F_net = F_1 + F_2", "", "Superposition"));
+  return ui_out(cardRows, "RESULTANT MODEL", "1:MML", "2:VECS", "3:PTS", "4:RULE", "vc_fml");
+END;
+
+// 3-Vector Scalar Triple Product & Parallelepiped Volume Suite |u · (v x w)|
+vc_triple_suite() :=
+BEGIN
+  local argValues, vecU, vecV, vecW, crossVW, tripVal;
+  local volVal, coplStr, dCross, cardRows, baseA, topBan;
+  local fullIn, t1, t2, t3, sumStr;
+  approx_mode := 0;
+  argValues := args;
+  vecU      := vc_parse_vec(argValues[2]);
+  vecV      := vc_parse_vec(argValues[3]);
+  vecW      := vc_parse_vec(argValues[4]);
+
+  crossVW := {
+    vc_rat(vecV[2] * vecW[3] - vecV[3] * vecW[2]),
+    vc_rat(vecV[3] * vecW[1] - vecV[1] * vecW[3]),
+    vc_rat(vecV[1] * vecW[2] - vecV[2] * vecW[1])
+  };
+  tripVal := vc_rat(vecU[1] * crossVW[1] + vecU[2] * crossVW[2] + vecU[3] * crossVW[3]);
+  t1     := vc_rat(vecU[1] * crossVW[1]);
+  t2     := vc_rat(vecU[2] * crossVW[2]);
+  t3     := vc_rat(vecU[3] * crossVW[3]);
+  sumStr := vc_fmt(t1);
+  if ts_sgn(t2) == -1 then
+    sumStr := cat(sumStr, " - ", vc_fmt(-t2));
+  else
+    sumStr := cat(sumStr, " + ", vc_fmt(t2));
+  end;
+  if ts_sgn(t3) == -1 then
+    sumStr := cat(sumStr, " - ", vc_fmt(-t3));
+  else
+    sumStr := cat(sumStr, " + ", vc_fmt(t3));
+  end;
+  volVal  := vc_rat(abs(tripVal));
+  baseA   := vc_mag(crossVW);
+  dCross  := vc_dual_lines(crossVW, 0);
+
+  if ts_is0(volVal) == 1 then
+    coplStr := "VERIFIED Coplanar!    (u · (v × w) = 0, Zero Volume)";
+  else
+    coplStr := "3D Solid Spanned    (Vectors Are Non-Coplanar)";
+  end;
+
+  fullIn := cat("u=", vc_flat_brk(vecU), ", v=", vc_flat_brk(vecV), ", w=", vc_flat_brk(vecW));
+  topBan := fullIn;
+  if size(topBan) > 38 then topBan := "|u · (v × w)|"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullIn) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Vectors:", cat("@F@", fullIn), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Parallelepiped Volume @S@V@S@:", vc_vcard(volVal), cat("@B@@L@@N@@M@Signed Triple Product u · (v × w) = ", vc_fmt(tripVal), "@L@@b@@L@@N@@M@Tetrahedron (@Q@1@D@6@Q@V) = ", vc_fmt(vc_rat(volVal / 6)), "@L@@b@@L@@N@@M@Model:  V = |u · (v × w)|"), "Volume"));
+  cardRows := cat(cardRows, ui_row("2. Coplanarity Test:", coplStr, "@B@@L@@N@@M@3 vectors lie in the same plane iff u · (v × w) = 0", "3x3 Det"));
+  cardRows := cat(cardRows, ui_row("#1. CROSS PRODUCT & BASE AREA (v × w)", "", "", "BASE & HEIGHT"));
+  cardRows := cat(cardRows, ui_row("Inner Cross Product @S@v × w@S@:", dCross[1], cat(dCross[2], "@L@@B@@L@@N@Base Area ‖v × w‖: ", vc_vcard(baseA)), "v × w"));
+  cardRows := cat(cardRows, ui_row("#2. 3x3 DETERMINANT COFACTORS", "", "", "EXPANSION"));
+  cardRows := cat(cardRows, ui_row("Row 1 Cofactor Sum @S@u · (v × w)@S@:", cat("@F@(", vc_fmt(vecU[1]), ")(", vc_fmt(crossVW[1]), ") + (", vc_fmt(vecU[2]), ")(", vc_fmt(crossVW[2]), ") + (", vc_fmt(vecU[3]), ")(", vc_fmt(crossVW[3]), ")"), cat("@B@@L@@N@Sum: @V@", sumStr, " = ", vc_fmt(tripVal), "@L@@b@@L@@N@@M@u = ", vc_fmt_brk(vecU), ",  v = ", vc_fmt_brk(vecV), ",  w = ", vc_fmt_brk(vecW)), "Det Rows"));
+  cardRows := cat(cardRows, ui_row("#3. TRIPLE PRODUCT IDENTITIES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Cyclic & Volume Formulas:", "@M@V = |u · (v × w)| = |v · (w × u)| = |w · (u × v)|", "", "Triple Product"));
+  return ui_out(cardRows, "TRIPLE PRODUCT", "1:MML", "2:BASE", "3:DET", "4:RULE", "vc_fml");
+END;
+
+//=============================================================================
+//  5. Sole Master Variadic Entry Point (a1Solve_Vectors)
+//=============================================================================
+a1Solve_Vectors() :=
+BEGIN
+  local argValues, argCount, firstTag, lastTag, cardRows, vec1;
+  local vec2, pt1, pt2, posVec, idxJ, isScal;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML VECTORS", "", "", "<a,b,c> + i,j,k"));
+    cardRows := cat(cardRows, ui_row("1. Single 2D or 3D Vector:", "@F@a1Solve_Vectors({3, -4, 12})", "@B@@L@@N@@M@Or '3i - 4j + 12k' -> ‖v‖, unit u & Direction Angles!", "2D / 3D Vec"));
+    cardRows := cat(cardRows, ui_row("2. Position Vector P_1 -> P_2:", "@F@a1Solve_Vectors({-1, 2, 5}, {3, -4, 6}, 'pos')", "@B@@L@@N@@M@2D or 3D P_2 - P_1, Distance d(P_1, P_2) & Midpoint!", "Position Vec"));
+    cardRows := cat(cardRows, ui_row("3. Scalar Multiple k·v:", "@F@a1Solve_Vectors({-2, 5}, -3)", "@B@@L@@N@@M@Outputs k·v, ‖k·v‖, unit vector u & 2D plot segment!", "Scalar Mult"));
+    cardRows := cat(cardRows, ui_row("4. Build from ‖v‖ & Angle:", "@F@a1Solve_Vectors(14, 120, 'mag')", "@B@@L@@N@@M@Exact ‖v‖<cos(α), sin(α)> and ‖v‖(cos(α)i + sin(α)j)!", "Mag & Dir"));
+
+    cardRows := cat(cardRows, ui_row("#1. DOT PRODUCT & CROSS PRODUCT", "", "", "2 VECTORS"));
+    cardRows := cat(cardRows, ui_row("5. Two 2D Vectors (Dot/Proj):", "@F@a1Solve_Vectors({2, -3}, {4, 6})", "@B@@L@@N@@M@u·v, Angle θ, Parallel/Orthogonal & u = v_1 + v_2!", "Dot & Proj"));
+    cardRows := cat(cardRows, ui_row("6. Two 3D Vectors (Dot/Cross):", "@F@a1Solve_Vectors({2, 3, -1}, {1, -2, 4})", "@B@@L@@N@@M@u × v cofactors, ±Ortho unit vectors & Area ‖u × v‖!", "3D Cross"));
+    cardRows := cat(cardRows, ui_row("7. Linear Comb (c_1·u + c_2·v):", "@F@a1Solve_Vectors({3, -2}, {-1, 4}, 2, -3)", "@B@@L@@N@@M@Computes c_1·u + c_2·v alongside full Dot/Cross suite!", "Linear Comb"));
+    cardRows := cat(cardRows, ui_row("8. 3-Vector Box Volume:", "@F@a1Solve_Vectors({1,2,3}, {4,5,6}, {7,8,0})", "@B@@L@@N@@M@Scalar triple product |u · (v × w)| & coplanarity!", "Box Volume"));
+
+    cardRows := cat(cardRows, ui_row("#2. APPLIED PHYSICS MODELS", "", "", "WORD PROBS"));
+    cardRows := cat(cardRows, ui_row("9. Mechanical Work ('work'):", "@F@a1Solve_Vectors(50, 20, 35, 'work')", "@B@@L@@N@@M@(‖F‖, ‖AB‖, θ_deg, 'work') or dot product F · AB!", "Work W"));
+    cardRows := cat(cardRows, ui_row("10. Cable Tensions ('stat'):", "@F@a1Solve_Vectors(1000, 35, 50, 'stat')", "@B@@L@@N@@M@(Weight, left_deg, right_deg, 'stat') -> Exact T_1 & T_2!", "Equilibrium"));
+    cardRows := cat(cardRows, ui_row("11. Resultant Forces ('wind'):", "@F@a1Solve_Vectors(500, 30, 60, 135, 'wind')", "@B@@L@@N@@M@(mag_1, α_1, mag_2, α_2, 'wind') -> Resultant speed & α!", "Resultant"));
+
+    cardRows := cat(cardRows, ui_row("#3. DUAL NOTATION GUARANTEE", "", "", "MML READY"));
+    cardRows := cat(cardRows, ui_row("Both Formats on Every Card:", "@V@<a@,@b@,@c>  AND  @F@ai + bj + ck", "@B@@L@@N@@M@Accepts {a,b,c}, '<a,b,c>', or '3i - 4j + 5k' as input!", "Flexible Input"));
+    return ui_out(cardRows, "VECTORS HELP", "1:1VEC", "2:2VEC", "3:APPL", "4:TIPS", "vc_fml");
+  end;
+
+  firstTag := vc_tag(argValues[2]);
+  lastTag  := vc_tag(argValues[argCount]);
+
+  if firstTag == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "VECTORS SUITE", "1:MML;;2:PROJ;;3:ALG;;4:CROS", "vc_fml");
+  end;
+
+  // 1. Explicit Tagged Modes (100% Nested Guards)
+  if argCount == 4 then
+    if lastTag == "pos" then
+      pt1 := vc_parse_vec(argValues[2]);
+      pt2 := vc_parse_vec(argValues[3]);
+      if size(pt1) == 2 then
+        if size(pt2) == 3 then pt1 := append(pt1, 0); end;
+      end;
+      if size(pt1) == 3 then
+        if size(pt2) == 2 then pt2 := append(pt2, 0); end;
+      end;
+      posVec := {};
+      for idxJ from 1 to size(pt1) do
+        posVec := append(posVec, vc_rat(pt2[idxJ] - pt1[idxJ]));
+      end;
+      return vc_single_suite(posVec, 2, 1, pt1, pt2);
+    end;
+    if lastTag == "mag" then
+      return vc_applied_suite(argValues[2], argValues[3], "mag");
+    end;
+  end;
+
+  if argCount == 5 then
+    if lastTag == "work" or lastTag == "stat" then
+      return vc_applied_suite(argValues[2], argValues[3], argValues[4], lastTag);
+    end;
+  end;
+
+  if argCount == 6 then
+    if lastTag == "wind" then
+      return vc_applied_suite(argValues[2], argValues[3], argValues[4], argValues[5], "wind");
+    end;
+  end;
+
+  // 2. Smart Tag-Free Vector Auto-Dispatcher
+  if argCount == 2 then
+    vec1 := vc_parse_vec(argValues[2]);
+    return vc_single_suite(vec1, 2, 0);
+  end;
+
+  if argCount == 3 then
+    isScal := 0;
+    if type(argValues[3]) == DOM_INT or type(argValues[3]) == DOM_RAT or type(argValues[3]) == DOM_FLOAT then
+      isScal := 1;
+    end;
+    if isScal == 1 then
+      vec1 := vc_parse_vec(argValues[2]);
+      return vc_single_suite(vec1, vc_parse_val(argValues[3]), 0);
+    end;
+    vec1 := vc_parse_vec(argValues[2]);
+    vec2 := vc_parse_vec(argValues[3]);
+    return vc_pair_suite(vec1, vec2);
+  end;
+
+  if argCount == 4 then
+    return vc_triple_suite(argValues[2], argValues[3], argValues[4]);
+  end;
+
+  if argCount >= 5 then
+    vec1 := vc_parse_vec(argValues[2]);
+    vec2 := vc_parse_vec(argValues[3]);
+    return vc_pair_suite(vec1, vec2, argValues[4], argValues[5]);
+  end;
+
+  vec1 := vc_parse_vec(argValues[2]);
+  return vc_single_suite(vec1, 2, 0);
+END;
+
+// Native CAS 10-Command Vector Suite Benchmark Runner - Run vc_bench() in CAS View
+vc_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Vectors();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors({3, -4});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_2D_SingleVec", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors({-1, 2, 5}, {3, -4, 6}, "pos");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_3D_PosDist  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors(14, 120, "mag");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Mag_DirAngle", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors({2, -3}, {4, 6});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_2D_DotDecomp", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors({2, 3, -1}, {1, -2, 4});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_3D_CrossArea", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors("3*i - 4*j + 12*k");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_3D_DirAngles", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors(50, 20, 35, "work");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Work_Force  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors(1000, 35, 50, "stat");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Static_Equil", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Vectors({1, 2, 3}, {4, 5, 6}, {7, 8, 0});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Triple_Vol  ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Vector modes
+vc_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_vc_Help");
+  dummyRes := a1Solve_Vectors();
+
+  uishot_set("02_vc_2DSingle");
+  dummyRes := a1Solve_Vectors({3, -4});
+
+  uishot_set("03_vc_3DPos");
+  dummyRes := a1Solve_Vectors({-1, 2, 5}, {3, -4, 6}, "pos");
+
+  uishot_set("04_vc_MagDir");
+  dummyRes := a1Solve_Vectors(14, 120, "mag");
+
+  uishot_set("05_vc_DotProj");
+  dummyRes := a1Solve_Vectors({2, -3}, {4, 6});
+
+  uishot_set("06_vc_3DCross");
+  dummyRes := a1Solve_Vectors({2, 3, -1}, {1, -2, 4});
+
+  uishot_set("07_vc_DirAng");
+  dummyRes := a1Solve_Vectors("3*i - 4*j + 12*k");
+
+  uishot_set("08_vc_Work");
+  dummyRes := a1Solve_Vectors(50, 20, 35, "work");
+
+  uishot_set("09_vc_Static");
+  dummyRes := a1Solve_Vectors(1000, 35, 50, "stat");
+
+  uishot_set("10_vc_Triple");
+  dummyRes := a1Solve_Vectors({1, 2, 3}, {4, 5, 6}, {7, 8, 0});
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

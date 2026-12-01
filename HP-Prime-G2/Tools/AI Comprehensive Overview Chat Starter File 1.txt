@@ -1,0 +1,392 @@
+===============================================================================
+HP PRIME G2 SUITE — COMPREHENSIVE ARCHITECTURE, GUARDRAILS & POSTMORTEM SPEC
+(Updated 2026-12-01 v4 | Paste after chat compaction to restore full state)
+===============================================================================
+
+1. PROJECT SCOPE, ACADEMIC INTEGRITY & MYMATHLAB STANDARDS
+-------------------------------------------------------------------------------
+- Target Platform: HP Prime G2 physical calculator (528 MHz ARM Cortex-A7,
+  EA656, PCB Version D, Touch IC FW ilitek-00, Serial 9CJ6130139, active exam
+  firmware 2.4.3 rev. 15851 / 2026-11-10; prior tested 2.4.2 / DATA
+  Version V15751 / 2026-09-09) & HP Prime Virtual Calculator (2.4.2); edited
+  in VS Code / Windows Notepad with word wrap disabled.
+- Replacement Unit Ordered (2026-12-01): Ordered a brand-new (non-refurbished)
+  HP Prime G2 for exam insurance and definitive A/B hardware-vs.-firmware
+  control testing against 9CJ6130139.
+- Academic Integrity: NEVER embed specific exam questions, practice-exam
+  questions, or exam-specific formulas into any helper or solver script.
+- Zero Calculus in Precalculus Suites: Remove all derivative, antiderivative/
+  integral, tangent/normal line, concavity, inflection points, curvature, MVT,
+  and differential cards from Precalculus scripts. Consolidate all Calculus into
+  a1Solve_Calculus.hpppl. Keep Precalculus AROC, Secant Line, Difference
+  Quotient, Turning Points, Inc/Dec, and Logistic bc/4 max rate.
+- MyMathLab Input Compliance: Accept exact MML syntax without user rewrites:
+  sin^-1, cos⁻¹, [...], °, θ, α, β, w, t, <a,b,c>, 3i - 4j + 5k, logb(x,b),
+  log_b(x), ln[e(x+6)], and labeled triangle inputs ("b=6", "c=7", "B=20").
+- Precision & Math Notation:
+  * Preserve exact rational, radical, and π forms wherever possible.
+  * Use 6-decimal precision (ts_r6() in CAS; ROUND(..., 6) in Home PPL) for
+    all floating-point approximations.
+  * Always-decimal degrees: *_deg() MUST evaluate via
+    ts_r6(evalf((inVal * 180.0) / pi)) so integers stay clean (30°) and
+    non-integers always display as decimals (112.5°), never fractions (225/2°).
+  * Vector magnitude uses double bars ‖v‖; scalar absolute value uses |x|.
+  * Periodic notation uses inequality bounds (-∞ < k < ∞) and set-builder
+    braces {x | x ≠ ..., -∞ < k < ∞} instead of k ∈ ℤ.
+  * Preserve cos⁻¹(-a/b) on obtuse angles (tr_acos_disp / vc_acos_disp).
+  * Avoid HP Prime missing-font glyphs that render as tofu boxes (□): ᵢ, ᵀ, ∓,
+    and ◄ (note: ▲, ▼, ►, ±, √, π, θ, ∡, ∞, ≠ are supported). Also avoid raw
+    LaTeX braces _{...}; use native n_i, A^T, S∞, a(k+1), ±, and L/R.
+  * Chat responses: NEVER use LaTeX ($...$, $$...$$, \frac). Always use plain
+    text with native Unicode symbols (², ³, π, θ, √, ±, ‖, ⁻¹, ≤, ≥, ≠, ∞).
+
+-------------------------------------------------------------------------------
+2. HARDWARE, GIAC #CAS & HP PRIME PPL HARD RULES
+-------------------------------------------------------------------------------
+- Home vs. CAS Settings (Hardware-Verified):
+  * Home PPL: HAngle := 0 is RADIANS; HAngle := 1 is DEGREES.
+  * Giac CAS: angle_radian := 1 is RADIANS; angle_radian := 0 is DEGREES.
+  * Always set HAngle := 0 in Home PPL maintenance/reset routines so CAS trig
+    calls stay in Radians.
+  * CAS Settings -> "Use √" checkbox overrides with_sqrt(0) in factor(); use
+    type-based coefficient inspection (DOM_INT / DOM_RAT via bp_is_rat_poly())
+    to recombine leaked radical factors over Q while keeping Use √ checked.
+- HP PPL Function Parameter & Local Declaration Limits (Verified):
+  * Hard limit of 16 parameters per Home PPL function (definition, forward
+    declaration, and call). Passing a 17th argument throws a syntax error
+    immediately after the 16th parameter. Pack multi-variable state into a
+    single list (st_l) as used in plab_info(m_id, st_l, sub_m, do_wait) and
+    plab_setup(m_id, st_l).
+  * Hard limit of 8 variables per LOCAL declaration line (capped at 6 across
+    all scripts for safety margin).
+  * CHOOSE menu spacers: Use single-space " " rows inside a REPEAT...UNTIL loop
+    that ignores spacer indices, and always guard destructive actions with an
+    explicit IF check (never unguarded fallthrough).
+- Giac Lexer & Calculus Symbolic Pitfalls (Hardware-Verified):
+  * NEVER write three consecutive single quotes (''') even inside double-quoted
+    strings in #cas — Giac's lexer parses ''' as a triple-quoted string
+    delimiter and throws a syntax error. Use @E@(3)@E@ (renders f⁽³⁾ / s⁽³⁾)
+    for third derivatives.
+  * Giac represents rational quotients like (x^2 - 9)/(x - 3) internally as
+    products with inv() and cancels common factors inside comDenom(); split raw
+    top-level "/" strings (ca_split_frac()) BEFORE CAS evaluation to preserve
+    0 / 0 indeterminate-form and hole detection for Limits & L-Hopital.
+  * NEVER call integrate(abs(fExpr), x, a, b) in numeric mode (triggers Giac's
+    adaptive method failure / Romberg warning in Terminal and returns
+    unevaluated expressions like 2.0x^2); split [a, b] at interior real roots
+    of f(x) for exact piecewise unsigned area, and use romberg() for numeric
+    arc length and non-elementary definite integrals.
+- Matrix Syntax & Firmware Compatibility (Hardware-Verified):
+  * NEVER use [[...]] brackets for matrix arguments in scripts, Help examples,
+    benchmarks, or shots; ALWAYS use nested braces {{...}} (e.g., {{1,2},{3,4}})
+    and convert internally via a flat-list list2mat(flatL, nCols) helper.
+  * list2mat() requires a FLAT 1D list (passing nested row lists segfaults
+    Giac).
+  * NEVER call rowdim(), coldim(), or tran() in lowercase #cas (they stay
+    unevaluated on HP Prime firmware and break loops/displays). ALWAYS use
+    size(M) for rows, size(M[1]) for columns, M[r][c] for indexing, and a
+    flat-list transpose helper (sy_tran()).
+- AST Modularization Rule (2026-12-01 — Hardware-Verified):
+  * Avoid single monolithic 500+ line #cas functions (such as v3.5
+    a1Solve_Trig()) — compiling and serializing one oversized Giac AST on top
+    of an already-loaded CAS Vars symbol table (~200–260 functions) triggers
+    severe heap churn and UI/benchmark lag on FW 2.4.2 / 2.4.3 (15851).
+  * Split large suites into focused mode helper functions plus a lean master
+    dispatcher. Completed in a1Solve_Trig v3.6: broke the monolithic
+    a1Solve_Trig() body into 11 mode helpers (at_help_suite, at_pw_suite,
+    at_dms_suite, at_sym_dual_suite, at_exact_val_suite, at_angle_suite,
+    at_arc_eq_suite, at_wave_suite, at_ident_suite, at_trig_eq_suite,
+    at_rewrite_suite) + lean dispatcher while keeping all v3.5 math, 4-tab
+    layouts, at_bench(), and at_shots() intact (10/10 PNGs verified clean;
+    flashed cleanly first on physical G2).
+- Offline Auto-Compile Discovery & Firmware Risk (Hardware-Verified):
+  * Self-assigning Programs(name) := src in Home PPL compiles & registers
+    #cas ... #end functions into CAS Vars (~53 ms initially for a00All_References).
+  * SAFETY: Assigning "" to Programs(name) permanently deletes the program.
+    ALWAYS read into a local, verify TYPE == 2 and DIM > 0, wrap in IFERR,
+    exclude the running script via content tag ("SM_SELF_GUARD"), and gate to
+    #cas files only (skipping pure Home PPL utilities).
+  * 2026-11-30 FINDING: On physical G2 firmware 2.4.2 (V15751), repeated
+    Programs(name) := src (a00System_Maintenance Modes 3–5) triggered
+    persistent 2.6x–4.2x system-wide slowdown across BOTH #cas and pure Home
+    PPL (Split/Wrap) (17,465 -> 25,451–27,902 ms), >60s Program Editor Esc
+    hangs, #cas registration failures after reset hole, and USB descriptor
+    memory corruption. Restrict physical G2 to Modes 1–2 only; use HPCK /
+    Editor Check to compile.
+- Hardware Memory / Flash Degradation Investigation (2026-11-30 to 2026-12-01):
+  * Diagnostic Menu Hardware Tests: All built-in RAM & Flash self-tests OK.
+  * Pure Home PPL Hardware Diagnostic (h0Hw_Diag.hpppl v1.1 cleared / v1.2
+    drafted, 0 B CAS Vars):
+      - v1.1 Passed unplugged CPU ALU (643 ms, exact sum 718977), RAM 2000-List
+        (187 ms, 0 err), and 252B AFiles NAND write (3–4 ms), overwrite
+        (YR -> ZM), readback (0 ms, 252/252 B, EXACT MATCH), and delete
+        persistence across Shift+Off + ON+SYMB.
+      - v1.2 Adds bounded 1.00 MB (16 x 65,568 B) multi-file AFiles write,
+        verify, and delete (Options 5–7), streaming 1 chunk at a time so Home
+        PPL RAM stays flat. Do NOT hammer NAND with unbounded write loops
+        (risks Home PPL RAM limits / 15851 false-positive crashes and flash
+        wear); use v1.2 post-exam only if needed.
+  * Hardware-vs.-Firmware Root-Cause Split (Objective Assessment):
+      - Lag, ~75% flashing threshold, warm-reboot uibench_init(0) EXPORT
+        unloads, and USB-disconnect crashes are ~80%+ firmware (15851).
+      - Wiped data reappearing after 3x Format Disc C has ZERO documented
+        firmware precedent; if all 3 wipes finished unplugged (OK -> Esc -> 9)
+        with no backup restore, that symptom points to a NAND/FTL erase fault
+        on 9CJ6130139.
+  * Ruled Out: AFiles PNG churn (*_shots() is NEVER run on physical G2), USB
+    cable defects (2 cables tested), USB-only overhead (unplugged runs still
+    25.4–27.3s on degraded 2.4.2), orphaned CAS Vars (0 KB verified), volatile
+    RAM-only leak on 2.4.2 (persisted across restart, Shift+Off, rear reset
+    hole, and program deletion), and exclusive reliance on Programs() := src.
+  * Prior Pre-Format Anomalies: Warm reboots randomly stepped down CAS Vars
+    (1.48 MB -> 1.3 MB -> 1.08 MB, and once jumped to 48.x MB) without
+    recompile; double ON+SYMB mid-boot drops into an empty RAM slate (interrupted
+    load fallback similar to documented BKSP bypass). Unplugged Format Disc C +
+    immediate ON+SYMB erase-persistence check deferred until after exams.
+  * Firmware 2.4.2 (V15751 / 2026-09-09) Control & Degradation Findings:
+      - Changelog Overlap: PBT417 (#CAS loading rework), PBT1089 (multi-file
+        CAS projects + HPCK), PBT1090 (Program Editor CAS switch), PBT1180 /
+        PBT1184–1191 (CAS Vars accounting & deletion).
+      - Pure-Check Control (2 scripts, ZERO Programs() := src): 7x Check crept
+        ~2s -> 4s -> 7s -> 8s -> 10s; Tests 1–4 flat at 6,997–7,124 ms;
+        Shift+Off jumped Test 5 to ~20.4s and lost ANote across 60s Shift+Off +
+        ON+SYMB; Tests 6–9 ran 14,937 -> 8,641 -> 8,908 -> 9,645 ms; warm
+        reboot unloaded a00All_References Home PPL EXPORTs (`uibench_init(0)`
+        error) despite CAS Vars staying 369 KB, and recompiling jumped Test 10
+        to 18,993 ms (2.70x total; Split 3.28x, Wrap 2.91x, #cas 2.41x).
+      - Programs() := src Escalation on Clean C: Format + V15751 (2 scripts):
+        Clean baseline (unplugged) 6,680 ms (#cas 2,967 | Split 473 | Wrap
+        1,840), CAS Vars = 369 KB, HPCK enum = ~2–4s -> after 3x Mode 3 (7,189
+        -> 9,717 -> 9,865 ms) + Mode 4 (16,897 ms): 17,465 ms (2.61x uniform
+        slowdown), HPCK enum = 5s (App Lib last) -> post restart + Shift+Off
+        (30s) + reset hole + HPCK delete/recreate + Editor Check (Esc hung
+        >60s): 25,451–27,902 ms across 5 runs (3.8–4.2x), HPCK refresh stalled
+        >3 min, leaked adjacent firmware/serial strings into Windows Explorer
+        ("...CSE Nederland...MyCalc", "9CJ6130139"), followed by 2 hard crashes
+        (Programs 586 KB -> 579 KB).
+  * Firmware 2.4.3 (rev. 15851 / 2026-11-10) Verification Findings:
+      - FIXED: 60s Shift+Off stayed flat at 6,927–7,169 ms (Tests 1–4); Notes
+        (11 KB) & ANote (Apps 4 -> 21 KB) persisted cleanly; ON+SYMB cleared
+        the post-crash Test 5 slowdown (18,584 ms -> 7,194 ms in Test 6; Tests
+        7–9: 7,235–7,612 ms).
+      - STILL BROKEN: Warm reboot / crash still unloads a00All_References Home
+        PPL EXPORTs (`uibench_init(0)` error while CAS Vars stays 369 KB,
+        overlapping 2.4.2's PBT417 rework); USB disconnect triggered 2 immediate
+        hard crashes (after Test 4 and before Test 8); HPCK enum doubled to ~5s
+        after Test 7; post-crash recompile 2.68x slowdown (Split 3.44x);
+        cumulative #cas flashing and backup restores still trigger temporary
+        severe lag recoverable via modulated Shift+Off sequences (see Section 3).
+  * Exam Decision & Support Contacts:
+      - Stay on OEM 2.4.3 (15851) (Prinux/Linux & Lefony OS lack HP PPL
+        and sleep mode).
+      - Engineering: beta@unfactorable.com (CC moravia@moravia-consulting.com
+        / info@hpcalcs.com / +420 541 422 546). Finalized 2.4.2 + 2.4.3 (15851)
+        report ready.
+      - US Warranty/RMA: Royal Consumer Information Products (1-888-261-4555,
+        1-800-272-6229, info@royal.com).
+      - Note: hpcalc.org/details/7783 only serves current 2.4.2 (Version History
+        is text-only); 2.4.3 (15851) is hosted at
+        https://updates.moravia-consulting.com/beta.html.
+- Non-Short-Circuiting "and" in #cas (Giac):
+  * Always nest guard conditions instead of compound "and" when indexing or
+    checking values after type checks.
+  * Never compare symbolic expressions directly with == or != (use ts_is0()).
+- Giac iquo() Negative Floor Bug in *_cot_ref():
+  * Always compute coterminal rotations via floor(deg / 360) with explicit
+    while loops enforcing 0 ≤ deg < 360, and snap non-exact inverse-trig
+    Coterm/Ref outputs to ts_r6() floats so long symbolic expressions never clip.
+- Cross-Tag Collision, Label Color & Radical Bar Safety in UI v12.4:
+  * UI v12.4 uses a boundary-safe left-to-right tag scanner (ui_vis_fast()),
+    bounds-guards all INSTRING(..., pos + 3) calls with pos + 3 <= len,
+    whitelists "Slope ", "θ", and "Line " prefixes in ui_is_lbl() so olive
+    labels containing "=" render cleanly next to VERIFIED and @V@ values, and
+    restricts digit-led bare radicals in ui_rad_conv() to digits/decimal points
+    so 7√3 j terminates the vinculum after 3 while √(3x) stays grouped.
+  * Never nest @Q@ inside @Q@; use ui_cfrac() (@H@...@d@...@H@) when numerator
+    or denominator contains @Q@.
+  * Insert "·" after DOM_SYMBOLIC radical coefficients before variables (e.g.,
+    4√2 · y') and after stacked @Q@ moduli in cis() so bars separate cleanly.
+- Single-Card Viewport Height Cap (189 px) & Verdict Color Safety:
+  * uiview() clamps any single card exceeding 189 px (y = 21..210). Paginate
+    tall radical/fraction lists into <= 2–3 items per card (bp_chunk_rows(),
+    2-per-card Rectangular roots in a1Solve_Polar).
+  * Never put ": " inside parenthetical notes after NONE, FALSE, or VERIFIED,
+    or at the start of @M@ reference lines (use " -> " instead) or ui_cell()
+    will style the prefix as an olive label.
+- Pure Home PPL Standalone Utilities, GROB Hygiene & Contact-Sheet Auditing:
+  * Standalone reference/help/visual/diag utilities (r0Ref_Suite, h0Help,
+    r0Ref_UnitCircle, r0Ref_PolarLab, h0Hw_Diag) run 100% in Home PPL (0 B in
+    CAS Vars), shrink scratch GROBs via DIMGROB_P(Gn, 1, 1, 0) on exit, and
+    include one-shot *_shots() runners (a0Ref_shots() stitches 6 320x720 tab
+    strips; h0Help_shots() captures 10 320x240 pages; uc_shots() captures 20
+    320x240 screens; r0Ref_Polarshots() captures 28 320x240 screens).
+  * Python Pillow utility (compile_polar_shots.py) compiles PNGs into a single
+    labeled contact sheet (cols=4, tile_h=240 for standard 320x240 shots;
+    cols=6, tile_h=720 for r0Ref_Suite 3-page strips).
+- Hard Syntax & Delivery Rules:
+  * Max 16 parameters per Home PPL function; max 6 locals per declaration line.
+  * Zero #, :, or ' characters inside #cas comments.
+  * Underscore-free camelCase locals in #cas; zero ifte; zero makelist in #cas
+    (use ui_zeros_list(n)); avoid reserved word "op".
+  * Always purge() temporary CAS identifiers and reset approx_mode := 0;
+    angle_radian := 1; complex_mode := 0; complex_variables := 0; on entry/exit.
+  * Single CamelCase variadic entry point per suite plus zero-arg Help guide,
+    10-test *_bench(), and 10-strip *_shots().
+  * Workflow Rule: Check for compaction before every reply; output complete
+    scripts in 2–4 parts; immediately after verification, output updated
+    overviews & UI_Queues.md in a dedicated reply and wait for go-ahead.
+
+-------------------------------------------------------------------------------
+3. PHYSICAL G2 CLEAN-FLASH, LAG-RECOVERY, BACKUP-RESTORE & A/B PROTOCOL (15851)
+-------------------------------------------------------------------------------
+- Background-Idle Note: HP Prime exposes no NAND/background-flush indicator or
+  PPL query (hourglass tracks foreground execution only). The 10s on-screen
+  rest, 70s Shift+Off cycles, and >=10 min final off window serve as timed
+  safety buffers; verify completion via normal *_bench() speed after waking
+  (and wait for HPCK tree refresh to settle when plugged in).
+
+A. Starting From a Clean Slate (Flashing Full Suite):
+  1. Flash Order: Flash a00All_References FIRST, followed by the LARGEST
+     scripts first (a1Solve_Trig v3.6, a1Solve_Functions, b1Build_Polynomials,
+     then remaining solvers and utilities).
+  2. Per-Script Verification: Run the script's *_bench() immediately after
+     flashing each script.
+  3. Every 2 Scripts — Standard Shift+Off Sequence:
+     a) Clear CAS history and Home history.
+     b) Rest 10 seconds on a screen.
+     c) Press Shift + Off.
+     d) Wait 70 seconds.
+     e) Press ON.
+  4. Every 4 Scripts — Dual Backup: Save a backup on BOTH the physical
+     calculator (Shift + Mem -> Backups) AND in HP Connectivity Kit (HPCK).
+  5. Severe Lag Recovery Notation (CRITICAL):
+     - There will be times when severe lag crops up after flashing. Once it
+       shows up at the start of a bench test, ALWAYS allow the bench test to
+       finish and DO NOT cancel it.
+     - Once the bench finishes, perform the Shift+Off sequence above (may need
+       to be repeated several times).
+     - NEVER leave the calculator off longer than 75 seconds per cycle until
+       bench times are back to normal (staying off beyond 75s before benches
+       normalize re-introduces lag).
+     - Once benches ARE back to normal, leave the calculator off for a MINIMUM
+       of 10 minutes to allow all programs and compiled CAS Vars to be written
+       to NAND — fast bench times will hold afterward.
+  6. ~75% Suite Threshold: Once ~75% through flashing all scripts, lag will
+     occur after every individual script flash — simply perform the Shift+Off
+     procedure after each flash until bench time returns to normal.
+  7. Final Lockdown: Once all scripts are fully flashed and confirmed with fast
+     benches, do a final backup on both the calculator and HPCK, unplug USB
+     cleanly, and keep USB disconnected through exams (normal Shift+Off only;
+     avoid ON+SYMB and rear reset hole; if an accidental reboot unloads
+     a00All_References, open it -> Check -> Esc to reload).
+
+B. Restoring From a Backup:
+  1. Immediately after restoring a backup, REFLASH a00All_References.
+  2. Test a bench — lag will be present (allow it to finish; do not cancel).
+  3. Perform the Shift+Off procedure repeatedly until lag is gone:
+     - Modulating the length of Shift+Off time (15s, 30s, 70s) and patience are required
+       in this instance.
+     - Eventually benches will return to normal; it may take ~30 minutes of
+       Shift+Off sequences to get there, potentially with 30-second on-screen
+       rests between cycles.
+  4. Once all benches are normal in the range of 6s for simple ones, ~12s for more complex:
+     - Perform Shift+Off sequence, leaving off for a min 10min to allow the ~3.6MB CAS Vars
+       to be fully written to NAND.
+  5. Turn back on, verify all benches still return normal benchmarks.
+
+C. Incoming New G2 4-Phase A/B Control Test (Post-Exam / Upon Arrival):
+  - Phase 1: Log PCB/Touch IC/Serial/factory OS -> built-in RAM/Flash diag ->
+    match FW to 2.4.3 (15851) -> run unplugged h0Hw_Diag (~643 ms CPU /
+    ~187 ms RAM / 3–4 ms NAND write).
+  - Phase 2: Flash 2-script baseline (a00All_References + a1Solve_Lines) ->
+    unplug -> al_bench() (~6,927–7,169 ms) -> 60s Shift+Off -> al_bench() ->
+    ON+SYMB to verify whether uibench_init(0) EXPORT unload reproduces.
+  - Phase 3: Flash full suite in identical order to test whether ~75% lag
+    reproduces on fresh NAND.
+  - Phase 4 (Old G2 9CJ6130139 only, after New G2 is exam-ready): Unplugged
+    Format Disc C -> verify 0 B in Programs/CAS Vars/Backups -> immediate
+    unplugged ON+SYMB -> if any data resurrects, RMA old unit via Royal.
+
+-------------------------------------------------------------------------------
+4. SHARED UI ENGINE (a00All_References — UI v12.4) & DISPLAY SPEC
+-------------------------------------------------------------------------------
+- Color & Markup Tokens:
+  * @F@ = Hot pink (#ff69b4) formulas/equations + ui_cstr() copy.
+  * @V@ = Lime-chartreuse (#aad200) primary values.
+  * @Y@ = Yellow tappable coordinates + ui_pstr() auto-save to M1–M9.
+  * @M@ = Muted gray secondary descriptors & "Model:  ..." lines.
+  * Red = NONE, Undef, FALSE, and domain/inequality errors.
+  * Olive green (RGB(120,150,0)) = inline labels ending with ": " outside @V@.
+- Vertical Spacers (@B@ / @b@): ALWAYS isolate between @L@ tokens.
+- Section 0 & Banners: Always title Section 0 "#0. MML", strip chapter numbers,
+  show full original equation or ALL labeled inputs via *_flat() (or "0. Given:"
+  card if > 38 chars).
+- 4-Tab Completeness: Every mode and sub-mode must emit #0., #1., #2., and #3.
+  section headers matching its 4 bottom softkeys so all 4 tabs jump cleanly.
+
+-------------------------------------------------------------------------------
+5. COMPLETE SUITE INVENTORY (14 SOLVERS/BUILDERS + 7 UTILITIES — ALL CLEARED)
+-------------------------------------------------------------------------------
+- a00All_References    UI v12.4 shared engine (Cleared & audit-verified)
+- a00System_Maintenance v2.1 | Entry: a00System_Maintenance() | 5-mode Env
+                            Reset, Cleaner & #cas Recompiler; added CHOOSE
+                            blank-row spacers (2 after Mode 2, 1 after Mode 4)
+                            with REPEAT...UNTIL spacer guard & explicit
+                            pick_mode == 8 guard on Mode 5 Full Wipe
+                            (Use Modes 1–2 only on physical G2 during exams;
+                            Modes 3–5 quarantined on physical FW 2.4.2/2.4.3)
+- r0Ref_Suite          v2.1 | Entry: a0Ref() | 18-page 6-tab 2D Formula
+                            Reference; synced 4 command names + 2-row utility
+                            footer with r0Ref_UnitCircle() & r0Ref_PolarLab()
+                            (Cleared — 18/18 pages verified via a0Ref_shots())
+- h0Help               v2.1 | Entry: h0Help() | 10-page 6-tab Syntax/MML/
+                            Keypad Guide; synced 4 command names + updated
+                            r0Ref_UnitCircle() & r0Ref_PolarLab() on Pages 6–7
+                            (Cleared — 10/10 pages verified via h0Help_shots())
+- r0Ref_UnitCircle     v2.1 | Entry: r0Ref_UnitCircle() | Pure Home PPL
+                            (0 B CAS Vars) Interactive Unit Circle + uc_test(),
+                            7-check/20-screen uc_bench(), 20-shot uc_shots(),
+                            GROB cleanup & (L / R) glyph fix
+                            (Cleared — 20/20 PNGs verified)
+- r0Ref_PolarLab       v1.2 | Entry: r0Ref_PolarLab() | Pure Home PPL
+                            (0 B CAS Vars) 5-Mode Visual Companion: Polar Point
+                            & 4 Pairs, Polar Curves + Polar Lines (c_type=5) +
+                            fixed sin(2θ) diagonal symmetry, Complex n-th Root
+                            Polygons / z^n / z1*z2 & z1/z2 (ROOT->POW->OPS),
+                            Polar Conics & Rotated x'y', 2D Vector Projection &
+                            Compass Rose; state-packed plab_info(); 60-check
+                            r0Ref_Polarbench() & 28-shot r0Ref_Polarshots()
+                            (Cleared — 60/60 bench & 28/28 PNGs verified)
+- h0Hw_Diag            v1.1 Cleared (CPU/RAM/252B NAND) | v1.2 Drafted
+                            (Adds bounded 1.00 MB / 16x64KB AFiles test for
+                            post-exam diagnostics; 0 B CAS Vars)
+- a1Solve_Trig         v3.6 | Entry: a1Solve_Trig() | Ch 6.1–6.3, 7.1–7.7
+                            (Modularized 11 mode helpers + lean dispatcher;
+                            10/10 at_shots() cleared; flashed first cleanly)
+- a1Solve_Lines        v3.1 | Entry: a1Solve_Line() | Ch 1.1–1.4, 3.1
+                            (Cleared; 6,927 ms on 15851; 6,680 ms on 2.4.2)
+- a1Solve_Functions    v3.1 | Entry: a1Solve_Function() | Ch 2, 4, 5
+                            (Cleared & verified, 8,620 ms)
+- b1Build_Polynomials  v3.2 | Entry: b1Build_Poly() | Ch 3.3–3.5, 4.1–4.7
+                            (Cleared & verified)
+- b1Build_Trig         v4.1 | Entry: b1Build_Trig() | Ch 6.4–6.6
+                            (Cleared & verified)
+- b1Build_Data         v3.0 | Entry: b1Build_Data() | Ch 3.2, 3.4, 4.2,
+                            5.7–5.9 (Cleared & verified)
+- b1Build_TrigArcs     v3.1 | Entry: b1Build_Arc() | Ch 7.1–7.2
+                            (Cleared & verified)
+- a1Solve_Triangles    v4.0 | Entry: a1Solve_Triangles() | Ch 8.1–8.5
+                            (Cleared & verified)
+- a1Solve_Polar        v2.2 | Entry: a1Solve_Polar() | Ch 9.1–9.3
+                            (Cleared & verified)
+- a1Solve_Vectors      v1.1 | Entry: a1Solve_Vectors() | Ch 9.4–9.7
+                            (Cleared & verified)
+- a1Solve_Conics       v1.1 | Entry: a1Solve_Conics() | Ch 10 (10.1–10.7)
+                            (Cleared & verified)
+- a1Solve_Systems      v1.3 | Entry: a1Solve_Systems() | Ch 11 (11.1–11.8)
+                            (Cleared & verified)
+- a1Solve_Discrete     v1.2 | Entry: a1Solve_Discrete() | Ch 12–13
+                            (Cleared & verified)
+- a1Solve_Calculus     v1.0 | Entry: a1Solve_Calculus() | Ch 14+ / Calc I–II
+                            (Cleared & verified)
+===============================================================================

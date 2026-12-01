@@ -1,0 +1,1742 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Polar.hpppl (v2.2)
+//   Polar Coordinates, Curve Classifier, Symmetry, Complex Plane & De Moivre
+//   Clean-Room 2.2 - UI v12.4 | Always-Decimal pl_deg() | floor pl_cot_ref()
+//                         Stacked-Fraction cis() Sep | 2-Per-Card Rect Roots
+//                         38-Ch Banner Caps | Full 4-Tab Polar Line & Lemniscate
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Formatters, O(1) Quadrant Analyzer & Safe Polar / Complex Parsers
+//=============================================================================
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+pl_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Case-insensitive check for forward or inverse trig tokens
+pl_has_trig() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "sin") > 0 or inString(rawStr, "cos") > 0 or inString(rawStr, "tan") > 0 or
+     inString(rawStr, "csc") > 0 or inString(rawStr, "sec") > 0 or inString(rawStr, "cot") > 0 or
+     inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Checks whether an input angle contains pi or π
+pl_has_pi() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  rawStr    := cat("", argValues[2]);
+  if inString(rawStr, "pi") > 0 or inString(rawStr, "π") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Fast-exit cleaner for inverse trig and exp() tokens
+pl_clean_str() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := cat("", argValues[2]);
+  if inString(workStr, "exp(") == 0 and inString(workStr, "a") == 0 then
+    return workStr;
+  end;
+  if inString(workStr, "a") > 0 then
+    if inString(workStr, "asin(") > 0 then workStr := ts_swap_all(workStr, "asin(", "sin⁻¹("); end;
+    if inString(workStr, "acos(") > 0 then workStr := ts_swap_all(workStr, "acos(", "cos⁻¹("); end;
+    if inString(workStr, "atan(") > 0 then workStr := ts_swap_all(workStr, "atan(", "tan⁻¹("); end;
+  end;
+  if inString(workStr, "exp(") > 0 then
+    workStr := ts_swap_all(workStr, "exp(", "e^(");
+  end;
+  return workStr;
+END;
+
+// Cleans raw user input string for banner display (keeps original order, ° and θ)
+pl_raw_disp() :=
+BEGIN
+  local argValues, rawIn, outS, trimStep, opName;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  if type(rawIn) == DOM_STRING then
+    outS := rawIn;
+  else
+    outS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        outS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(outS) >= 2 then
+      if left(outS, 1) == char(39) or left(outS, 1) == char(34) then
+        outS := mid(outS, 2, size(outS) - 2);
+      end;
+    end;
+  end;
+  outS := ts_swap_all(outS, "*", "");
+  outS := ts_swap_all(outS, "theta", "θ");
+  outS := ts_swap_all(outS, "pi", "π");
+  outS := ts_swap_all(outS, "sqrt(", "√(");
+  return outS;
+END;
+
+// Normalizes mode tags without quotes or spaces
+pl_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "POL" or tagStr == "pol" or tagStr == "POLAR" or tagStr == "polar" or tagStr == "P2R" or tagStr == "p2r" then return "pol"; end;
+  if tagStr == "RECT" or tagStr == "rect" or tagStr == "R2P" or tagStr == "r2p" or tagStr == "XY" or tagStr == "xy" then return "rect"; end;
+  if tagStr == "EQ" or tagStr == "eq" or tagStr == "CURVE" or tagStr == "curve" then return "eq"; end;
+  if tagStr == "CPLX" or tagStr == "cplx" or tagStr == "Z" or tagStr == "z" then return "cplx"; end;
+  if tagStr == "POW" or tagStr == "pow" or tagStr == "DEMOIVRE" or tagStr == "demoivre" then return "pow"; end;
+  if tagStr == "ROOT" or tagStr == "root" or tagStr == "ROOTS" or tagStr == "roots" then return "root"; end;
+  if tagStr == "MUL" or tagStr == "mul" or tagStr == "PROD" or tagStr == "prod" then return "mul"; end;
+  if tagStr == "DIV" or tagStr == "div" or tagStr == "QUOT" or tagStr == "quot" then return "div"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+  return tagStr;
+END;
+
+// Fast O(1) scalar, list, or equation formatter
+pl_fmt() :=
+BEGIN
+  local argValues, inVal, opHead;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return pl_clean_str(ui_fmt_brace(inVal)); end;
+  if type(inVal) == DOM_SYMBOLIC then
+    opHead := cat("", part(inVal, 0));
+    if opHead == "=" then
+      return cat(pl_fmt(part(inVal, 1)), " = ", pl_fmt(part(inVal, 2)));
+    end;
+    if opHead == "^" then
+      if size(inVal) == 2 then
+        if type(part(inVal, 2)) == DOM_RAT then
+          if part(inVal, 2) == 1/2 then
+            return cat("√(", pl_fmt(part(inVal, 1)), ")");
+          end;
+          return cat(pl_fmt(part(inVal, 1)), "@E@", fmt_num(numer(part(inVal, 2))), "/", fmt_num(denom(part(inVal, 2))), "@E@");
+        end;
+      end;
+    end;
+  end;
+  return pl_clean_str(fmt_num(normal(inVal)));
+END;
+
+// Formats variable expression swapping x -> θ while protecting exp(
+pl_fmtv() :=
+BEGIN
+  local argValues, inVal, varStr, outStr;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  varStr    := cat("", argValues[3]);
+  outStr    := pl_fmt(inVal);
+  if varStr != "x" then
+    outStr := ts_swap_all(outStr, "exp(", "@Z1@");
+    outStr := ts_swap_all(outStr, "x", varStr);
+    outStr := ts_swap_all(outStr, "@Z1@", "exp(");
+  end;
+  return outStr;
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+pl_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := pl_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+pl_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 5) == "FALSE" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", pl_fmt(inVal));
+END;
+
+// Clean a + b@j@ formatter (wraps binomial imaginary parts in parens & puts @j@ after)
+pl_fmt_z() :=
+BEGIN
+  local argValues, reVal, imVal, reStr, imAbs, imStr;
+  local sgnIm, needPar;
+  approx_mode := 0;
+  argValues := args;
+  reVal     := argValues[2];
+  imVal     := argValues[3];
+
+  if ts_is0(imVal) == 1 then
+    return pl_fmt(reVal);
+  end;
+
+  sgnIm := ts_sgn(imVal);
+  if sgnIm == -1 then imAbs := -imVal; else imAbs := imVal; end;
+  imStr := pl_fmt(imAbs);
+  if imStr == "1" then
+    imStr := "@j@";
+  else
+    needPar := 0;
+    if inString(imStr, "+") > 0 then needPar := 1; end;
+    if size(imStr) > 1 then
+      if inString(mid(imStr, 2, size(imStr) - 1), "-") > 0 then needPar := 1; end;
+    end;
+    if needPar == 1 then
+      imStr := cat("(", imStr, ")@j@");
+    else
+      imStr := cat(imStr, "@j@");
+    end;
+  end;
+
+  if ts_is0(reVal) == 1 then
+    if sgnIm == -1 then return cat("-", imStr); end;
+    return imStr;
+  end;
+
+  reStr := pl_fmt(reVal);
+  if sgnIm == -1 then
+    return cat(reStr, " - ", imStr);
+  end;
+  return cat(reStr, " + ", imStr);
+END;
+
+// Rationalizes radical denominators cleanly
+pl_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  if pl_has_trig(inVal) == 1 then return normal(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  return inVal;
+END;
+
+// Evaluates 6-decimal float approximation of scalar or list
+pl_dec6() :=
+BEGIN
+  local argValues, inVal, idxK, outList, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then
+    outList := {};
+    for idxK from 1 to size(inVal) do
+      outList := append(outList, pl_dec6(inVal[idxK]));
+    end;
+    return outList;
+  end;
+  approx_mode := 1;
+  fltVal := evalf(inVal);
+  approx_mode := 0;
+  if ts_is0(im(fltVal)) == 1 then
+    return ts_r6(re(fltVal));
+  end;
+  return ts_r6(re(fltVal)) + i * ts_r6(im(fltVal));
+END;
+
+// Exact special-angle trig evaluator
+pl_trig() :=
+BEGIN
+  local argValues, fnId, angVal, ktwelve, outVal;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnId      := argValues[2];
+  angVal    := ts_ex(argValues[3]);
+
+  if pl_has_trig(angVal) == 1 then
+    if fnId == 1 then return simplify(sin(angVal)); end;
+    if fnId == 2 then return simplify(cos(angVal)); end;
+    return simplify(tan(angVal));
+  end;
+
+  ktwelve := ratnormal((angVal * 12) / pi);
+  if type(ktwelve) == DOM_INT then
+    if fnId == 1 then outVal := pl_rat(normal(texpand(sin(angVal)))); end;
+    if fnId == 2 then outVal := pl_rat(normal(texpand(cos(angVal)))); end;
+    if fnId == 3 then outVal := pl_rat(normal(texpand(tan(angVal)))); end;
+  else
+    if fnId == 1 then outVal := simplify(sin(angVal)); end;
+    if fnId == 2 then outVal := simplify(cos(angVal)); end;
+    if fnId == 3 then outVal := simplify(tan(angVal)); end;
+  end;
+  approx_mode := 0;
+  return outVal;
+END;
+
+// Exact special-ratio quadrant-aware atan2(y, x) returning [theta in [0, 2π), theta in (-π, π]]
+pl_atan2_pair() :=
+BEGIN
+  local argValues, xVal, yVal, rMod, absSin, refAng;
+  local sqVal, isSpec, angPos, angPrin;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  xVal      := argValues[2];
+  yVal      := argValues[3];
+
+  if ts_is0(xVal) == 1 then
+    if ts_is0(yVal) == 1 then return [0, 0]; end;
+    if ts_sgn(yVal) == 1 then return [pi / 2, pi / 2]; end;
+    return [(3 * pi) / 2, -pi / 2];
+  end;
+  if ts_is0(yVal) == 1 then
+    if ts_sgn(xVal) == 1 then return [0, 0]; end;
+    return [pi, pi];
+  end;
+
+  rMod   := pl_rat(sqrt(ratnormal(xVal^2 + yVal^2)));
+  absSin := pl_rat(abs(yVal) / rMod);
+  sqVal  := ratnormal(absSin^2);
+  isSpec := 0;
+  if type(sqVal) == DOM_INT then
+    if sqVal == 0 or sqVal == 1 or sqVal == 3 then isSpec := 1; end;
+  end;
+  if type(sqVal) == DOM_RAT then
+    if sqVal == 1/4 or sqVal == 1/2 or sqVal == 3/4 or sqVal == 1/3 then isSpec := 1; end;
+  end;
+  if isSpec == 1 then
+    refAng := simplify(asin(absSin));
+  else
+    refAng := atan(ratnormal(abs(yVal / xVal)));
+  end;
+
+  if ts_sgn(xVal) == 1 then
+    if ts_sgn(yVal) == 1 then
+      angPos  := refAng;
+      angPrin := refAng;
+    else
+      angPos  := normal(2 * pi - refAng);
+      angPrin := normal(-refAng);
+    end;
+  else
+    if ts_sgn(yVal) == 1 then
+      angPos  := normal(pi - refAng);
+      angPrin := angPos;
+    else
+      angPos  := normal(pi + refAng);
+      angPrin := normal(-pi + refAng);
+    end;
+  end;
+
+  return [angPos, angPrin];
+END;
+
+// Always-decimal degree formatter (exact integers stay integers, never prints a/b deg)
+pl_deg() :=
+BEGIN
+  local argValues, inVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if ts_is0(inVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((inVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+// Safe floor()-based O(1) Coterminal, Reference & Quadrant analyzer
+pl_cot_ref() :=
+BEGIN
+  local argValues, angVal, workSlots, quadLbl, outPack, degFlt;
+  local kRot, refFlt, cotFlt;
+  approx_mode := 0;
+  argValues := args;
+  angVal    := argValues[2];
+  workSlots := ui_zeros_list(8);
+  quadLbl   := "Q1";
+
+  if pl_has_trig(angVal) == 0 then
+    workSlots[1] := normal((angVal * 180) / pi);
+    if type(workSlots[1]) == DOM_INT or type(workSlots[1]) == DOM_RAT then
+      workSlots[2] := floor(workSlots[1] / 360);
+      workSlots[3] := ratnormal(workSlots[1] - 360 * workSlots[2]);
+      while ts_sgn(workSlots[3]) == -1 do workSlots[3] := ratnormal(workSlots[3] + 360); end;
+      while ts_sgn(workSlots[3] - 360) >= 0 do workSlots[3] := ratnormal(workSlots[3] - 360); end;
+      workSlots[4] := ratnormal((workSlots[3] * pi) / 180);
+
+      if ts_is0(workSlots[3]) == 1 then quadLbl := "+X-Axis  |  Q4/Q1"; workSlots[5] := 0; workSlots[6] := 0; end;
+      if ts_sgn(workSlots[3]) == 1 then
+        if ts_sgn(90 - workSlots[3]) == 1 then quadLbl := "Q1: 0 < θ < π/2"; workSlots[5] := workSlots[3]; workSlots[6] := workSlots[4]; end;
+      end;
+      if ts_is0(workSlots[3] - 90) == 1 then quadLbl := "+Y-Axis  |  Q1/Q2"; workSlots[5] := 90; workSlots[6] := pi / 2; end;
+      if ts_sgn(workSlots[3] - 90) == 1 then
+        if ts_sgn(180 - workSlots[3]) == 1 then quadLbl := "Q2: π/2 < θ < π"; workSlots[5] := 180 - workSlots[3]; workSlots[6] := ratnormal(pi - workSlots[4]); end;
+      end;
+      if ts_is0(workSlots[3] - 180) == 1 then quadLbl := "-X-Axis  |  Q2/Q3"; workSlots[5] := 0; workSlots[6] := 0; end;
+      if ts_sgn(workSlots[3] - 180) == 1 then
+        if ts_sgn(270 - workSlots[3]) == 1 then quadLbl := "Q3: π < θ < 3π/2"; workSlots[5] := workSlots[3] - 180; workSlots[6] := ratnormal(workSlots[4] - pi); end;
+      end;
+      if ts_is0(workSlots[3] - 270) == 1 then quadLbl := "-Y-Axis  |  Q3/Q4"; workSlots[5] := 90; workSlots[6] := pi / 2; end;
+      if ts_sgn(workSlots[3] - 270) == 1 then
+        if ts_sgn(360 - workSlots[3]) == 1 then quadLbl := "Q4: 3π/2 < θ < 2π"; workSlots[5] := 360 - workSlots[3]; workSlots[6] := ratnormal(2 * pi - workSlots[4]); end;
+      end;
+      outPack   := [workSlots[4], workSlots[6], ratnormal(workSlots[3]), ratnormal(workSlots[5]), quadLbl];
+      workSlots := 0;
+      approx_mode := 0;
+      return outPack;
+    end;
+  end;
+
+  approx_mode := 1;
+  degFlt := evalf((angVal * 180.0) / pi);
+  kRot   := floor(degFlt / 360.0);
+  cotFlt := degFlt - 360.0 * kRot;
+  while cotFlt < 0 do cotFlt := cotFlt + 360.0; end;
+  while cotFlt >= 360.0 do cotFlt := cotFlt - 360.0; end;
+
+  if abs(cotFlt) < 1e-7 or abs(cotFlt - 360.0) < 1e-7 then
+    cotFlt := 0.0; refFlt := 0.0; quadLbl := "+X-Axis  |  Q4/Q1";
+  else
+    if abs(cotFlt - 90.0) < 1e-7 then
+      cotFlt := 90.0; refFlt := 90.0; quadLbl := "+Y-Axis  |  Q1/Q2";
+    else
+      if abs(cotFlt - 180.0) < 1e-7 then
+        cotFlt := 180.0; refFlt := 0.0; quadLbl := "-X-Axis  |  Q2/Q3";
+      else
+        if abs(cotFlt - 270.0) < 1e-7 then
+          cotFlt := 270.0; refFlt := 90.0; quadLbl := "-Y-Axis  |  Q3/Q4";
+        else
+          if cotFlt < 90.0 then
+            refFlt := cotFlt; quadLbl := "Q1: 0 < θ < π/2";
+          else
+            if cotFlt < 180.0 then
+              refFlt := 180.0 - cotFlt; quadLbl := "Q2: π/2 < θ < π";
+            else
+              if cotFlt < 270.0 then
+                refFlt := cotFlt - 180.0; quadLbl := "Q3: π < θ < 3π/2";
+              else
+                refFlt := 360.0 - cotFlt; quadLbl := "Q4: 3π/2 < θ < 2π";
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  workSlots[4] := ts_r6((cotFlt * pi) / 180.0);
+  workSlots[6] := ts_r6((refFlt * pi) / 180.0);
+  workSlots[3] := ts_r6(cotFlt);
+  workSlots[5] := ts_r6(refFlt);
+  approx_mode  := 0;
+  outPack      := [workSlots[4], workSlots[6], workSlots[3], workSlots[5], quadLbl];
+  workSlots    := 0;
+  return outPack;
+END;
+
+pl_dual_ang() :=
+BEGIN
+  local argValues, radVal, isDegMode;
+  approx_mode := 0;
+  argValues := args;
+  radVal    := argValues[2];
+  isDegMode := 0;
+  if size(argValues) >= 3 then isDegMode := argValues[3]; end;
+  if type(radVal) == DOM_STRING then return radVal; end;
+  if isDegMode == 1 then
+    return cat("@V@", pl_deg(radVal), "    (", pl_fmt(radVal), " rad)");
+  end;
+  return cat("@V@", pl_fmt(radVal), "    (", pl_deg(radVal), ")");
+END;
+
+// Parses scalar/complex/angle input safely (Supports °, pi, cis, exp(i*θ), a + bi)
+pl_parse_val() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, parsedV, opName;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  if type(rawIn) == DOM_INT or type(rawIn) == DOM_RAT or type(rawIn) == DOM_FLOAT then
+    return ts_ex(rawIn);
+  end;
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+  cleanS  := ts_swap_all(cleanS, "°", "*(pi/180)");
+  cleanS  := ts_swap_all(cleanS, "e^(", "exp(");
+  cleanS  := ts_norm_str(cleanS);
+  parsedV := ts_ex(expr(cleanS));
+  if has(parsedV, expr("e")) == 1 then parsedV := subst(parsedV, expr("e") = exp(1)); end;
+  approx_mode := 0;
+  return parsedV;
+END;
+
+// Parses polar angle input into [radVal, isDegFlag]
+pl_parse_ang() :=
+BEGIN
+  local argValues, rawIn, rawStr, valEx;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  rawStr    := cat("", rawIn);
+  if inString(rawStr, "°") > 0 then
+    valEx := pl_parse_val(rawIn);
+    return [valEx, 1];
+  end;
+  valEx := pl_parse_val(rawIn);
+  if pl_has_pi(rawIn) == 1 then
+    return [valEx, 0];
+  end;
+  if type(valEx) == DOM_INT or type(valEx) == DOM_RAT or type(valEx) == DOM_FLOAT then
+    if ts_sgn(abs(valEx) - 7) >= 0 then
+      return [ratnormal((valEx * pi) / 180), 1];
+    end;
+  end;
+  return [valEx, 0];
+END;
+
+// Folds radian angle modulo 2*pi into [0, 2*pi)
+pl_mod_2pi() :=
+BEGIN
+  local argValues, radIn, degEq, windK, cotDeg;
+  approx_mode := 0;
+  argValues := args;
+  radIn     := argValues[2];
+  degEq     := normal((radIn * 180) / pi);
+  if type(degEq) == DOM_INT or type(degEq) == DOM_RAT then
+    windK  := floor(degEq / 360);
+    cotDeg := ratnormal(degEq - 360 * windK);
+    while ts_sgn(cotDeg) == -1 do cotDeg := ratnormal(cotDeg + 360); end;
+    while ts_sgn(cotDeg - 360) >= 0 do cotDeg := ratnormal(cotDeg - 360); end;
+    return ratnormal((cotDeg * pi) / 180);
+  end;
+  approx_mode := 1;
+  windK := exact(round(floor(evalf(radIn / (2.0 * pi)))));
+  approx_mode := 0;
+  return normal(radIn - 2 * pi * windK);
+END;
+
+// Formats complex polar string r(cos(θ) + i·sin(θ)) using @j@ and exact deg/rad
+pl_fmt_cis() :=
+BEGIN
+  local argValues, modR, angRad, isDeg, angS, modS;
+  approx_mode := 0;
+  argValues := args;
+  modR      := argValues[2];
+  angRad    := argValues[3];
+  isDeg     := 0;
+  if size(argValues) >= 4 then isDeg := argValues[4]; end;
+
+  if isDeg == 1 then angS := pl_deg(angRad); else angS := pl_fmt(angRad); end;
+  modS := pl_fmt(modR);
+  if modS == "1" then
+    return cat("cos(", angS, ") + @j@·sin(", angS, ")");
+  end;
+  if inString(modS, "@Q@") > 0 then
+    return cat(modS, " · (cos(", angS, ") + @j@·sin(", angS, "))");
+  end;
+  return cat(modS, "(cos(", angS, ") + @j@·sin(", angS, "))");
+END;
+
+// Formats complex exponential string r·e^(iθ) using compact superscript
+pl_fmt_cexp() :=
+BEGIN
+  local argValues, modR, angRad, isDeg, angS, modS;
+  approx_mode := 0;
+  argValues := args;
+  modR      := argValues[2];
+  angRad    := argValues[3];
+  isDeg     := 0;
+  if size(argValues) >= 4 then isDeg := argValues[4]; end;
+
+  if isDeg == 1 then
+    angS := pl_deg(angRad);
+  else
+    angS := pl_flat(angRad);
+  end;
+  modS := pl_fmt(modR);
+  if ts_is0(angRad) == 1 then return modS; end;
+  if modS == "1" then
+    return cat("e^(@j@", angS, ")");
+  end;
+  return cat(modS, "·e^(@j@", angS, ")");
+END;
+
+//=============================================================================
+//  2. Polar <-> Rectangular Point Converter & All 4 Alternate Pairs
+//=============================================================================
+pl_point_suite() :=
+BEGIN
+  local argValues, isPolarIn, rIn, angPack, thetaIn, isDegIn;
+  local xExact, yExact, rPos, thetaPos, thetaPrin, alt1Ang;
+  local alt2Ang, alt3Ang, alt4Ang, quadInfo, cardRows, topBan;
+  local fullBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  isPolarIn := argValues[4];
+
+  if isPolarIn == 1 then
+    rIn     := pl_parse_val(argValues[2]);
+    angPack := pl_parse_ang(argValues[3]);
+    thetaIn := angPack[1];
+    isDegIn := angPack[2];
+    xExact  := pl_rat(rIn * pl_trig(2, thetaIn));
+    yExact  := pl_rat(rIn * pl_trig(1, thetaIn));
+  else
+    xExact  := pl_parse_val(argValues[2]);
+    yExact  := pl_parse_val(argValues[3]);
+    isDegIn := 0;
+    rIn     := pl_rat(sqrt(ratnormal(xExact^2 + yExact^2)));
+    angPack := pl_atan2_pair(xExact, yExact);
+    thetaIn := angPack[1];
+  end;
+
+  rPos      := pl_rat(abs(rIn));
+  angPack   := pl_atan2_pair(xExact, yExact);
+  thetaPos  := angPack[1];
+  thetaPrin := angPack[2];
+
+  alt1Ang  := thetaPos;
+  alt2Ang  := normal(thetaPos - 2 * pi);
+  alt3Ang  := pl_mod_2pi(thetaPos + pi);
+  alt4Ang  := normal(alt3Ang - 2 * pi);
+  quadInfo := pl_cot_ref(thetaPos);
+
+  if isPolarIn == 1 then
+    if isDegIn == 1 then
+      fullBan := cat("(r, θ) = (", pl_flat(rIn), ", ", pl_deg(thetaIn), ")");
+    else
+      fullBan := cat("(r, θ) = (", pl_flat(rIn), ", ", pl_flat(thetaIn), ")");
+    end;
+  else
+    fullBan := cat("(x, y) = (", pl_flat(xExact), ", ", pl_flat(yExact), ")");
+  end;
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "POLAR COORDS"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Point:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Rectangular @S@(x, y)@S@:", pl_vcard({xExact, yExact}), cat("@B@@L@@N@@M@6-Dec {x, y}: ", ui_fmt_brace(pl_dec6({xExact, yExact})), "@L@@b@@L@@N@@M@Model:  x = r·cos(θ),  y = r·sin(θ)"), quadInfo[5]));
+  cardRows := cat(cardRows, ui_row("2. Polar @S@r > 0, θ ∈ [0, 2π)@S@:", cat("@V@{@g@", pl_fmt(rPos), "@,@", pl_fmt(thetaPos), "@g@}"), cat("@B@@L@@N@@M@Deg Form: {", pl_fmt(rPos), "@,@", pl_deg(thetaPos), "}  |  6-Dec: ", ui_fmt_brace(pl_dec6({rPos, thetaPos}))), "Primary [0, 2π)"));
+  cardRows := cat(cardRows, ui_row("3. Polar @S@r > 0, θ ∈ (-π, π]@S@:", cat("@V@{@g@", pl_fmt(rPos), "@,@", pl_fmt(thetaPrin), "@g@}"), cat("@B@@L@@N@@M@Deg Form: {", pl_fmt(rPos), "@,@", pl_deg(thetaPrin), "}@L@@b@@L@@N@@M@Model:  r = √(x^2 + y^2),  tan(θ) = @Q@y@D@x@Q@"), "Principal (-π, π]"));
+  cardRows := cat(cardRows, ui_row("4. Cartesian Plot Point @S@{x, y}@S@:", pl_pts_card({{xExact, yExact}}), "@B@@L@@N@@M@Tap yellow point to save {x, y} to M1-M9!", "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#1. ALL 4 POLAR PAIRS ON [-2π, 2π)", "", "", "ALTERNATE PAIRS"));
+  cardRows := cat(cardRows, ui_row("r > 0 @S@with θ ≥ 0@S@:", cat("@V@{@g@", pl_fmt(rPos), "@,@", pl_fmt(alt1Ang), "@g@}"), cat("@B@@L@@N@@M@Deg: {", pl_fmt(rPos), "@,@", pl_deg(alt1Ang), "}    (r > 0,  0 ≤ θ < 2π)"), "Pair 1 (+r, +θ)"));
+  cardRows := cat(cardRows, ui_row("r > 0 @S@with θ < 0@S@:", cat("@V@{@g@", pl_fmt(rPos), "@,@", pl_fmt(alt2Ang), "@g@}"), cat("@B@@L@@N@@M@Deg: {", pl_fmt(rPos), "@,@", pl_deg(alt2Ang), "}    (Subtract 2π / 360°)"), "Pair 2 (+r, -θ)"));
+  cardRows := cat(cardRows, ui_row("r < 0 @S@with θ ≥ 0@S@:", cat("@V@{@g@", pl_fmt(-rPos), "@,@", pl_fmt(alt3Ang), "@g@}"), cat("@B@@L@@N@@M@Deg: {", pl_fmt(-rPos), "@,@", pl_deg(alt3Ang), "}    (Opposite Ray θ + π)"), "Pair 3 (-r, +θ)"));
+  cardRows := cat(cardRows, ui_row("r < 0 @S@with θ < 0@S@:", cat("@V@{@g@", pl_fmt(-rPos), "@,@", pl_fmt(alt4Ang), "@g@}"), cat("@B@@L@@N@@M@Deg: {", pl_fmt(-rPos), "@,@", pl_deg(alt4Ang), "}    (Opposite Ray θ - π)"), "Pair 4 (-r, -θ)"));
+
+  cardRows := cat(cardRows, ui_row("#2. QUADRANT & GENERAL GENERATORS", "", "", "INFINITE PAIRS"));
+  cardRows := cat(cardRows, ui_row("General Same-Ray Formula @S@(+r)@S@:", cat("@F@(", pl_fmt(rPos), ", ", pl_fmt(thetaPos), " + 2kπ)"), "@B@@L@@N@@M@Holds for every integer -∞ < k < ∞", "r > 0 Family"));
+  cardRows := cat(cardRows, ui_row("General Reflected-Ray Formula @S@(-r)@S@:", cat("@F@(", pl_fmt(-rPos), ", ", pl_fmt(thetaPos), " + (2k + 1)π)"), "@B@@L@@N@@M@Negating r reflects across the Pole (Origin)", "r < 0 Family"));
+  cardRows := cat(cardRows, ui_row("Quadrant & Reference Angle:", cat("@V@", quadInfo[5]), cat("@B@@L@@N@@M@Ref: ", pl_fmt(quadInfo[2]), " rad  (", pl_deg(quadInfo[2]), ")"), "Location"));
+
+  cardRows := cat(cardRows, ui_row("#3. CONVERSION FORMULAS", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Polar -> Rectangular:", "@M@x = r·cos(θ),    y = r·sin(θ)", "@B@@L@@N@@M@Exact values use unit-circle ratios of θ", "(r, θ) -> (x, y)"));
+  cardRows := cat(cardRows, ui_row("Rectangular -> Polar:", "@M@r^2 = x^2 + y^2,    tan(θ) = @Q@y@D@x@Q@  (x ≠ 0)", "@B@@L@@N@@M@Q2 & Q3 require θ = π + tan⁻¹(@Q@y@D@x@Q@)!", "(x, y) -> (r, θ)"));
+
+  approx_mode := 0;
+  return ui_out(cardRows, "POLAR COORDS SUITE", "1:MML", "2:4PAIR", "3:GEN", "4:RULE", "pl_fml");
+END;
+
+//=============================================================================
+//  3. Equation Transforms, Exact coeff() Polar->Rect, Classifier & 2-Col Table
+//=============================================================================
+
+// Completes the square on x^2 + y^2 + Dx + Ey + F = 0 -> (x - h)^2 + (y - k)^2 = R^2
+pl_complete_circle() :=
+BEGIN
+  local argValues, polyEx, expEx, degX, degY, cXX;
+  local cYY, cXY, remEx, dVal, eVal, fVal;
+  local hVal, kVal, rSq, lhsS;
+  approx_mode := 0;
+  argValues := args;
+  expEx     := expand(argValues[2]);
+  if has(expEx, r) == 1 or has(expEx, rvar) == 1 or pl_has_trig(expEx) == 1 then
+    return [0, "", ""];
+  end;
+  degX := degree(expEx, x);
+  degY := degree(expEx, y);
+  if degX != 2 or degY != 2 then return [0, "", ""]; end;
+
+  cXX := ratnormal(subst(diff(expEx, x, 2), [x = 0, y = 0]) / 2);
+  cYY := ratnormal(subst(diff(expEx, y, 2), [x = 0, y = 0]) / 2);
+  cXY := ratnormal(subst(diff(diff(expEx, x), y), [x = 0, y = 0]));
+  if ts_is0(cXX) == 1 or ts_is0(cXX - cYY) == 0 or ts_is0(cXY) == 0 then
+    return [0, "", ""];
+  end;
+
+  polyEx := expand(normal(expEx / cXX));
+  remEx  := expand(polyEx - x^2 - y^2);
+  if degree(remEx, x) > 1 or degree(remEx, y) > 1 then return [0, "", ""]; end;
+
+  dVal := ratnormal(subst(diff(remEx, x), [x = 0, y = 0]));
+  eVal := ratnormal(subst(diff(remEx, y), [x = 0, y = 0]));
+  fVal := ratnormal(subst(remEx, [x = 0, y = 0]));
+  hVal := ratnormal(-dVal / 2);
+  kVal := ratnormal(-eVal / 2);
+  rSq  := ratnormal(hVal^2 + kVal^2 - fVal);
+  if ts_sgn(rSq) <= 0 then return [0, "", ""]; end;
+
+  if ts_is0(hVal) == 1 then
+    lhsS := "x^2";
+  else
+    if ts_sgn(hVal) == 1 then lhsS := cat("(x - ", pl_fmt(hVal), ")^2");
+    else lhsS := cat("(x + ", pl_fmt(-hVal), ")^2"); end;
+  end;
+
+  if ts_is0(kVal) == 1 then
+    lhsS := cat(lhsS, " + y^2");
+  else
+    if ts_sgn(kVal) == 1 then lhsS := cat(lhsS, " + (y - ", pl_fmt(kVal), ")^2");
+    else lhsS := cat(lhsS, " + (y + ", pl_fmt(-kVal), ")^2"); end;
+  end;
+
+  return [1, cat(lhsS, " = ", pl_fmt(rSq)), cat("Circle - Center {", pl_fmt(hVal), "@,@", pl_fmt(kVal), "},  Radius R = ", pl_fmt(pl_rat(sqrt(rSq))))];
+END;
+
+// Exact coeff()-based even/odd rvar elimination -> [rectPolyZero, cleanEqStr, isEvenOnly]
+pl_elim_r() :=
+BEGIN
+  local argValues, rExpr, fullEx, polyR, degR, kIdx;
+  local cTerm, evenS, oddS, oddS2, evenXY, oddXY;
+  local degS, leadO, oddDisp, evenDisp, cXX, cYY;
+  local gVal, baseE, cSq, isHomQuad;
+
+  approx_mode := 0;
+  purge(rvar); purge(svar); purge(uvar); purge(vvar);
+  argValues := args;
+  rExpr     := argValues[2];
+
+  if has(rExpr, x) == 0 then
+    evenXY := expand(x^2 + y^2 - rExpr^2);
+    return [evenXY, cat("x^2 + y^2 = ", pl_fmt(ratnormal(rExpr^2))), 1];
+  end;
+
+  fullEx := comDenom(tan2sincos(texpand(rExpr)));
+  polyR  := expand(numer(comDenom(rvar * denom(fullEx) - numer(fullEx))));
+  polyR  := normal(subst(polyR, [cos(x) = uvar / rvar, sin(x) = vvar / rvar]));
+  polyR  := expand(numer(polyR));
+
+  degR  := degree(polyR, rvar);
+  evenS := 0;
+  oddS  := 0;
+  for kIdx from 0 to degR do
+    cTerm := coeff(polyR, rvar, kIdx);
+    if ts_is0(cTerm) == 0 then
+      if irem(kIdx, 2) == 0 then
+        evenS := evenS + cTerm * (svar ^ iquo(kIdx, 2));
+      else
+        oddS  := oddS + cTerm * (svar ^ iquo(kIdx, 2));
+      end;
+    end;
+  end;
+
+  if ts_is0(oddS) == 1 then
+    evenXY := expand(subst(evenS, [svar = x^2 + y^2, uvar = x, vvar = y]));
+    purge(rvar); purge(svar); purge(uvar); purge(vvar);
+    return [evenXY, cat(pl_fmt(evenXY), " = 0"), 1];
+  end;
+
+  oddS2  := expand((oddS^2) * svar);
+  evenXY := expand(subst(evenS, [svar = x^2 + y^2, uvar = x, vvar = y]));
+  oddXY  := expand(subst(oddS2, [svar = x^2 + y^2, uvar = x, vvar = y]));
+
+  // Pull out pure integer factor on homogeneous quadratics
+  baseE := evenXY;
+  cSq   := 1;
+  isHomQuad := 0;
+  if degree(evenXY, x) == 2 then
+    if degree(evenXY, y) == 2 then
+      if ts_is0(subst(evenXY, [x = 0, y = 0])) == 1 then
+        if ts_is0(subst(diff(evenXY, x), [x = 0, y = 0])) == 1 then
+          if ts_is0(subst(diff(evenXY, y), [x = 0, y = 0])) == 1 then
+            isHomQuad := 1;
+          end;
+        end;
+      end;
+    end;
+  end;
+  if isHomQuad == 1 then
+    cXX := ratnormal(subst(diff(evenXY, x, 2), [x = 0, y = 0]) / 2);
+    cYY := ratnormal(subst(diff(evenXY, y, 2), [x = 0, y = 0]) / 2);
+    if type(cXX) == DOM_INT then
+      if type(cYY) == DOM_INT then
+        gVal := igcd(abs(cXX), abs(cYY));
+        if gVal > 1 then
+          if cXX < 0 then baseE := expand(normal(evenXY / (-gVal)));
+          else baseE := expand(normal(evenXY / gVal)); end;
+          cSq := gVal^2;
+        else
+          if cXX < 0 then baseE := expand(-evenXY); end;
+        end;
+      end;
+    end;
+  end;
+
+  if ts_is0(cSq - 1) == 1 then
+    evenDisp := cat("(", pl_fmt(baseE), ")^2");
+  else
+    evenDisp := cat(pl_fmt(cSq), "(", pl_fmt(baseE), ")^2");
+  end;
+
+  // Format oddS2 cleanly when it is a pure power c * (x^2 + y^2)^k
+  oddDisp := pl_fmt(oddXY);
+  if has(oddS2, uvar) == 0 and has(oddS2, vvar) == 0 then
+    degS  := degree(oddS2, svar);
+    leadO := coeff(oddS2, svar, degS);
+    if ts_is0(expand(oddS2 - leadO * (svar ^ degS))) == 1 then
+      if degS == 1 then
+        if ts_is0(leadO - 1) == 1 then oddDisp := "x^2 + y^2";
+        else oddDisp := cat(pl_fmt(leadO), "(x^2 + y^2)"); end;
+      else
+        if ts_is0(leadO - 1) == 1 then oddDisp := cat("(x^2 + y^2)^", fmt_num(degS));
+        else oddDisp := cat(pl_fmt(leadO), "(x^2 + y^2)^", fmt_num(degS)); end;
+      end;
+    end;
+  end;
+
+  purge(rvar); purge(svar); purge(uvar); purge(vvar);
+  if degree(oddXY, x) > degree(expand(evenXY^2), x) then
+    return [expand(oddXY - evenXY^2), cat(oddDisp, " = ", evenDisp), 0];
+  end;
+  return [expand(evenXY^2 - oddXY), cat(evenDisp, " = ", oddDisp), 0];
+END;
+
+// Classifies r = f(θ) into standard polar curve family
+pl_classify_polar() :=
+BEGIN
+  local argValues, rExpr, val0, valPi, valPi2, val3Pi2;
+  local aPart, bPart, ratioAB, idxN, testAmp;
+  approx_mode := 0;
+  argValues := args;
+  rExpr     := argValues[2];
+
+  if has(rExpr, x) == 0 then
+    return ["Circle Centered at Pole", cat("Radius |r| = ", pl_fmt(abs(rExpr)), ",  Center {0@,@0}")];
+  end;
+
+  if pl_has_trig(rExpr) == 0 then
+    if degree(expand(rExpr), x) == 1 then
+      return ["Spiral of Archimedes", "Unbounded spiral r = a·θ + b  (Passes Pole when r = 0)"];
+    end;
+  end;
+
+  if ts_is0(simplify(rExpr * cos(x) - subst(rExpr * cos(x), x = 0))) == 1 then
+    if has(simplify(rExpr * cos(x)), x) == 0 then
+      return ["Vertical Line", cat("x = ", pl_fmt(simplify(rExpr * cos(x))), "  (Perpendicular to Polar Axis)")];
+    end;
+  end;
+  if ts_is0(simplify(rExpr * sin(x) - subst(rExpr * sin(x), x = pi / 2))) == 1 then
+    if has(simplify(rExpr * sin(x)), x) == 0 then
+      return ["Horizontal Line", cat("y = ", pl_fmt(simplify(rExpr * sin(x))), "  (Parallel to Polar Axis)")];
+    end;
+  end;
+
+  val0    := simplify(subst(rExpr, x = 0));
+  valPi   := simplify(subst(rExpr, x = pi));
+  valPi2  := simplify(subst(rExpr, x = pi / 2));
+  val3Pi2 := simplify(subst(rExpr, x = (3 * pi) / 2));
+
+  if has(val0, x) == 0 and has(valPi, x) == 0 and has(valPi2, x) == 0 then
+    aPart := ratnormal((val0 + valPi) / 2);
+    bPart := ratnormal((val0 - valPi) / 2);
+    if ts_is0(bPart) == 0 then
+      if ts_is0(simplify(rExpr - (aPart + bPart * cos(x)))) == 1 then
+        if ts_is0(aPart) == 1 then
+          return ["Circle Passing Through Pole", cat("Center {", pl_fmt(ratnormal(bPart / 2)), "@,@0},  Diameter |2a| = ", pl_fmt(abs(bPart)))];
+        end;
+        ratioAB := ratnormal(abs(aPart / bPart));
+        if ts_is0(ratioAB - 1) == 1 then
+          return ["Cardioid (Heart-Shaped, a/b = 1)", "Passes through Pole (0, 0)  |  Polar Axis Symmetry"];
+        end;
+        if ts_sgn(1 - ratioAB) == 1 then
+          return ["Limacon WITH Inner Loop (a/b < 1)", cat("Max |r| = ", pl_fmt(abs(aPart) + abs(bPart)), ",  Inner Loop |r| = ", pl_fmt(abs(bPart) - abs(aPart)))];
+        end;
+        if ts_sgn(2 - ratioAB) == 1 then
+          return ["Dimpled Limacon (1 < a/b < 2)", "No Inner Loop, Does Not Pass Through Pole"];
+        end;
+        return ["Convex Limacon (a/b ≥ 2)", "No Inner Loop and No Dimple  |  Polar Axis Symmetry"];
+      end;
+    end;
+
+    aPart := ratnormal((valPi2 + val3Pi2) / 2);
+    bPart := ratnormal((valPi2 - val3Pi2) / 2);
+    if ts_is0(bPart) == 0 then
+      if ts_is0(simplify(rExpr - (aPart + bPart * sin(x)))) == 1 then
+        if ts_is0(aPart) == 1 then
+          return ["Circle Passing Through Pole", cat("Center {0@,@", pl_fmt(ratnormal(bPart / 2)), "},  Diameter |2a| = ", pl_fmt(abs(bPart)))];
+        end;
+        ratioAB := ratnormal(abs(aPart / bPart));
+        if ts_is0(ratioAB - 1) == 1 then
+          return ["Cardioid (Heart-Shaped, a/b = 1)", "Passes through Pole (0, 0)  |  Line θ = π/2 Symmetry"];
+        end;
+        if ts_sgn(1 - ratioAB) == 1 then
+          return ["Limacon WITH Inner Loop (a/b < 1)", cat("Max |r| = ", pl_fmt(abs(aPart) + abs(bPart)), ",  Inner Loop |r| = ", pl_fmt(abs(bPart) - abs(aPart)))];
+        end;
+        if ts_sgn(2 - ratioAB) == 1 then
+          return ["Dimpled Limacon (1 < a/b < 2)", "No Inner Loop, Does Not Pass Through Pole"];
+        end;
+        return ["Convex Limacon (a/b ≥ 2)", "No Inner Loop and No Dimple  |  Line θ = π/2 Symmetry"];
+      end;
+    end;
+  end;
+
+  for idxN from 2 to 8 do
+    testAmp := simplify(subst(rExpr, x = 0));
+    if ts_is0(testAmp) == 0 and has(testAmp, x) == 0 then
+      if ts_is0(simplify(rExpr - testAmp * cos(idxN * x))) == 1 then
+        if irem(idxN, 2) == 0 then
+          return [cat("Rose Curve (", fmt_num(2 * idxN), " Petals, n = ", fmt_num(idxN), " Even)"), cat("Petal Length |a| = ", pl_fmt(abs(testAmp)), "  |  2n = ", fmt_num(2 * idxN), " Petals")];
+        end;
+        return [cat("Rose Curve (", fmt_num(idxN), " Petals, n = ", fmt_num(idxN), " Odd)"), cat("Petal Length |a| = ", pl_fmt(abs(testAmp)), "  |  n = ", fmt_num(idxN), " Petals")];
+      end;
+    end;
+    testAmp := simplify(subst(rExpr, x = pi / (2 * idxN)));
+    if ts_is0(testAmp) == 0 and has(testAmp, x) == 0 then
+      if ts_is0(simplify(rExpr - testAmp * sin(idxN * x))) == 1 then
+        if irem(idxN, 2) == 0 then
+          return [cat("Rose Curve (", fmt_num(2 * idxN), " Petals, n = ", fmt_num(idxN), " Even)"), cat("Petal Length |a| = ", pl_fmt(abs(testAmp)), "  |  2n = ", fmt_num(2 * idxN), " Petals")];
+        end;
+        return [cat("Rose Curve (", fmt_num(idxN), " Petals, n = ", fmt_num(idxN), " Odd)"), cat("Petal Length |a| = ", pl_fmt(abs(testAmp)), "  |  n = ", fmt_num(idxN), " Petals")];
+      end;
+    end;
+  end;
+
+  return ["General Polar Curve r = f(θ)", "Use Symmetry & Key Angle Table on Tab 2 & Tab 3"];
+END;
+
+// Unified Polar <-> Rectangular Equation Transformer, Symmetry & 2-Col Polar Table
+pl_equation_suite() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, eqPos, lhsS;
+  local rhsS, isPolarEq, fullEx, elimPack, circPack, curveInfo;
+  local rFunc, symAxis, symY, symPole, ptsXY, tblCells;
+  local tblStr, idxK, angList, curAng, curR, curX;
+  local curY, cardRows, topBan, polFromRect, coefR2, coefR1;
+  local coefR0, opName, rawBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(r); purge(tvar);
+  argValues := args;
+  rawIn     := argValues[2];
+  rawBan    := pl_raw_disp(rawIn);
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  cleanS    := ts_swap_all(cleanS, "theta", "θ");
+  cleanS    := ts_swap_all(cleanS, "°", "*(pi/180)");
+  isPolarEq := 0;
+  if inString(cleanS, "r") > 0 or inString(cleanS, "θ") > 0 or pl_has_trig(cleanS) == 1 then
+    isPolarEq := 1;
+  end;
+
+  //---------------------------------------------------------------------------
+  //  Branch A - Rectangular -> Polar Equation Transform
+  //---------------------------------------------------------------------------
+  if isPolarEq == 0 then
+    cleanS := ts_norm_str(cleanS);
+    eqPos  := inString(cleanS, "=");
+    if eqPos > 0 then
+      lhsS   := left(cleanS, eqPos - 1);
+      rhsS   := right(cleanS, size(cleanS) - eqPos);
+      fullEx := expand(expr(lhsS) - expr(rhsS));
+    else
+      fullEx := expand(expr(cleanS));
+    end;
+
+    circPack    := pl_complete_circle(fullEx);
+    polFromRect := simplify(trigsin(expand(subst(subst(fullEx, [x = r * cos(tvar), y = r * sin(tvar)]), tvar = x))));
+    polFromRect := expand(simplify(polFromRect));
+
+    coefR2 := simplify(coeff(polFromRect, r, 2));
+    coefR1 := simplify(coeff(polFromRect, r, 1));
+    coefR0 := simplify(subst(polFromRect, r = 0));
+
+    if degree(polFromRect, r) == 2 and ts_is0(coefR0) == 1 and ts_is0(coefR2) == 0 then
+      lhsS := cat("r = ", pl_fmtv(simplify(-coefR1 / coefR2), "θ"));
+      rhsS := cat("@C@r=", ts_swap_all(cat("", simplify(-coefR1 / coefR2)), "x", "θ"), "@C@");
+    else
+      if degree(polFromRect, r) == 2 and ts_is0(coefR1) == 1 and ts_is0(coefR2) == 0 then
+        lhsS := cat("r^2 = ", pl_fmtv(simplify(-coefR0 / coefR2), "θ"));
+        rhsS := cat("@C@r^2=", ts_swap_all(cat("", simplify(-coefR0 / coefR2)), "x", "θ"), "@C@");
+      else
+        if degree(polFromRect, r) == 1 and ts_is0(coefR1) == 0 then
+          lhsS := cat("r = ", pl_fmtv(simplify(-coefR0 / coefR1), "θ"));
+          rhsS := cat("@C@r=", ts_swap_all(cat("", simplify(-coefR0 / coefR1)), "x", "θ"), "@C@");
+        else
+          lhsS := cat(pl_fmtv(polFromRect, "θ"), " = 0");
+          rhsS := cat("@C@", ts_swap_all(cat("", polFromRect), "x", "θ"), "=0@C@");
+        end;
+      end;
+    end;
+
+    topBan := rawBan;
+    if size(topBan) > 38 then topBan := "RECT -> POLAR"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(rawBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", rawBan), "", "Input"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Polar Equation @S@(in r, θ)@S@:", cat("@F@", lhsS, rhsS), "@B@@L@@N@@M@Model:  x = r·cos(θ),  y = r·sin(θ),  x^2 + y^2 = r^2", "Polar Form"));
+    cardRows := cat(cardRows, ui_row("2. Unfactored Polar Step:", cat("@F@", pl_fmtv(polFromRect, "θ"), " = 0"), "@B@@L@@N@@M@Factor out r when curve passes through Pole (c = 0)", "Step 1"));
+    if circPack[1] == 1 then
+      cardRows := cat(cardRows, ui_row("3. Rectangular Standard Form:", cat("@F@", circPack[2]), cat("@B@@L@@N@@M@", circPack[3]), "Circle"));
+    else
+      cardRows := cat(cardRows, ui_row("3. Zeroed Rectangular Form:", cat("@F@", pl_fmt(fullEx), " = 0"), "", "Given xy"));
+    end;
+
+    cardRows := cat(cardRows, ui_row("#1. EQUATION TRANSFORM IDENTITIES", "", "", "RULES"));
+    cardRows := cat(cardRows, ui_row("Core Substitutions:", "@M@x = r·cos(θ),    y = r·sin(θ),    x^2 + y^2 = r^2", "@B@@L@@N@@M@tan(θ) = @Q@y@D@x@Q@,    sec(θ) = @Q@r@D@x@Q@,    csc(θ) = @Q@r@D@y@Q@", "Rect <-> Polar"));
+
+    cardRows := cat(cardRows, ui_row("#2. ALGEBRAIC ISOLATION STEPS", "", "", "SOLVE FOR r"));
+    cardRows := cat(cardRows, ui_row("Substitution & Factoring:", "@M@Step 1 -> Replace x^2 + y^2 = r^2,  x = r·cos(θ),  y = r·sin(θ)", "@B@@L@@N@@M@Step 2 -> Collect r terms & factor out r if constant term = 0", "2-Step Method"));
+
+    cardRows := cat(cardRows, ui_row("#3. STANDARD POLAR SHAPES", "", "", "GALLERY"));
+    cardRows := cat(cardRows, ui_row("Lines & Circles in Polar:", "@M@r·cos(θ) = a  (Vertical x = a)@L@@b@@L@@N@@M@r·sin(θ) = b  (Horizontal y = b)", "@B@@L@@N@@M@r = 2a·cos(θ)  (Circle center {a, 0})@L@@b@@L@@N@@M@r = 2b·sin(θ)  (Circle center {0, b})", "Common Forms"));
+
+    purge(x); purge(y); purge(r); purge(tvar);
+    approx_mode := 0;
+    return ui_out(cardRows, "RECT -> POLAR SUITE", "1:MML", "2:RULES", "3:STEPS", "4:SHAP", "pl_fml");
+  end;
+
+  //---------------------------------------------------------------------------
+  //  Branch B - Polar Equation -> Rectangular + Curve Classifier, Symmetry & Table
+  //---------------------------------------------------------------------------
+  if left(ts_swap_all(cleanS, " ", ""), 2) == "θ=" then
+    eqPos  := inString(cleanS, "=");
+    rhsS   := right(cleanS, size(cleanS) - eqPos);
+    curAng := pl_parse_val(rhsS);
+    if ts_is0(pl_trig(2, curAng)) == 1 then
+      lhsS := "x = 0";
+      rhsS := "Vertical Line Along Y-Axis (θ = π/2)";
+      ptsXY := {{0, -2}, {0, 0}, {0, 2}};
+    else
+      curR := pl_trig(3, curAng);
+      lhsS := cat("y = ", pl_fmt(curR * x));
+      rhsS := cat("Line Through Pole  |  Slope m = tan(", pl_fmt(curAng), ") = ", pl_fmt(curR));
+      ptsXY := {{-1, pl_rat(-curR)}, {0, 0}, {1, curR}};
+    end;
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", cat("θ = ", pl_flat(curAng))));
+    cardRows := cat(cardRows, ui_row("1. Rectangular Equation:", cat("@F@", lhsS), cat("@B@@L@@N@@M@", rhsS, "@L@@b@@L@@N@@M@Model:  y = x·tan(θ)"), "Line Thru Pole"));
+    cardRows := cat(cardRows, ui_row("2. Angle Value:", pl_dual_ang(curAng, 0), "@B@@L@@N@@M@All points (r, θ) with -∞ < r < ∞ lie on this line", "Constant θ"));
+    cardRows := cat(cardRows, ui_row("#1. SYMMETRY TESTS", "", "", "POLE SYMMETRY"));
+    cardRows := cat(cardRows, ui_row("Symmetry About Pole:", "VERIFIED    (Symmetric About Pole Origin)", "@B@@L@@N@@M@Replacing r with -r yields the exact same line!", "Origin Sym"));
+    cardRows := cat(cardRows, ui_row("#2. SAMPLE LINE POINTS", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("3 Points on Line:", pl_pts_card(ptsXY, "Pt "), "", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("#3. POLAR LINE RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Constant-Angle Line Rule:", "@M@θ = α -> Line through Origin with slope m = tan(α)", "@B@@L@@N@@M@Vertical line x = 0 occurs when θ = π/2 + kπ", "Core Rules"));
+    purge(x); purge(y); purge(r);
+    return ui_out(cardRows, "POLAR LINE SUITE", "1:MML", "2:SYM", "3:PTS", "4:RULE", "pl_fml");
+  end;
+
+  if left(ts_swap_all(cleanS, " ", ""), 4) == "r^2=" or left(ts_swap_all(cleanS, " ", ""), 3) == "r²=" then
+    eqPos  := inString(cleanS, "=");
+    rhsS   := ts_swap_all(right(cleanS, size(cleanS) - eqPos), "θ", "x");
+    rhsS   := ts_norm_str(rhsS);
+    rFunc  := expr(rhsS);
+    fullEx := simplify(texpand(rFunc));
+    fullEx := expand(subst(fullEx * r^2, [cos(x) = x / r, sin(x) = y / r]));
+    fullEx := simplify(subst(fullEx, r^2 = x^2 + y^2));
+    topBan := rawBan;
+    if size(topBan) > 38 then topBan := "LEMNISCATE"; end;
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(rawBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", rawBan), "", "Input"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Curve Family:", "@V@Lemniscate (Propeller / Figure-8 Curve)", "@B@@L@@N@@M@Model:  r^2 = a^2·cos(2θ)  or  r^2 = a^2·sin(2θ)", "Figure-8"));
+    cardRows := cat(cardRows, ui_row("2. Rectangular Equation:", cat("@F@(x^2 + y^2)^2 = ", pl_fmt(fullEx)), "@B@@L@@N@@M@Multiply by r^2, use cos(2θ) = cos^2(θ) - sin^2(θ)", "Cartesian Eq"));
+    cardRows := cat(cardRows, ui_row("#1. SYMMETRY TESTS", "", "", "SYMMETRY"));
+    cardRows := cat(cardRows, ui_row("Pole & Axis Symmetries:", "VERIFIED    (r -> -r leaves r^2 unchanged!)", "@B@@L@@N@@M@cos(2θ) Lemniscate has ALL 3 Symmetries (Axis, π/2, Pole)", "Pole Sym"));
+    cardRows := cat(cardRows, ui_row("#2. LOOP ORIENTATION & DOMAIN", "", "", "LOOPS"));
+    cardRows := cat(cardRows, ui_row("Real-r Domain Condition:", "@M@Requires RHS ≥ 0 so r = ±√(RHS) is real", "@B@@L@@N@@M@cos(2θ) loops along X-axis  |  sin(2θ) loops along y = x", "2 Loops"));
+    cardRows := cat(cardRows, ui_row("#3. LEMNISCATE RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Standard Lemniscate Forms:", "@M@r^2 = a^2·cos(2θ) -> Max radius |a| at θ = 0, π", "@B@@L@@N@@M@r^2 = a^2·sin(2θ) -> Max radius |a| at θ = π/4, 5π/4", "Core Rules"));
+    purge(x); purge(y); purge(r);
+    return ui_out(cardRows, "LEMNISCATE SUITE", "1:MML", "2:SYM", "3:LOOP", "4:RULE", "pl_fml");
+  end;
+
+  // Standard Polar Equation r = f(θ) or F(r, θ) = 0
+  eqPos := inString(cleanS, "=");
+  if eqPos > 0 then
+    lhsS := ts_norm_str(ts_swap_all(left(cleanS, eqPos - 1), "θ", "x"));
+    rhsS := ts_norm_str(ts_swap_all(right(cleanS, size(cleanS) - eqPos), "θ", "x"));
+    if lhsS == "r" then
+      rFunc := expr(rhsS);
+    else
+      fullEx := solve(expr(lhsS) = expr(rhsS), r);
+      if size(fullEx) > 0 then rFunc := fullEx[size(fullEx)]; else rFunc := expr(rhsS); end;
+    end;
+  else
+    rFunc := expr(ts_norm_str(ts_swap_all(cleanS, "θ", "x")));
+  end;
+
+  curveInfo := pl_classify_polar(rFunc);
+  elimPack  := pl_elim_r(rFunc);
+  circPack  := [0, "", ""];
+  if elimPack[3] == 1 then
+    circPack := pl_complete_circle(elimPack[1]);
+  end;
+
+  // Three Algebraic Polar Symmetry Tests
+  if ts_is0(simplify(subst(rFunc, x = -x) - rFunc)) == 1 then
+    symAxis := "VERIFIED    (f(-θ) = f(θ) Passes Direct Test)";
+  else
+    if ts_is0(simplify(subst(rFunc, x = pi - x) + rFunc)) == 1 then
+      symAxis := "VERIFIED    (Passes Alternate -r = f(π - θ) Test)";
+    else
+      symAxis := "Inconclusive    (Fails θ -> -θ Sufficient Test)";
+    end;
+  end;
+
+  if ts_is0(simplify(subst(rFunc, x = pi - x) - rFunc)) == 1 then
+    symY := "VERIFIED    (f(π - θ) = f(θ) Passes Direct Test)";
+  else
+    if ts_is0(simplify(subst(rFunc, x = -x) + rFunc)) == 1 then
+      symY := "VERIFIED    (Passes Alternate -r = f(-θ) Test)";
+    else
+      symY := "Inconclusive    (Fails θ -> π - θ Sufficient Test)";
+    end;
+  end;
+
+  symPole := "Inconclusive    (Fails r -> -r / θ -> θ + π Test)";
+  if ts_is0(simplify(subst(rFunc, x = x + pi) - rFunc)) == 1 then
+    symPole := "VERIFIED    (f(θ + π) = f(θ) Passes Pole Test)";
+  else
+    if has(rFunc, x) == 0 then
+      symPole := "VERIFIED    (Circle Centered at Pole)";
+    else
+      if inString(curveInfo[1], "Rose Curve") > 0 then
+        if inString(curveInfo[1], "Even") > 0 then
+          symPole := "VERIFIED    (Even-n Rose Has Geometric Pole Symmetry)";
+        end;
+      end;
+    end;
+  end;
+
+  // Key Polar Table (2-Col Pairs so θ = 270° Never Clips!) & Cartesian {x, y} Matrix
+  fullEx   := comDenom(tan2sincos(texpand(rFunc)));
+  angList  := {0, pi / 6, pi / 3, pi / 2, (2 * pi) / 3, pi, (3 * pi) / 2};
+  ptsXY    := {};
+  tblCells := {};
+  for idxK from 1 to size(angList) do
+    curAng := angList[idxK];
+    if ts_is0(subst(denom(fullEx), x = curAng)) == 0 then
+      curR     := pl_rat(simplify(subst(rFunc, x = curAng)));
+      curX     := pl_dec6(curR * cos(curAng));
+      curY     := pl_dec6(curR * sin(curAng));
+      ptsXY    := append(ptsXY, {curX, curY});
+      tblCells := append(tblCells, cat("θ = ", pl_deg(curAng), ": @V@r = ", pl_fmt(curR)));
+    end;
+  end;
+
+  tblStr := "";
+  idxK   := 1;
+  while idxK <= size(tblCells) do
+    if (idxK + 1) <= size(tblCells) then
+      lhsS := cat(tblCells[idxK], ";;@G@", tblCells[idxK + 1]);
+    else
+      lhsS := tblCells[idxK];
+    end;
+    if tblStr == "" then
+      tblStr := lhsS;
+    else
+      tblStr := cat(tblStr, "@L@@b@@L@@N@", lhsS);
+    end;
+    idxK := idxK + 2;
+  end;
+
+  topBan := rawBan;
+  if size(topBan) > 38 then topBan := cat("r = ", pl_flat(pl_fmtv(rFunc, "θ"))); end;
+  if size(topBan) > 38 then topBan := "POLAR CURVE"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(rawBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", rawBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Curve Identification:", pl_vcard(curveInfo[1]), cat("@B@@L@@N@@M@", curveInfo[2]), "Graph Shape"));
+  if circPack[1] == 1 then
+    cardRows := cat(cardRows, ui_row("2. Rectangular Equation:", cat("@F@", circPack[2]), cat("@B@@L@@N@@M@", circPack[3], "@L@@b@@L@@N@@M@Model:  (x - h)^2 + (y - k)^2 = R^2"), "Completed Sq"));
+  else
+    cardRows := cat(cardRows, ui_row("2. Rectangular Equation:", cat("@F@", elimPack[2]), "@B@@L@@N@@M@Model:  r^2 = x^2 + y^2,  x = r·cos(θ),  y = r·sin(θ)", "Cartesian Eq"));
+  end;
+  cardRows := cat(cardRows, ui_row("3. Polar Axis Symmetry @S@(X-Axis)@S@:", symAxis, "@B@@L@@N@@M@Test -> Replace θ with -θ  (cos(-θ) = cos(θ))", "X-Axis Sym"));
+  cardRows := cat(cardRows, ui_row("4. Line θ = π/2 & Pole Symmetry:", cat("Line θ = π/2: ", symY), cat("@B@@L@@N@Pole (Origin): ", symPole), "Y-Axis & Pole"));
+
+  cardRows := cat(cardRows, ui_row("#1. POLAR TABLE (r AT KEY ANGLES)", "", "", "KEY ANGLES"));
+  cardRows := cat(cardRows, ui_row("Exact r = f(θ) Evaluations:", tblStr, "", "Table r(θ)"));
+
+  cardRows := cat(cardRows, ui_row("#2. CARTESIAN PLOT POINTS {x, y}", "", "", "PLOT MATRIX"));
+  cardRows := cat(cardRows, ui_row("6-Dec {r·cos(θ), r·sin(θ)} Matrix:", pl_pts_card(ptsXY), "@B@@L@@N@@M@Tap card to store coordinate matrix into M1-M9", "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#3. POLAR CURVE GALLERY", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Circles & Limacons @S@(r = a ± b·trig)@S@:", "@M@Circles -> r = 2a·cos(θ) (on X)  |  r = 2a·sin(θ) (on Y)", "@B@@L@@N@@M@a/b = 1 -> Cardioid@L@@b@@L@@N@@M@a/b < 1 -> Inner Loop  |  a/b > 1 -> Dimpled / Convex", "a / b Ratio"));
+  cardRows := cat(cardRows, ui_row("Roses & Lemniscates:", "@M@Rose r = a·trig(nθ) -> n Odd (n petals)  |  n Even (2n petals)", "@B@@L@@N@@M@Lemniscate r^2 = a^2·trig(2θ) -> Figure-8 of max radius |a|", "Petal Count"));
+
+  purge(x); purge(y); purge(r); purge(uvar); purge(vvar);
+  approx_mode := 0;
+  return ui_out(cardRows, "POLAR CURVES SUITE", "1:MML", "2:TBL", "3:PTS", "4:GALL", "pl_fml");
+END;
+
+//=============================================================================
+//  4. Complex Plane, Polar / Euler Forms, De Moivre z^n & Chunked n-th Roots
+//=============================================================================
+
+// Parses complex input (a + b*i, {a, b}, or polar cis) into [reA, imB, modR, argPos, argPrin]
+pl_parse_cplx() :=
+BEGIN
+  local argValues, inVal, parsedZ, reA, imB, modR;
+  local angPair, isList2;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  inVal     := argValues[2];
+
+  isList2 := 0;
+  if type(inVal) == DOM_LIST then
+    if size(inVal) == 2 then isList2 := 1; end;
+  end;
+
+  if isList2 == 1 then
+    reA := pl_parse_val(inVal[1]);
+    imB := pl_parse_val(inVal[2]);
+  else
+    parsedZ := pl_parse_val(inVal);
+    reA     := pl_rat(normal(texpand(re(parsedZ))));
+    imB     := pl_rat(normal(texpand(im(parsedZ))));
+  end;
+
+  modR    := pl_rat(sqrt(ratnormal(reA^2 + imB^2)));
+  angPair := pl_atan2_pair(reA, imB);
+  return [reA, imB, modR, angPair[1], angPair[2]];
+END;
+
+// Single Complex Number + De Moivre z^n + Chunked Polar (3) & Rect (2) Roots
+pl_complex_suite() :=
+BEGIN
+  local argValues, zPack, degN, isRootMode, reA, imB;
+  local modR, thetaPos, thetaPrin, powMod, powAng, powRe;
+  local powIm, rootMod, rootIdx, rootAng, rootRe, rootIm;
+  local polBuf, rectBuf, polCards, rectCards, polStart, rectStart;
+  local rootPts, quadInfo, cardRows, topBan, ordLbl, lineTmp;
+  local notePol, noteRec, pPfx, rPfx, polChunk, rectChunk;
+  local fullBan, rngLbl, cLet;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues  := args;
+  zPack      := pl_parse_cplx(argValues[2]);
+  degN       := exact(pl_parse_val(argValues[3]));
+  isRootMode := argValues[4];
+
+  if type(degN) != DOM_INT then
+    degN := 3;
+  else
+    if degN < 1 then degN := 3; end;
+    if degN > 12 then degN := 12; end;
+  end;
+
+  reA       := zPack[1];
+  imB       := zPack[2];
+  modR      := zPack[3];
+  thetaPos  := zPack[4];
+  thetaPrin := zPack[5];
+  quadInfo  := pl_cot_ref(thetaPos);
+
+  // De Moivre Power z^n
+  powMod := pl_rat(modR ^ degN);
+  powAng := pl_mod_2pi(degN * thetaPos);
+  powRe  := pl_rat(powMod * pl_trig(2, powAng));
+  powIm  := pl_rat(powMod * pl_trig(1, powAng));
+
+  if degN == 2 then
+    rootMod := pl_rat(sqrt(modR));
+    ordLbl  := "Square";
+  else
+    rootMod := simplify(modR ^ (1 / degN));
+    if degN == 3 then ordLbl := "3rd (Cube)"; else ordLbl := cat(fmt_num(degN), "th"); end;
+  end;
+
+  // Build Chunked 3-Per-Card Polar & 2-Per-Card Rectangular n-th Root Cards
+  polCards  := "";
+  rectCards := "";
+  polBuf    := "";
+  rectBuf   := "";
+  rootPts   := {};
+  polStart  := 0;
+  rectStart := 0;
+  polChunk  := 0;
+  rectChunk := 0;
+
+  for rootIdx from 0 to degN - 1 do
+    rootAng := ratnormal((thetaPos + 2 * pi * rootIdx) / degN);
+    rootRe  := pl_rat(rootMod * pl_trig(2, rootAng));
+    rootIm  := pl_rat(rootMod * pl_trig(1, rootAng));
+    rootPts := append(rootPts, {pl_dec6(rootRe), pl_dec6(rootIm)});
+
+    lineTmp := cat("w@U@", fmt_num(rootIdx), "@U@: @F@", pl_fmt_cis(rootMod, rootAng, 0), "    @M@(", pl_deg(rootAng), ")");
+    if polBuf == "" then polBuf := lineTmp; else polBuf := cat(polBuf, "@L@@B@@L@@N@", lineTmp); end;
+
+    lineTmp := cat("w@U@", fmt_num(rootIdx), "@U@: @V@", pl_fmt_z(rootRe, rootIm), "@L@@b@@L@@N@@I@@M@6-Dec: ", pl_fmt_z(pl_dec6(rootRe), pl_dec6(rootIm)));
+    if rectBuf == "" then rectBuf := lineTmp; else rectBuf := cat(rectBuf, "@L@@B@@L@@N@", lineTmp); end;
+
+    if irem(rootIdx + 1, 3) == 0 or rootIdx == degN - 1 then
+      polChunk := polChunk + 1;
+      if polStart == rootIdx then
+        rngLbl := cat("w@U@", fmt_num(rootIdx), "@U@");
+      else
+        rngLbl := cat("w@U@", fmt_num(polStart), "@U@ .. w@U@", fmt_num(rootIdx), "@U@");
+      end;
+      pPfx := "";
+      if isRootMode == 1 then
+        if degN <= 3 then
+          pPfx := "1. ";
+        else
+          cLet := mid("abcd", polChunk, 1);
+          pPfx := cat("1", cLet, ". ");
+        end;
+      end;
+      notePol := "";
+      if polStart == 0 then
+        notePol := cat("@B@@L@@N@@M@Modulus r@E@1/", fmt_num(degN), "@E@ = ", pl_fmt(rootMod), "  |  Δθ = @Q@2π@D@", fmt_num(degN), "@Q@ (", pl_deg((2 * pi) / degN), ")");
+      end;
+      polCards := cat(polCards, ui_row(cat(pPfx, "Polar ", ordLbl, " Roots @S@(", rngLbl, ")@S@:"), polBuf, notePol, "Polar Roots"));
+      polBuf   := "";
+      polStart := rootIdx + 1;
+    end;
+
+    if irem(rootIdx + 1, 2) == 0 or rootIdx == degN - 1 then
+      rectChunk := rectChunk + 1;
+      if rectStart == rootIdx then
+        rngLbl := cat("w@U@", fmt_num(rootIdx), "@U@");
+      else
+        rngLbl := cat("w@U@", fmt_num(rectStart), "@U@ .. w@U@", fmt_num(rootIdx), "@U@");
+      end;
+      rPfx := "";
+      if isRootMode == 1 then
+        if degN <= 2 then
+          rPfx := "2. ";
+        else
+          cLet := mid("abcdef", rectChunk, 1);
+          rPfx := cat("2", cLet, ". ");
+        end;
+      end;
+      noteRec := "";
+      if rectStart == 0 then
+        noteRec := "@B@@L@@N@@M@Model:  w_k = r^(1/n)·cis((θ + 2kπ)/n)";
+      end;
+      rectCards := cat(rectCards, ui_row(cat(rPfx, "Rectangular ", ordLbl, " Roots @S@(", rngLbl, ")@S@:"), rectBuf, noteRec, "a + bi Roots"));
+      rectBuf   := "";
+      rectStart := rootIdx + 1;
+    end;
+  end;
+
+  if isRootMode == 1 then
+    fullBan := cat("z = ", pl_flat(pl_fmt_z(reA, imB)), ", n = ", fmt_num(degN), " (Roots)");
+  else
+    fullBan := cat("z = ", pl_flat(pl_fmt_z(reA, imB)), ", n = ", fmt_num(degN));
+  end;
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "COMPLEX & DE MOIVRE"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Complex:", cat("@F@", fullBan), "", "Input"));
+  end;
+  if isRootMode == 1 then
+    cardRows := cat(cardRows, polCards, rectCards);
+  else
+    cardRows := cat(cardRows, ui_row("1. Polar Form @S@θ ∈ [0, 2π)@S@:", cat("@F@", pl_fmt_cis(modR, thetaPos, 0)), cat("@B@@L@@N@Deg: @F@", pl_fmt_cis(modR, thetaPos, 1), "@L@@B@@L@@N@@M@Modulus r = |z| = ", pl_fmt(modR), ",  Arg θ = ", pl_fmt(thetaPos), "@L@@b@@L@@N@@M@Model:  z = r(cos(θ) + @j@·sin(θ))"), quadInfo[5]));
+    cardRows := cat(cardRows, ui_row("2. Exponential & Rectangular Forms:", cat("Euler: @F@", pl_fmt_cexp(modR, thetaPos, 0)), cat("@B@@L@@N@Rect: @V@", pl_fmt_z(reA, imB), "    (Conjugate = ", pl_fmt_z(reA, -imB), ")"), "Euler & a+bi"));
+    cardRows := cat(cardRows, ui_row(cat("3. De Moivre Power @S@z^", fmt_num(degN), "@S@:"), cat("Rect z^", fmt_num(degN), ": @V@", pl_fmt_z(powRe, powIm)), cat("@B@@L@@N@Polar: @F@", pl_fmt_cis(powMod, powAng, 0), "@L@@B@@L@@N@@M@Model:  z^n = r^n(cos(nθ) + @j@·sin(nθ))"), cat("Power n = ", fmt_num(degN))));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. COMPLEX PLANE & ARGUMENTS", "", "", "MOD & ARG"));
+  cardRows := cat(cardRows, ui_row("Complex Plane Point @S@{Re(z), Im(z)}@S@:", pl_pts_card({{reA, imB}}), cat("@B@@L@@N@@M@Modulus |z| = √(a^2 + b^2) = ", pl_fmt(modR), "  (6-Dec = ", fmt_num(pl_dec6(modR)), ")"), "Complex Plane"));
+  cardRows := cat(cardRows, ui_row("Principal & [0, 2π) Arguments:", cat("Arg (-π, π]: ", pl_dual_ang(thetaPrin, 0)), cat("@B@@L@@N@Angle [0, 2π): ", pl_dual_ang(thetaPos, 0)), "Arguments"));
+
+  cardRows := cat(cardRows, ui_row(cat("#2. DE MOIVRE POWER (z^", fmt_num(degN), ")"), "", "", "POWER LAW"));
+  cardRows := cat(cardRows, ui_row(cat("Polar & Euler z^", fmt_num(degN), ":"), cat("@F@", pl_fmt_cis(powMod, powAng, 0)), cat("@B@@L@@N@Euler: @F@", pl_fmt_cexp(powMod, powAng, 0), "@L@@B@@L@@N@Exact a + bi: @V@", pl_fmt_z(powRe, powIm)), "De Moivre"));
+
+  cardRows := cat(cardRows, ui_row(cat("#3. ALL ", fmt_num(degN), " COMPLEX ROOTS & POLYGON"), "", "", "ROOT POLYGON"));
+  if isRootMode == 0 then
+    cardRows := cat(cardRows, polCards, rectCards);
+  end;
+  cardRows := cat(cardRows, ui_row("Root Polygon Vertices @S@{Re, Im}@S@:", pl_pts_card(rootPts, "Root "), cat("@B@@L@@N@@M@Regular ", fmt_num(degN), "-gon on circle of radius R = ", pl_fmt(rootMod)), "Tap -> M1-M9"));
+
+  approx_mode := 0;
+  return ui_out(cardRows, "COMPLEX & DE MOIVRE", "1:MML", "2:CPLX", "3:POW", "4:ROOT", "pl_fml");
+END;
+
+// Two-Complex-Number Product z1*z2 & Quotient z1/z2 Suite
+pl_cplx_ops() :=
+BEGIN
+  local argValues, z1Pack, z2Pack, prodMod, prodAng, prodRe;
+  local prodIm, quotMod, quotAng, quotRe, quotIm, cardRows;
+  local topBan, fullBan, eulerQuot;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  z1Pack    := pl_parse_cplx(argValues[2]);
+  z2Pack    := pl_parse_cplx(argValues[3]);
+
+  prodMod := pl_rat(z1Pack[3] * z2Pack[3]);
+  prodAng := pl_mod_2pi(z1Pack[4] + z2Pack[4]);
+  prodRe  := pl_rat(prodMod * pl_trig(2, prodAng));
+  prodIm  := pl_rat(prodMod * pl_trig(1, prodAng));
+
+  if ts_is0(z2Pack[3]) == 1 then
+    quotMod   := "Undef    (z_2 = 0)";
+    quotAng   := 0; quotRe := 0; quotIm := 0;
+    eulerQuot := "Undef    (z_2 = 0)";
+  else
+    quotMod   := pl_rat(z1Pack[3] / z2Pack[3]);
+    quotAng   := pl_mod_2pi(z1Pack[4] - z2Pack[4]);
+    quotRe    := pl_rat(quotMod * pl_trig(2, quotAng));
+    quotIm    := pl_rat(quotMod * pl_trig(1, quotAng));
+    eulerQuot := cat("@F@", pl_fmt_cexp(quotMod, quotAng, 0));
+  end;
+
+  fullBan := cat("z_1 = ", pl_flat(pl_fmt_z(z1Pack[1], z1Pack[2])), ", z_2 = ", pl_flat(pl_fmt_z(z2Pack[1], z2Pack[2])));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "COMPLEX PROD / QUOT"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Pair:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Polar Product @S@z_1 · z_2@S@:", cat("@F@", pl_fmt_cis(prodMod, prodAng, 0)), cat("@B@@L@@N@Deg: @F@", pl_fmt_cis(prodMod, prodAng, 1), "@L@@B@@L@@N@Rect a + bi: @V@", pl_fmt_z(prodRe, prodIm), "@L@@b@@L@@N@@M@Model:  z_1·z_2 = r_1·r_2·cis(θ_1 + θ_2)"), "r_1·r_2, θ_1+θ_2"));
+  if type(quotMod) == DOM_STRING then
+    cardRows := cat(cardRows, ui_row("2. Polar Quotient @S@z_1 / z_2@S@:", "Undef    (Division by Zero, z_2 = 0)", "", "z_2 = 0"));
+  else
+    cardRows := cat(cardRows, ui_row("2. Polar Quotient @S@z_1 / z_2@S@:", cat("@F@", pl_fmt_cis(quotMod, quotAng, 0)), cat("@B@@L@@N@Deg: @F@", pl_fmt_cis(quotMod, quotAng, 1), "@L@@B@@L@@N@Rect a + bi: @V@", pl_fmt_z(quotRe, quotIm), "@L@@b@@L@@N@@M@Model:  z_1/z_2 = (r_1/r_2)·cis(θ_1 - θ_2)"), "r_1/r_2, θ_1-θ_2"));
+  end;
+  cardRows := cat(cardRows, ui_row("3. Sum & Difference @S@z_1 ± z_2@S@:", cat("z_1 + z_2: @V@", pl_fmt_z(z1Pack[1] + z2Pack[1], z1Pack[2] + z2Pack[2])), cat("@B@@L@@N@z_1 - z_2: @V@", pl_fmt_z(z1Pack[1] - z2Pack[1], z1Pack[2] - z2Pack[2])), "Rectangular"));
+
+  cardRows := cat(cardRows, ui_row("#1. INPUT POLAR FORMS (z_1 & z_2)", "", "", "CARRIERS"));
+  cardRows := cat(cardRows, ui_row("Input z_1:", cat("@F@", pl_fmt_cis(z1Pack[3], z1Pack[4], 0)), cat("@B@@L@@N@Rect z_1: @V@", pl_fmt_z(z1Pack[1], z1Pack[2]), "    (|z_1| = ", pl_fmt(z1Pack[3]), ",  ", pl_deg(z1Pack[4]), ")"), "z_1"));
+  cardRows := cat(cardRows, ui_row("Input z_2:", cat("@F@", pl_fmt_cis(z2Pack[3], z2Pack[4], 0)), cat("@B@@L@@N@Rect z_2: @V@", pl_fmt_z(z2Pack[1], z2Pack[2]), "    (|z_2| = ", pl_fmt(z2Pack[3]), ",  ", pl_deg(z2Pack[4]), ")"), "z_2"));
+
+  cardRows := cat(cardRows, ui_row("#2. EXPONENTIAL FORMS (EULER)", "", "", "r·e^(iθ)"));
+  cardRows := cat(cardRows, ui_row("Euler Product & Quotient:", cat("z_1·z_2: @F@", pl_fmt_cexp(prodMod, prodAng, 0)), cat("@B@@L@@N@z_1/z_2: ", eulerQuot), "Euler Form"));
+
+  cardRows := cat(cardRows, ui_row("#3. PRODUCT & QUOTIENT RULES", "", "", "THEOREMS"));
+  cardRows := cat(cardRows, ui_row("Product Rule:", "@M@z_1·z_2 = r_1·r_2[cos(θ_1 + θ_2) + @j@·sin(θ_1 + θ_2)]", "@B@@L@@N@@M@Multiply moduli r_1·r_2  and  ADD arguments θ_1 + θ_2", "Multiply"));
+  cardRows := cat(cardRows, ui_row("Quotient Rule:", "@M@@Q@z_1@D@z_2@Q@ = @Q@r_1@D@r_2@Q@[cos(θ_1 - θ_2) + @j@·sin(θ_1 - θ_2)]", "@B@@L@@N@@M@Divide moduli r_1/r_2  and  SUBTRACT arguments θ_1 - θ_2", "Divide"));
+
+  approx_mode := 0;
+  return ui_out(cardRows, "COMPLEX PROD / QUOT", "1:MML", "2:INP", "3:EXP", "4:RULE", "pl_fml");
+END;
+
+//=============================================================================
+//  5. Sole Master Variadic Entry Point (a1Solve_Polar)
+//=============================================================================
+a1Solve_Polar() :=
+BEGIN
+  local argValues, argCount, firstTag, lastTag, cardRows, rawS1;
+  local rawS2, isList2, im1Zero, im2Zero;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y); purge(r);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML POLAR COORDS", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Polar -> Rect Point:", "@F@a1Solve_Polar(4, 2*pi/3)", "@B@@L@@N@@M@Or (4, '120°', 'pol') -> Exact (x, y) + 4 [-2π, 2π) pairs!", "Polar -> Rect"));
+    cardRows := cat(cardRows, ui_row("2. Rect -> Polar Point:", "@F@a1Solve_Polar({-2, 2*sqrt(3)})", "@B@@L@@N@@M@Or (-2, 2*sqrt(3), 'rect') -> Exact (r, θ) in [0, 2π)!", "Rect -> Polar"));
+    cardRows := cat(cardRows, ui_row("3. Polar -> Rect Equation:", "@F@a1Solve_Polar('r = 6*sin(θ)')", "@B@@L@@N@@M@Completes the square -> x^2 + (y - 3)^2 = 9!", "Polar Eq"));
+    cardRows := cat(cardRows, ui_row("4. Rect -> Polar Equation:", "@F@a1Solve_Polar('x^2 + y^2 = 4*x')", "@B@@L@@N@@M@Substitutes x = r·cos(θ), y = r·sin(θ) -> r = 4cos(θ)!", "Rect Eq"));
+
+    cardRows := cat(cardRows, ui_row("#1. POLAR CURVES & SYMMETRY", "", "", "GRAPHS"));
+    cardRows := cat(cardRows, ui_row("5. Cardioids & Limacons:", "@F@a1Solve_Polar('r = 2 - 4*cos(θ)')", "@B@@L@@N@@M@Classifies loop/dimple + 3 Symmetry Tests + M1-M9 pts!", "Limacons"));
+    cardRows := cat(cardRows, ui_row("6. Rose Curves & Lemniscates:", "@F@a1Solve_Polar('r = 3*cos(2*θ)')", "@B@@L@@N@@M@Or 'r^2 = 9*sin(2*θ)' -> Petal count, length & table!", "Roses"));
+
+    cardRows := cat(cardRows, ui_row("#2. COMPLEX PLANE & DE MOIVRE", "", "", "COMPLEX z"));
+    cardRows := cat(cardRows, ui_row("7. Complex Polar & Euler:", "@F@a1Solve_Polar(-1 + sqrt(3)*i)", "@B@@L@@N@@M@Modulus |z|, r(cos(θ) + i·sin(θ)), r·e^(iθ) & plot pt!", "Polar / Euler"));
+    cardRows := cat(cardRows, ui_row("8. Product & Quotient (z_1, z_2):", "@F@a1Solve_Polar(1 + i, sqrt(3) - i)", "@B@@L@@N@@M@Or polar '2*(cos(30°)+i*sin(30°))' -> z_1·z_2 & z_1/z_2!", "Prod / Quot"));
+    cardRows := cat(cardRows, ui_row("9. De Moivre Power (z^n):", "@F@a1Solve_Polar(1 + sqrt(3)*i, 5, 'pow')", "@B@@L@@N@@M@Exact polar, exponential & rectangular z^n!", "Power z^n"));
+    cardRows := cat(cardRows, ui_row("10. Complex n-th Roots:", "@F@a1Solve_Polar(-8*i, 3, 'root')", "@B@@L@@N@@M@All n roots w_0..w(n-1) in polar + a+bi + M1-M9 polygon!", "n-th Roots"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "CONVENTIONS"));
+    cardRows := cat(cardRows, ui_row("{x, y} List vs (r, θ) Args:", "@V@{x, y} = Rectangular  |  (r, θ) with π/° = Polar", "@B@@L@@N@@M@Or pass explicit tag 'rect' or 'pol' anytime!", "Fast Input"));
+    cardRows := cat(cardRows, ui_row("Tap Pink / Yellow:", "@F@Pink = Copy CAS Formula  |  Yellow = Save M1-M9 Pts", "", "Touch Actions"));
+    return ui_out(cardRows, "POLAR & DE MOIVRE HELP", "1:COOR", "2:CURV", "3:CPLX", "4:TIPS", "pl_fml");
+  end;
+
+  firstTag := pl_tag(argValues[2]);
+  lastTag  := pl_tag(argValues[argCount]);
+  rawS1    := cat("", argValues[2]);
+
+  if firstTag == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "POLAR SUITE", "1:MML;;2:SEC1;;3:SEC2;;4:SEC3", "pl_fml");
+  end;
+
+  // 1. Explicit Tagged Modes
+  if argCount == 4 then
+    if lastTag == "pol" then return pl_point_suite(argValues[2], argValues[3], 1); end;
+    if lastTag == "rect" then return pl_point_suite(argValues[2], argValues[3], 0); end;
+  end;
+  if lastTag == "eq" then return pl_equation_suite(argValues[2]); end;
+  if lastTag == "pow" then return pl_complex_suite(argValues[2], argValues[3], 0); end;
+  if lastTag == "root" then return pl_complex_suite(argValues[2], argValues[3], 1); end;
+  if lastTag == "mul" or lastTag == "div" then return pl_cplx_ops(argValues[2], argValues[3]); end;
+  if lastTag == "cplx" then
+    if argCount >= 4 then return pl_complex_suite(argValues[2], argValues[3], 0); end;
+    return pl_complex_suite(argValues[2], 3, 0);
+  end;
+
+  // 2. Smart Tag-Free Auto-Dispatcher (100% Nested Guards)
+  isList2 := 0;
+  if type(argValues[2]) == DOM_LIST then
+    if size(argValues[2]) == 2 then isList2 := 1; end;
+  end;
+  if isList2 == 1 then
+    if argCount == 2 then return pl_point_suite(argValues[2][1], argValues[2][2], 0); end;
+    if argCount == 3 then
+      if lastTag == "pol" then return pl_point_suite(argValues[2][1], argValues[2][2], 1); end;
+    end;
+  end;
+
+  // Single Argument - Equation vs Complex Number
+  if argCount == 2 then
+    if inString(rawS1, "=") > 0 or inString(rawS1, "r") > 0 or inString(rawS1, "x") > 0 or inString(rawS1, "y") > 0 or inString(rawS1, "θ") > 0 or inString(rawS1, "theta") > 0 then
+      return pl_equation_suite(argValues[2]);
+    end;
+    return pl_complex_suite(argValues[2], 3, 0);
+  end;
+
+  // Two Arguments (arg2, arg3) - Complex Pair vs Complex + Power n vs Polar Point
+  if argCount == 3 then
+    rawS2   := cat("", argValues[3]);
+    im1Zero := ts_is0(im(pl_parse_val(argValues[2])));
+    im2Zero := ts_is0(im(pl_parse_val(argValues[3])));
+    if im1Zero == 0 then
+      if im2Zero == 0 then return pl_cplx_ops(argValues[2], argValues[3]); end;
+      if type(argValues[3]) == DOM_INT then return pl_complex_suite(argValues[2], argValues[3], 0); end;
+    end;
+    if pl_has_pi(argValues[3]) == 1 or inString(rawS2, "°") > 0 then
+      return pl_point_suite(argValues[2], argValues[3], 1);
+    end;
+    return pl_point_suite(argValues[2], argValues[3], 1);
+  end;
+
+  return pl_equation_suite(argValues[2]);
+END;
+
+// Native CAS 10-Command Polar & De Moivre Benchmark Runner - Run pl_bench() in CAS View
+pl_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Polar();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar(4, (2 * pi) / 3);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Pol_To_Rect ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar({-2, 2 * sqrt(3)});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Rect_To_Pol ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar("r = 6*sin(θ)");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_PolEq_Circle", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar("x^2 + y^2 = 4*x");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_RectEq_ToPol", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar("r = 2 - 4*cos(θ)");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Limacon_Loop", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar("r = 3*cos(2*θ)");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Rose_4Petals", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar(1 + i, sqrt(3) - i);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Cplx_MulDiv ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar(1 + sqrt(3) * i, 5, "pow");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_DeMoivre_Pow", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Polar(-8 * i, 3, "root");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Cplx_Roots  ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across Polar & De Moivre modes
+pl_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_pl_Help");
+  dummyRes := a1Solve_Polar();
+
+  uishot_set("02_pl_Pol2Rect");
+  dummyRes := a1Solve_Polar(4, (2 * pi) / 3);
+
+  uishot_set("03_pl_Rect2Pol");
+  dummyRes := a1Solve_Polar({-2, 2 * sqrt(3)});
+
+  uishot_set("04_pl_PolCirc");
+  dummyRes := a1Solve_Polar("r = 6*sin(θ)");
+
+  uishot_set("05_pl_Rect2Eq");
+  dummyRes := a1Solve_Polar("x^2 + y^2 = 4*x");
+
+  uishot_set("06_pl_Limacon");
+  dummyRes := a1Solve_Polar("r = 2 - 4*cos(θ)");
+
+  uishot_set("07_pl_Rose");
+  dummyRes := a1Solve_Polar("r = 3*cos(2*θ)");
+
+  uishot_set("08_pl_CplxOps");
+  dummyRes := a1Solve_Polar(1 + i, sqrt(3) - i);
+
+  uishot_set("09_pl_DeMoivre");
+  dummyRes := a1Solve_Polar(1 + sqrt(3) * i, 5, "pow");
+
+  uishot_set("10_pl_Roots");
+  dummyRes := a1Solve_Polar(-8 * i, 3, "root");
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

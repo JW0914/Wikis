@@ -1,0 +1,1313 @@
+//=============================================================================
+//   HP Prime G2 | r0Ref_UnitCircle.hpppl
+//   Master Color Unit Circle, Arcs/Sectors, Multi-Turn Spiral & Wave Suite
+//   Interactive: r0Ref_UnitCircle() | Automated Test/Log: uc_test(deg_in)
+//   Upgraded - 2-Page INFO (Trig/Arc + Polar/Complex/2D Vectors) | Exact π Arc
+//              Negative-Angle Sector Fix | PRIN/SEC Pill | Ref Arc | [7]/[9] ±360°
+//=============================================================================
+
+uc_shot := 0;
+
+EXPORT uc_test(deg_in);
+EXPORT uc_bench();
+EXPORT uc_shots();
+
+EXPORT r0Ref_UnitCircle()
+BEGIN
+  LOCAL old_ang, running, ev, etype, tx, ty;
+  LOCAL uc_step, uc_tag, uc_fn;
+  LOCAL key, idx, mode, sub_mode, show_wave, show_15;
+  LOCAL show_sym, show_help, show_info, use_sec, cx, cy;
+  LOCAL r, wx0, ww, k, j, v_degs;
+  LOCAL v_rads, v_cos, v_sin, v_tan, v_sec, v_csc;
+  LOCAL v_cot, v_ref, v_quad, cur_d, cur_r, cur_c;
+  LOCAL cur_s, cur_t, cur_sec, cur_csc, cur_cot, cur_ref;
+  LOCAL cur_q, rad_ang, c_val, s_val, px, py;
+  LOCAL tx_pt, ty_pt, cx_pt, cy_pt, dmin, dist;
+  LOCAL lx, ly, best, deg_in, rad_in, inv_fn;
+  LOCAL inv_val, pdeg, sdeg, sang, px2, py2;
+  LOCAL wx, wys, wyc, wxp, wysp, wycp;
+  LOCAL wang, ndeg, ch_mode, ax1, ay1, ax2;
+  LOCAL ay2, dx, dy, pan_x, pan_y, v_sc;
+  LOCAL rad_r, rpm_v, arc_s, sec_a, chd_c, poly_pts;
+  LOCAL ang_step, sp_steps, sp_a, sp_r, sp_x, sp_y;
+  LOCAL n12, g_a, g_b, g_t, num_r, den_r;
+  LOCAL wa, wb, wc, wd, pt_x, pt_y;
+  LOCAL d2_deg, d2_ndeg, d2_idx, s2_str, c2_str, t2_str;
+  LOCAL h_deg, h_ndeg, h_idx, sh_str, ch_str, th_str;
+  LOCAL sq_s, sq_c, sq_t, arc_ex, sec_ex, draw_ang;
+  LOCAL a1_arc, a2_arc, r_ref, p_opp, p_neg, p_on;
+  LOCAL vx_s, vy_s, z_im_s, z_str, conj_s, n12_abs;
+  LOCAL r_int, vx_val, vy_val, u_str, v_ijk;
+
+  // Save user Home angle mode and force Radians (HAngle := 0 is Radians)
+  old_ang := HAngle;
+  HAngle  := 0;
+
+  DIMGROB_P(G1, 320, 240, RGB(18, 18, 24));
+
+  v_degs := {
+    0, 15, 30, 45, 60, 75,
+    90, 105, 120, 135, 150, 165,
+    180, 195, 210, 225, 240, 255,
+    270, 285, 300, 315, 330, 345
+  };
+
+  v_rads := {
+    "0", "π/12", "π/6", "π/4", "π/3", "5π/12",
+    "π/2", "7π/12", "2π/3", "3π/4", "5π/6", "11π/12",
+    "π", "13π/12", "7π/6", "5π/4", "4π/3", "17π/12",
+    "3π/2", "19π/12", "5π/3", "7π/4", "11π/6", "23π/12"
+  };
+
+  v_cos := {
+    "1", "(√6+√2)/4", "√3/2", "√2/2", "1/2", "(√6-√2)/4",
+    "0", "-(√6-√2)/4", "-1/2", "-√2/2", "-√3/2", "-(√6+√2)/4",
+    "-1", "-(√6+√2)/4", "-√3/2", "-√2/2", "-1/2", "-(√6-√2)/4",
+    "0", "(√6-√2)/4", "1/2", "√2/2", "√3/2", "(√6+√2)/4"
+  };
+
+  v_sin := {
+    "0", "(√6-√2)/4", "1/2", "√2/2", "√3/2", "(√6+√2)/4",
+    "1", "(√6+√2)/4", "√3/2", "√2/2", "1/2", "(√6-√2)/4",
+    "0", "-(√6-√2)/4", "-1/2", "-√2/2", "-√3/2", "-(√6+√2)/4",
+    "-1", "-(√6+√2)/4", "-√3/2", "-√2/2", "-1/2", "-(√6-√2)/4"
+  };
+
+  v_tan := {
+    "0", "2-√3", "√3/3", "1", "√3", "2+√3",
+    "Undef", "-2-√3", "-√3", "-1", "-√3/3", "-2+√3",
+    "0", "2-√3", "√3/3", "1", "√3", "2+√3",
+    "Undef", "-2-√3", "-√3", "-1", "-√3/3", "-2+√3"
+  };
+
+  v_sec := {
+    "1", "√6-√2", "2√3/3", "√2", "2", "√6+√2",
+    "Undef", "-√6-√2", "-2", "-√2", "-2√3/3", "-√6+√2",
+    "-1", "-√6+√2", "-2√3/3", "-√2", "-2", "-√6-√2",
+    "Undef", "√6+√2", "2", "√2", "2√3/3", "√6-√2"
+  };
+
+  v_csc := {
+    "Undef", "√6+√2", "2", "√2", "2√3/3", "√6-√2",
+    "1", "√6-√2", "2√3/3", "√2", "2", "√6+√2",
+    "Undef", "-√6-√2", "-2", "-√2", "-2√3/3", "-√6+√2",
+    "-1", "-√6+√2", "-2√3/3", "-√2", "-2", "-√6-√2"
+  };
+
+  v_cot := {
+    "Undef", "2+√3", "√3", "1", "√3/3", "2-√3",
+    "0", "-2+√3", "-√3/3", "-1", "-√3", "-2-√3",
+    "Undef", "2+√3", "√3", "1", "√3/3", "2-√3",
+    "0", "-2+√3", "-√3/3", "-1", "-√3", "-2-√3"
+  };
+
+  v_ref := {
+    "0°", "15° (π/12)", "30° (π/6)", "45° (π/4)", "60° (π/3)", "75° (5π/12)",
+    "90° (π/2)", "75° (5π/12)", "60° (π/3)", "45° (π/4)", "30° (π/6)", "15° (π/12)",
+    "0°", "15° (π/12)", "30° (π/6)", "45° (π/4)", "60° (π/3)", "75° (5π/12)",
+    "90° (π/2)", "75° (5π/12)", "60° (π/3)", "45° (π/4)", "30° (π/6)", "15° (π/12)"
+  };
+
+  v_quad := {
+    "+X (Q4/Q1)", "Q1 (+,+)", "Q1 (+,+)", "Q1 (+,+)", "Q1 (+,+)", "Q1 (+,+)",
+    "+Y (Q1/Q2)", "Q2 (-,+)", "Q2 (-,+)", "Q2 (-,+)", "Q2 (-,+)", "Q2 (-,+)",
+    "-X (Q2/Q3)", "Q3 (-,-)", "Q3 (-,-)", "Q3 (-,-)", "Q3 (-,-)", "Q3 (-,-)",
+    "-Y (Q3/Q4)", "Q4 (+,-)", "Q4 (+,-)", "Q4 (+,-)", "Q4 (+,-)", "Q4 (+,-)"
+  };
+
+  idx       := 4;
+  mode      := 0;
+  cur_d     := 45;
+  sub_mode  := 0;
+  show_wave := 0;
+  show_15   := 0;
+  show_sym  := 0;
+  show_help := 0;
+  show_info := 0;
+  use_sec   := 0;
+  pan_x     := 0;
+  pan_y     := 0;
+  v_sc      := 1.0;
+  rad_r     := 1;
+  rpm_v     := 60;
+  wa        := 1;
+  wb        := 1;
+  wc        := 0;
+  wd        := 0;
+  inv_fn    := 1;
+  inv_val   := 0.5;
+  pdeg      := 60;
+  sdeg      := 300;
+  running   := 1;
+  uc_step   := 1;
+
+  WHILE running == 1 DO
+    HAngle := 0;
+
+    IF uc_shot >= 1 THEN
+      mode      := 0;   sub_mode  := 0;   show_wave := 0;
+      show_15   := 0;   show_sym  := 0;   show_help := 0;
+      show_info := 0;   use_sec   := 0;   pan_x     := 0;
+      pan_y     := 0;   v_sc      := 1.0; rad_r     := 1;
+      rpm_v     := 60;  wa        := 1;   wb        := 1;
+      wc        := 0;   wd        := 0;   inv_fn    := 1;
+      pdeg      := 60;  sdeg      := 300; cur_d     := 45;
+      uc_tag    := "6R_45";
+
+      IF uc_step == 2  THEN cur_d := 15; show_15 := 1; uc_tag := "15deg"; END;
+      IF uc_step == 3  THEN cur_d := 90; uc_tag := "Quad90"; END;
+      IF uc_step == 4  THEN cur_d := 37.5; mode := 1; uc_tag := "Dec37"; END;
+      IF uc_step == 5  THEN cur_d := -135; mode := 1; uc_tag := "Neg135"; END;
+      IF uc_step == 6  THEN cur_d := 765; mode := 1; uc_tag := "Coil765"; END;
+      IF uc_step == 7  THEN cur_d := 120; sub_mode := 1; uc_tag := "Tan120"; END;
+      IF uc_step == 8  THEN cur_d := 120; sub_mode := 2; rad_r := 4; uc_tag := "ArcPos"; END;
+      IF uc_step == 9  THEN cur_d := -135; sub_mode := 2; rad_r := 3; mode := 1; uc_tag := "ArcNeg"; END;
+      IF uc_step == 10 THEN cur_d := 50; sub_mode := 2; rad_r := 2.5; mode := 1; uc_tag := "ArcDec"; END;
+      IF uc_step == 11 THEN cur_d := 210; show_sym := 1; uc_tag := "SymASTC"; END;
+      IF uc_step == 12 THEN mode := 2; inv_fn := 1; pdeg := 60; sdeg := 300; use_sec := 0; uc_tag := "InvCosP"; END;
+      IF uc_step == 13 THEN mode := 2; inv_fn := 2; pdeg := -30; sdeg := 210; use_sec := 1; uc_tag := "InvSinS"; END;
+      IF uc_step == 14 THEN cur_d := 60; show_wave := 1; uc_tag := "WaveUnit"; END;
+      IF uc_step == 15 THEN cur_d := 150; show_wave := 1; wa := 2; wb := 2; wc := π / 4; wd := 0.5; uc_tag := "WaveXfrm"; END;
+      IF uc_step == 16 THEN cur_d := 126.87; rad_r := 5; mode := 1; uc_tag := "TermPt"; END;
+      IF uc_step == 17 THEN cur_d := 120; rad_r := 4; rpm_v := 60; show_info := 1; uc_tag := "Info1Ex"; END;
+      IF uc_step == 18 THEN cur_d := 135; rad_r := 1; show_info := 2; uc_tag := "Info2Unit"; END;
+      IF uc_step == 19 THEN cur_d := 126.87; rad_r := 5; mode := 1; show_info := 2; uc_tag := "Info2Scal"; END;
+      IF uc_step == 20 THEN show_help := 1; uc_tag := "Help"; END;
+    END;
+
+    IF show_wave == 0 THEN
+      cx := 160 + pan_x;
+      cy := 128 + pan_y;
+      r  := ROUND(60 * v_sc, 0);
+    ELSE
+      cx := 82 + pan_x;
+      cy := 128 + pan_y;
+      r  := ROUND(52 * v_sc, 0);
+    END;
+
+    IF mode == 2 THEN
+      IF use_sec == 0 THEN cur_d := pdeg; ELSE cur_d := sdeg; END;
+    END;
+    ndeg := cur_d MOD 360;
+    IF ndeg < 0 THEN ndeg := ndeg + 360; END;
+
+    best := 0;
+    FOR k FROM 1 TO 24 DO
+      IF ABS(ndeg - v_degs(k)) < 0.15 THEN best := k; END;
+    END;
+    IF ABS(ndeg - 360) < 0.15 THEN best := 1; END;
+
+    IF best >= 1 THEN
+      idx := best;
+      // Exact rational π fraction for any positive/negative/multi-turn 15° multiple
+      IF (cur_d >= 0) AND (cur_d < 360) THEN
+        cur_r := v_rads(best);
+      ELSE
+        n12 := ROUND(cur_d / 15, 0);
+        IF n12 == 0 THEN
+          cur_r := "0";
+        ELSE
+          g_a := ABS(n12);
+          g_b := 12;
+          WHILE g_b <> 0 DO
+            g_t := g_a MOD g_b;
+            g_a := g_b;
+            g_b := g_t;
+          END;
+          num_r := ROUND(n12 / g_a, 0);
+          den_r := ROUND(12 / g_a, 0);
+          IF den_r == 1 THEN
+            IF num_r == 1 THEN cur_r := "π"; ELSE
+              IF num_r == -1 THEN cur_r := "-π"; ELSE cur_r := STRING(num_r) + "π"; END;
+            END;
+          ELSE
+            IF num_r == 1 THEN cur_r := "π/" + STRING(den_r); ELSE
+              IF num_r == -1 THEN cur_r := "-π/" + STRING(den_r); ELSE cur_r := STRING(num_r) + "π/" + STRING(den_r); END;
+            END;
+          END;
+        END;
+      END;
+      cur_c   := v_cos(best);
+      cur_s   := v_sin(best);
+      cur_t   := v_tan(best);
+      cur_sec := v_sec(best);
+      cur_csc := v_csc(best);
+      cur_cot := v_cot(best);
+      cur_ref := v_ref(best);
+      cur_q   := v_quad(best);
+    ELSE
+      rad_ang := cur_d * π / 180;
+      cur_r   := STRING(ROUND(rad_ang, 6)) + " rad";
+      cur_c   := STRING(ROUND(COS(rad_ang), 6));
+      cur_s   := STRING(ROUND(SIN(rad_ang), 6));
+      IF ABS(COS(rad_ang)) < 1e-7 THEN
+        cur_t   := "Undef";
+        cur_sec := "Undef";
+        cur_cot := "0";
+      ELSE
+        cur_t   := STRING(ROUND(TAN(rad_ang), 6));
+        cur_sec := STRING(ROUND(1 / COS(rad_ang), 6));
+      END;
+      IF ABS(SIN(rad_ang)) < 1e-7 THEN
+        cur_csc := "Undef";
+        cur_cot := "Undef";
+      ELSE
+        cur_csc := STRING(ROUND(1 / SIN(rad_ang), 6));
+        IF ABS(COS(rad_ang)) >= 1e-7 THEN
+          cur_cot := STRING(ROUND(COS(rad_ang) / SIN(rad_ang), 6));
+        END;
+      END;
+      IF ndeg < 90 THEN
+        cur_q   := "Q1 (+,+)";
+        cur_ref := STRING(ROUND(ndeg, 2)) + "°";
+      ELSE
+        IF ndeg < 180 THEN
+          cur_q   := "Q2 (-,+)";
+          cur_ref := STRING(ROUND(180 - ndeg, 2)) + "°";
+        ELSE
+          IF ndeg < 270 THEN
+            cur_q   := "Q3 (-,-)";
+            cur_ref := STRING(ROUND(ndeg - 180, 2)) + "°";
+          ELSE
+            cur_q   := "Q4 (+,-)";
+            cur_ref := STRING(ROUND(360 - ndeg, 2)) + "°";
+          END;
+        END;
+      END;
+    END;
+
+    rad_ang := cur_d * π / 180;
+    c_val   := COS(rad_ang);
+    s_val   := SIN(rad_ang);
+    px      := ROUND(cx + r * c_val, 0);
+    py      := ROUND(cy - r * s_val, 0);
+
+    // Exact π Arc Length (s) & Sector Area (A) when θ is 15° multiple & R is integer
+    arc_s  := ROUND(rad_r * ABS(rad_ang), 6);
+    sec_a  := ROUND(0.5 * rad_r * rad_r * ABS(rad_ang), 6);
+    chd_c  := ROUND(2 * rad_r * ABS(SIN(rad_ang / 2)), 6);
+    arc_ex := "";
+    sec_ex := "";
+    IF (best >= 1) AND (ABS(cur_d - ROUND(cur_d / 15, 0) * 15) < 0.05) AND (ABS(rad_r - ROUND(rad_r, 0)) < 1e-6) THEN
+      n12_abs := ABS(ROUND(cur_d / 15, 0));
+      r_int   := ROUND(rad_r, 0);
+      IF n12_abs == 0 THEN
+        arc_ex := "0";
+        sec_ex := "0";
+      ELSE
+        g_a := r_int * n12_abs;
+        g_b := 12;
+        WHILE g_b <> 0 DO g_t := g_a MOD g_b; g_a := g_b; g_b := g_t; END;
+        num_r := ROUND((r_int * n12_abs) / g_a, 0);
+        den_r := ROUND(12 / g_a, 0);
+        IF den_r == 1 THEN
+          IF num_r == 1 THEN arc_ex := "π"; ELSE arc_ex := STRING(num_r) + "π"; END;
+        ELSE
+          IF num_r == 1 THEN arc_ex := "π/" + STRING(den_r); ELSE arc_ex := STRING(num_r) + "π/" + STRING(den_r); END;
+        END;
+
+        g_a := r_int * r_int * n12_abs;
+        g_b := 24;
+        WHILE g_b <> 0 DO g_t := g_a MOD g_b; g_a := g_b; g_b := g_t; END;
+        num_r := ROUND((r_int * r_int * n12_abs) / g_a, 0);
+        den_r := ROUND(24 / g_a, 0);
+        IF den_r == 1 THEN
+          IF num_r == 1 THEN sec_ex := "π"; ELSE sec_ex := STRING(num_r) + "π"; END;
+        ELSE
+          IF num_r == 1 THEN sec_ex := "π/" + STRING(den_r); ELSE sec_ex := STRING(num_r) + "π/" + STRING(den_r); END;
+        END;
+      END;
+    END;
+
+    //=========================================================================
+    //  Overlay A: Full-Screen Graphical Help Card (show_help == 1)
+    //=========================================================================
+    IF show_help == 1 THEN
+      RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+      RECT_P(G1, 0, 0, 319, 20, RGB(35, 65, 130), RGB(35, 65, 130));
+      TEXTOUT_P("=== UNIT CIRCLE KEY & TOUCH MAP ===", G1, 42, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("TOUCH & SOFTKEYS:", G1, 6, 24, 1, RGB(100, 200, 255));
+      TEXTOUT_P("• Touch/Drag Circle : Rotate Ray (Keeps Multi-Turn)", G1, 8, 35, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [< -15°] / [+15° >] (L / R) : Step Benchmarks", G1, 8, 46, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [MODE] (▲) : Cycle 6R -> TAN/COT -> ARC/SECTOR", G1, 8, 57, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [WAVE] (Plot) : Split Wave A·sin(Bθ + C) + D", G1, 8, 68, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [ANGLE] (Symb/▼) : Deg, Rad, Inv, (x,y) & Wave", G1, 8, 79, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [INFO] (Enter) : 2-Pg Dash (6R/Arc + Pol/Cplx/Vec)", G1, 8, 90, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [15°] & [SYM] (top-left) : Toggle 15° & ASTC", G1, 8, 101, 1, RGB(230, 235, 245));
+
+      LINE_P(G1, 6, 114, 313, 114, RGB(60, 70, 95));
+      TEXTOUT_P("KEYPAD PAN, ZOOM & IDENTITY SHORTCUTS:", G1, 6, 118, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• [+] / [-] : Zoom In / Out | [7]/[9] : ±360° Coils", G1, 8, 130, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [4]/[6] : Pan Left/Right | [8]/[2] : Up/Down", G1, 8, 141, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [5] or [0] : Reset View | [Bksp] : Unwind Coils", G1, 8, 152, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [÷] : Comp (90° - θ) | [×] : Supp (180° - θ)", G1, 8, 163, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [+/-] : Neg (-θ) | [Vars] : Radius R & RPM", G1, 8, 174, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [Num] : Toggle 4-Quad Symmetry & ASTC Banner", G1, 8, 185, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [Esc] : Exit Unit Circle Program", G1, 8, 196, 1, RGB(230, 235, 245));
+
+      RECT_P(G1, 0, 218, 319, 239, RGB(35, 65, 130), RGB(25, 45, 90));
+      TEXTOUT_P("Tap anywhere or press any key to return", G1, 48, 224, 1, RGB(255, 230, 100));
+
+      BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+      IF uc_shot >= 1 THEN
+        IF uc_shot == 1 THEN
+          IF uc_step < 10 THEN uc_fn := "0" + STRING(uc_step); ELSE uc_fn := STRING(uc_step); END;
+          IFERR AFiles(uc_fn + "_uc_" + uc_tag + ".png") := G1; THEN END;
+        END;
+        uc_step := uc_step + 1;
+        IF uc_step > 20 THEN running := 0; END;
+        CONTINUE;
+      END;
+      ev := WAIT(-1);
+      IF TYPE(ev) == 6 THEN
+        IF SIZE(ev) >= 3 THEN
+          IF (ev(1) == 0) OR (ev(1) == 3) THEN show_help := 0; END;
+        END;
+      ELSE
+        IF ev >= 0 THEN show_help := 0; END;
+      END;
+      CONTINUE;
+    END;
+
+    //=========================================================================
+    //  Overlay B: 2-Page Full-Screen Color INFO Dashboard (show_info == 1 or 2)
+    //=========================================================================
+    IF show_info >= 1 THEN
+      RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+      RECT_P(G1, 0, 0, 319, 20, RGB(75, 35, 110), RGB(75, 35, 110));
+
+      IF show_info == 1 THEN
+        // Resolve Double-Angle (2θ) and Half-Angle (θ/2) Exact or 6-Dec Float Values
+        d2_deg  := 2 * cur_d;
+        d2_ndeg := d2_deg MOD 360;
+        IF d2_ndeg < 0 THEN d2_ndeg := d2_ndeg + 360; END;
+        d2_idx := 0;
+        FOR k FROM 1 TO 24 DO
+          IF ABS(d2_ndeg - v_degs(k)) < 0.15 THEN d2_idx := k; END;
+        END;
+        IF ABS(d2_ndeg - 360) < 0.15 THEN d2_idx := 1; END;
+        IF d2_idx >= 1 THEN
+          c2_str := v_cos(d2_idx);
+          s2_str := v_sin(d2_idx);
+          t2_str := v_tan(d2_idx);
+        ELSE
+          c2_str := STRING(ROUND(COS(2 * rad_ang), 6));
+          s2_str := STRING(ROUND(SIN(2 * rad_ang), 6));
+          IF ABS(COS(2 * rad_ang)) < 1e-7 THEN t2_str := "Undef"; ELSE t2_str := STRING(ROUND(TAN(2 * rad_ang), 6)); END;
+        END;
+
+        h_deg  := cur_d / 2;
+        h_ndeg := h_deg MOD 360;
+        IF h_ndeg < 0 THEN h_ndeg := h_ndeg + 360; END;
+        h_idx := 0;
+        FOR k FROM 1 TO 24 DO
+          IF ABS(h_ndeg - v_degs(k)) < 0.15 THEN h_idx := k; END;
+        END;
+        IF ABS(h_ndeg - 360) < 0.15 THEN h_idx := 1; END;
+        IF h_idx >= 1 THEN
+          ch_str := v_cos(h_idx);
+          sh_str := v_sin(h_idx);
+          th_str := v_tan(h_idx);
+        ELSE
+          ch_str := STRING(ROUND(COS(rad_ang / 2), 6));
+          sh_str := STRING(ROUND(SIN(rad_ang / 2), 6));
+          IF ABS(COS(rad_ang / 2)) < 1e-7 THEN th_str := "Undef"; ELSE th_str := STRING(ROUND(TAN(rad_ang / 2), 6)); END;
+        END;
+
+        sq_s := ROUND((1 - COS(2 * rad_ang)) / 2, 6);
+        sq_c := ROUND((1 + COS(2 * rad_ang)) / 2, 6);
+        IF ABS(sq_c) < 1e-7 THEN sq_t := "Undef"; ELSE sq_t := STRING(ROUND(sq_s / sq_c, 6)); END;
+
+        TEXTOUT_P("=== TRIG, ARC & ID DASHBOARD (1/2) ===", G1, 38, 4, 1, RGB(255, 225, 90));
+
+        TEXTOUT_P("1. θ=" + STRING(cur_d) + "° (" + cur_r + ") | " + cur_q + " | Ref:" + cur_ref, G1, 6, 23, 1, RGB(170, 210, 0));
+        TEXTOUT_P("• Coterm: " + STRING(cur_d + 360) + "°, " + STRING(cur_d - 360) + "° | R=" + STRING(rad_r) + " (" + STRING(ROUND(rad_r * c_val, 3)) + ", " + STRING(ROUND(rad_r * s_val, 3)) + ")", G1, 6, 35, 1, RGB(210, 220, 240));
+        LINE_P(G1, 6, 47, 313, 47, RGB(55, 65, 90));
+
+        TEXTOUT_P("2. EXACT 6 TRIGONOMETRIC RATIOS:", G1, 6, 50, 1, RGB(100, 200, 255));
+        TEXTOUT_P("cos(θ) = " + cur_c, G1, 8, 62, 1, RGB(60, 235, 115));
+        TEXTOUT_P("sec(θ) = " + cur_sec, G1, 168, 62, 1, RGB(220, 120, 255));
+        TEXTOUT_P("sin(θ) = " + cur_s, G1, 8, 74, 1, RGB(80, 175, 255));
+        TEXTOUT_P("csc(θ) = " + cur_csc, G1, 168, 74, 1, RGB(255, 110, 140));
+        TEXTOUT_P("tan(θ) = " + cur_t, G1, 8, 86, 1, RGB(255, 175, 50));
+        TEXTOUT_P("cot(θ) = " + cur_cot, G1, 168, 86, 1, RGB(0, 230, 230));
+        LINE_P(G1, 6, 99, 313, 99, RGB(55, 65, 90));
+
+        TEXTOUT_P("3. 2θ=" + STRING(d2_deg) + "°, θ/2=" + STRING(h_deg) + "° & SQUARES:", G1, 6, 102, 1, RGB(255, 140, 220));
+        TEXTOUT_P("• 2θ : cos=" + c2_str + " | sin=" + s2_str + " | tan=" + t2_str, G1, 8, 114, 1, RGB(230, 235, 245));
+        TEXTOUT_P("• θ/2: cos=" + ch_str + " | sin=" + sh_str + " | tan=" + th_str, G1, 8, 126, 1, RGB(230, 235, 245));
+        TEXTOUT_P("• Pwr: cos²=" + STRING(sq_c) + " | sin²=" + STRING(sq_s) + " | tan²=" + sq_t, G1, 8, 138, 1, RGB(190, 215, 250));
+        LINE_P(G1, 6, 151, 313, 151, RGB(55, 65, 90));
+
+        TEXTOUT_P("4. ARC, SECTOR & KINEMATICS (R = " + STRING(rad_r) + "):", G1, 6, 154, 1, RGB(255, 200, 50));
+        IF arc_ex <> "" THEN
+          TEXTOUT_P("• Arc s=" + arc_ex + " (" + STRING(arc_s) + ") | A=" + sec_ex + " (" + STRING(sec_a) + ")", G1, 8, 166, 1, RGB(255, 225, 110));
+        ELSE
+          TEXTOUT_P("• Arc s=" + STRING(arc_s) + " | Sector A=" + STRING(sec_a), G1, 8, 166, 1, RGB(255, 225, 110));
+        END;
+        TEXTOUT_P("• Chord c=" + STRING(chd_c) + " | v(@" + STRING(rpm_v) + "RPM)=" + STRING(ROUND(rad_r * rpm_v * 2 * π / 60, 4)), G1, 8, 178, 1, RGB(255, 190, 80));
+        TEXTOUT_P("• Cofunc: sin(90°-θ)=" + STRING(ROUND(c_val, 6)) + " | Supp: " + STRING(ROUND(-c_val, 6)), G1, 8, 190, 1, RGB(175, 195, 220));
+        TEXTOUT_P("• Wave y=" + STRING(wa) + "·sin(" + STRING(wb) + "θ+" + STRING(wc) + ")+" + STRING(wd) + " = " + STRING(ROUND(wa * SIN(wb * rad_ang + wc) + wd, 6)), G1, 8, 202, 1, RGB(150, 220, 255));
+      ELSE
+        // Page 2: Polar Pairs (9.1), Complex / Euler (9.3) & 2D Vectors (9.4)
+        p_neg  := ndeg - 360;
+        p_opp  := (ndeg + 180) MOD 360;
+        p_on   := p_opp - 360;
+        vx_val := ROUND(rad_r * c_val, 4);
+        vy_val := ROUND(rad_r * s_val, 4);
+        IF (rad_r == 1) AND (best >= 1) THEN
+          vx_s := cur_c;
+          vy_s := cur_s;
+        ELSE
+          vx_s := STRING(vx_val);
+          vy_s := STRING(vy_val);
+        END;
+
+        IF LEFT(vy_s, 1) == "-" THEN
+          z_im_s := MID(vy_s, 2, SIZE(vy_s) - 1);
+          z_str  := vx_s + " - " + z_im_s + "i";
+          conj_s := vx_s + " + " + z_im_s + "i";
+          v_ijk  := vx_s + "i - " + z_im_s + "j";
+        ELSE
+          z_str  := vx_s + " + " + vy_s + "i";
+          conj_s := vx_s + " - " + vy_s + "i";
+          v_ijk  := vx_s + "i + " + vy_s + "j";
+        END;
+        u_str := "<" + cur_c + ", " + cur_s + ">";
+
+        TEXTOUT_P("=== POLAR, COMPLEX & 2D VECTOR (2/2) ===", G1, 32, 4, 1, RGB(255, 225, 90));
+
+        TEXTOUT_P("1. 4 ALTERNATE POLAR PAIRS ON [-360°, 360°):", G1, 6, 23, 1, RGB(170, 210, 0));
+        TEXTOUT_P("• (+R,+θ): (" + STRING(rad_r) + ", " + STRING(ndeg) + "°)  |  (" + STRING(rad_r) + ", " + cur_r + ")", G1, 8, 35, 1, RGB(230, 235, 245));
+        TEXTOUT_P("• (+R,-θ): (" + STRING(rad_r) + ", " + STRING(p_neg) + "°)", G1, 8, 47, 1, RGB(210, 220, 240));
+        TEXTOUT_P("• (-R,+θ): (" + STRING(-rad_r) + ", " + STRING(p_opp) + "°)  |  (-R,-θ): (" + STRING(-rad_r) + ", " + STRING(p_on) + "°)", G1, 8, 59, 1, RGB(210, 220, 240));
+        LINE_P(G1, 6, 72, 313, 72, RGB(55, 65, 90));
+
+        TEXTOUT_P("2. COMPLEX PLANE & EULER FORM (|z| = " + STRING(rad_r) + "):", G1, 6, 76, 1, RGB(100, 200, 255));
+        TEXTOUT_P("• Rect z = " + z_str, G1, 8, 88, 1, RGB(60, 235, 115));
+        TEXTOUT_P("• Conj z̄ = " + conj_s, G1, 8, 100, 1, RGB(180, 200, 230));
+        TEXTOUT_P("• Polar  = " + STRING(rad_r) + "(cos(" + cur_r + ") + i·sin(" + cur_r + "))", G1, 8, 112, 1, RGB(255, 140, 220));
+        TEXTOUT_P("• Euler  = " + STRING(rad_r) + "·e^(i·" + cur_r + ")", G1, 8, 124, 1, RGB(255, 175, 50));
+        LINE_P(G1, 6, 137, 313, 137, RGB(55, 65, 90));
+
+        TEXTOUT_P("3. 2D POSITION, UNIT & NORMAL VECTORS:", G1, 6, 141, 1, RGB(255, 200, 50));
+        TEXTOUT_P("• Comp v = <" + vx_s + ", " + vy_s + ">  (‖v‖ = " + STRING(rad_r) + ")", G1, 8, 153, 1, RGB(255, 225, 110));
+        TEXTOUT_P("• Basis  = " + v_ijk, G1, 8, 165, 1, RGB(255, 140, 220));
+        TEXTOUT_P("• Unit u = " + u_str + "  (‖u‖ = 1)", G1, 8, 177, 1, RGB(80, 175, 255));
+        TEXTOUT_P("• +90° n = <" + STRING(-vy_val) + ", " + STRING(vx_val) + ">  |  -90°: <" + STRING(vy_val) + ", " + STRING(-vx_val) + ">", G1, 8, 189, 1, RGB(0, 230, 230));
+        TEXTOUT_P("• Dir α  = " + STRING(ndeg) + "° (" + cur_r + ")", G1, 8, 201, 1, RGB(175, 195, 220));
+      END;
+
+      // Bottom 2-Button Dashboard Bar: [PAGE 1/2] | [CLOSE]
+      RECT_P(G1, 0, 217, 159, 239, RGB(110, 60, 160), RGB(55, 28, 85));
+      IF show_info == 1 THEN
+        TEXTOUT_P("PAGE 2: POL/CPLX/VEC >", G1, 12, 224, 1, RGB(255, 230, 100));
+      ELSE
+        TEXTOUT_P("< PAGE 1: TRIG & ARC", G1, 18, 224, 1, RGB(255, 230, 100));
+      END;
+      RECT_P(G1, 160, 217, 319, 239, RGB(160, 50, 65), RGB(80, 24, 34));
+      TEXTOUT_P("CLOSE [Esc / Enter]", G1, 182, 224, 1, RGB(255, 255, 255));
+
+      BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+      IF uc_shot >= 1 THEN
+        IF uc_shot == 1 THEN
+          IF uc_step < 10 THEN uc_fn := "0" + STRING(uc_step); ELSE uc_fn := STRING(uc_step); END;
+          IFERR AFiles(uc_fn + "_uc_" + uc_tag + ".png") := G1; THEN END;
+        END;
+        uc_step := uc_step + 1;
+        IF uc_step > 20 THEN running := 0; END;
+        CONTINUE;
+      END;
+      ev := WAIT(-1);
+      IF TYPE(ev) == 6 THEN
+        IF SIZE(ev) >= 3 THEN
+          IF (ev(1) == 0) OR (ev(1) == 3) THEN
+            IF (ev(3) >= 216) AND (ev(2) <= 159) THEN
+              show_info := 3 - show_info;
+            ELSE
+              show_info := 0;
+            END;
+          END;
+        END;
+      ELSE
+        IF (ev == 7) OR (ev == 8) THEN
+          show_info := 3 - show_info;
+        ELSE
+          IF ev >= 0 THEN show_info := 0; END;
+        END;
+      END;
+      CONTINUE;
+    END;
+
+    //=========================================================================
+    //  1. Clear Off-Screen Buffer G1 & Draw Grid / Axes / ASTC Labels
+    //=========================================================================
+    RECT_P(G1, 0, 0, 319, 239, RGB(18, 18, 24), RGB(18, 18, 24));
+
+    IF show_wave == 0 THEN
+      LINE_P(G1, 0, cy, 319, cy, RGB(55, 60, 75));
+      LINE_P(G1, cx, 35, cx, 211, RGB(55, 60, 75));
+      IF show_sym == 0 THEN
+        TEXTOUT_P("QI (+,+)", G1, cx + r + 8, cy - r - 6, 1, RGB(85, 95, 115));
+        TEXTOUT_P("QII (-,+)", G1, cx - r - 48, cy - r - 6, 1, RGB(85, 95, 115));
+        TEXTOUT_P("QIII (-,-)", G1, cx - r - 52, cy + r - 4, 1, RGB(85, 95, 115));
+        TEXTOUT_P("QIV (+,-)", G1, cx + r + 8, cy + r - 4, 1, RGB(85, 95, 115));
+      ELSE
+        TEXTOUT_P("QI:All(+)", G1, cx + r + 6, cy - r - 6, 1, RGB(100, 235, 130));
+        TEXTOUT_P("QII:Sin(+)", G1, cx - r - 56, cy - r - 6, 1, RGB(90, 180, 255));
+        TEXTOUT_P("QIII:Tan(+)", G1, cx - r - 60, cy + r - 4, 1, RGB(255, 180, 60));
+        TEXTOUT_P("QIV:Cos(+)", G1, cx + r + 6, cy + r - 4, 1, RGB(60, 235, 115));
+      END;
+    ELSE
+      LINE_P(G1, 0, cy, 160, cy, RGB(55, 60, 75));
+      LINE_P(G1, cx, 35, cx, 211, RGB(55, 60, 75));
+      LINE_P(G1, 162, 35, 162, 211, RGB(75, 80, 100));
+    END;
+
+    //=========================================================================
+    //  2. Ghosted Sector Area (Handles Both Positive CCW & Negative CW Angles!)
+    //=========================================================================
+    IF (sub_mode == 2) AND (ABS(cur_d) > 0) THEN
+      draw_ang := MAX(-2 * π, MIN(2 * π, rad_ang));
+      poly_pts := {(cx, cy)};
+      FOR k FROM 0 TO 16 DO
+        ang_step := (k / 16) * draw_ang;
+        lx       := ROUND(cx + r * COS(ang_step), 0);
+        ly       := ROUND(cy - r * SIN(ang_step), 0);
+        poly_pts := CONCAT(poly_pts, {(lx, ly)});
+      END;
+      FILLPOLY_P(G1, poly_pts, RGB(255, 200, 40), 230);
+    END;
+
+    //=========================================================================
+    //  3. Draw Benchmark Spokes, Dots & Exterior Angle Labels
+    //=========================================================================
+    FOR k FROM 1 TO 24 DO
+      IF (show_15 == 1) OR ((v_degs(k) MOD 30) == 0) OR ((v_degs(k) MOD 45) == 0) THEN
+        wang := v_degs(k) * π / 180;
+        lx   := ROUND(cx + r * COS(wang), 0);
+        ly   := ROUND(cy - r * SIN(wang), 0);
+        IF ((v_degs(k) MOD 30) == 0) OR ((v_degs(k) MOD 45) == 0) THEN
+          LINE_P(G1, cx, cy, lx, ly, RGB(42, 48, 68));
+          RECT_P(G1, lx - 1, ly - 1, lx + 1, ly + 1, RGB(140, 150, 175), RGB(140, 150, 175));
+          IF show_wave == 0 THEN
+            wx  := ROUND(cx + (r + 14) * COS(wang), 0);
+            wyc := ROUND(cy - (r + 11) * SIN(wang), 0);
+            TEXTOUT_P(STRING(v_degs(k)) + "°", G1, wx - 9, wyc - 4, 1, RGB(165, 175, 195));
+          END;
+        ELSE
+          LINE_P(G1, cx, cy, lx, ly, RGB(38, 44, 62));
+          RECT_P(G1, lx, ly, lx, ly, RGB(110, 140, 130), RGB(110, 140, 130));
+        END;
+      END;
+    END;
+
+    // Draw Full 360° Unit Circle Perimeter (Crisp White)
+    ARC_P(G1, cx, cy, r, 0, 2 * π, RGB(235, 240, 250));
+
+    // If in Arc/Sector Mode (sub_mode == 2), draw Gold Arc s & Magenta Chord c
+    IF (sub_mode == 2) AND (ABS(cur_d) > 0) THEN
+      draw_ang := MAX(-2 * π, MIN(2 * π, rad_ang));
+      IF draw_ang >= 0 THEN
+        a1_arc := 0;
+        a2_arc := draw_ang;
+      ELSE
+        a1_arc := draw_ang;
+        a2_arc := 0;
+      END;
+      ARC_P(G1, cx, cy, r - 1, a1_arc, a2_arc, RGB(255, 215, 0));
+      ARC_P(G1, cx, cy, r, a1_arc, a2_arc, RGB(255, 215, 0));
+      ARC_P(G1, cx, cy, r + 1, a1_arc, a2_arc, RGB(255, 215, 0));
+      LINE_P(G1, cx + r, cy, px, py, RGB(255, 80, 220));
+      LINE_P(G1, cx + r, cy - 1, px, py - 1, RGB(255, 80, 220));
+      RECT_P(G1, cx + r - 2, cy - 2, cx + r + 2, cy + 2, RGB(255, 215, 0), RGB(255, 215, 0));
+    END;
+
+    // Optional Symmetry Reflection Rays & Inscribed Reference Rectangle (-θ, π-θ, π+θ)
+    IF show_sym == 1 THEN
+      LINE_P(G1, px, py, 2 * cx - px, py, RGB(70, 60, 110));
+      LINE_P(G1, px, 2 * cy - py, 2 * cx - px, 2 * cy - py, RGB(70, 60, 110));
+      LINE_P(G1, 2 * cx - px, py, 2 * cx - px, 2 * cy - py, RGB(70, 60, 110));
+      LINE_P(G1, px, py, px, 2 * cy - py, RGB(70, 60, 110));
+      LINE_P(G1, cx, cy, px, 2 * cy - py, RGB(120, 95, 175));
+      LINE_P(G1, cx, cy, 2 * cx - px, py, RGB(120, 95, 175));
+      LINE_P(G1, cx, cy, 2 * cx - px, 2 * cy - py, RGB(120, 95, 175));
+      RECT_P(G1, px - 2, 2 * cy - py - 2, px + 2, 2 * cy - py + 2, RGB(190, 150, 255), RGB(190, 150, 255));
+      RECT_P(G1, 2 * cx - px - 2, py - 2, 2 * cx - px + 2, py + 2, RGB(190, 150, 255), RGB(190, 150, 255));
+      RECT_P(G1, 2 * cx - px - 2, 2 * cy - py - 2, 2 * cx - px + 2, 2 * cy - py + 2, RGB(190, 150, 255), RGB(190, 150, 255));
+    END;
+
+    // Highlight Principal Inverse Branch if in Inverse Mode (mode == 2)
+    IF mode == 2 THEN
+      IF (inv_fn == 1) OR (inv_fn == 4) OR (inv_fn == 6) THEN
+        ARC_P(G1, cx, cy, r + 2, 0, π, RGB(0, 180, 255));
+      ELSE
+        ARC_P(G1, cx, cy, r + 2, -π / 2, π / 2, RGB(0, 180, 255));
+      END;
+      IF use_sec == 0 THEN sang := sdeg * π / 180; ELSE sang := pdeg * π / 180; END;
+      px2 := ROUND(cx + r * COS(sang), 0);
+      py2 := ROUND(cy - r * SIN(sang), 0);
+      FOR j FROM 1 TO 5 DO
+        ax1 := ROUND(cx + (px2 - cx) * (2 * j - 2) / 10, 0);
+        ay1 := ROUND(cy + (py2 - cy) * (2 * j - 2) / 10, 0);
+        ax2 := ROUND(cx + (px2 - cx) * (2 * j - 1) / 10, 0);
+        ay2 := ROUND(cy + (py2 - cy) * (2 * j - 1) / 10, 0);
+        LINE_P(G1, ax1, ay1, ax2, ay2, RGB(255, 150, 0));
+      END;
+      RECT_P(G1, px2 - 2, py2 - 2, px2 + 2, py2 + 2, RGB(255, 150, 0), RGB(255, 150, 0));
+    END;
+
+    //=========================================================================
+    //  4. Draw Geometric Tan, Cot, Sec, Csc Lines (When sub_mode == 1)
+    //=========================================================================
+    IF sub_mode == 1 THEN
+      IF ABS(c_val) > 0.08 THEN
+        IF c_val > 0 THEN tx_pt := cx + r; ELSE tx_pt := cx - r; END;
+        ty_pt := ROUND(cy - r * (s_val / ABS(c_val)), 0);
+        ty_pt := MAX(36, MIN(208, ty_pt));
+        LINE_P(G1, cx, cy, tx_pt, ty_pt, RGB(210, 90, 255));
+        LINE_P(G1, tx_pt, cy, tx_pt, ty_pt, RGB(255, 165, 30));
+        LINE_P(G1, tx_pt + 1, cy, tx_pt + 1, ty_pt, RGB(255, 165, 30));
+        RECT_P(G1, tx_pt - 2, ty_pt - 2, tx_pt + 2, ty_pt + 2, RGB(255, 165, 30), RGB(255, 165, 30));
+      END;
+
+      IF ABS(s_val) > 0.08 THEN
+        IF s_val > 0 THEN cy_pt := cy - r; ELSE cy_pt := cy + r; END;
+        cx_pt := ROUND(cx + r * (c_val / ABS(s_val)), 0);
+        IF show_wave == 0 THEN
+          cx_pt := MAX(10, MIN(310, cx_pt));
+        ELSE
+          cx_pt := MAX(5, MIN(158, cx_pt));
+        END;
+        LINE_P(G1, cx, cy_pt, cx_pt, cy_pt, RGB(0, 220, 220));
+        LINE_P(G1, cx, cy_pt - 1, cx_pt, cy_pt - 1, RGB(0, 220, 220));
+        RECT_P(G1, cx_pt - 2, cy_pt - 2, cx_pt + 2, cy_pt + 2, RGB(0, 220, 220), RGB(0, 220, 220));
+      END;
+    END;
+
+    //=========================================================================
+    //  5. Multi-Turn Center Spiral Coil & Acute Reference-Angle (θ') Arc
+    //=========================================================================
+    IF ABS(cur_d) > 0 THEN
+      sp_steps := MAX(12, MIN(120, ROUND(ABS(cur_d) / 8, 0)));
+      wxp      := cx + 11;
+      wysp     := cy;
+      FOR k FROM 1 TO sp_steps DO
+        sp_a := (k / sp_steps) * rad_ang;
+        sp_r := 11 + 3.5 * (ABS(sp_a) / (2 * π));
+        IF sp_r > (r - 6) THEN sp_r := r - 6; END;
+        sp_x := ROUND(cx + sp_r * COS(sp_a), 0);
+        sp_y := ROUND(cy - sp_r * SIN(sp_a), 0);
+        LINE_P(G1, wxp, wysp, sp_x, sp_y, RGB(94, 114, 12));
+        wxp  := sp_x;
+        wysp := sp_y;
+      END;
+    END;
+
+    // Acute Reference-Angle (θ') Arc in Q2-Q4
+    IF (ndeg > 90) AND (ndeg <> 180) AND (ndeg <> 270) THEN
+      r_ref := MIN(22, MAX(12, ROUND(r * 0.36, 0)));
+      IF ndeg < 180 THEN
+        ARC_P(G1, cx, cy, r_ref, ndeg * π / 180, π, RGB(255, 195, 50));
+      ELSE
+        IF ndeg < 270 THEN
+          ARC_P(G1, cx, cy, r_ref, π, ndeg * π / 180, RGB(255, 195, 50));
+        ELSE
+          ARC_P(G1, cx, cy, r_ref, ndeg * π / 180, 2 * π, RGB(255, 195, 50));
+        END;
+      END;
+    END;
+
+    // Right-angle box at (px, cy)
+    IF (ABS(px - cx) > 8) AND (ABS(py - cy) > 8) THEN
+      IF px > cx THEN lx := -5; ELSE lx := 5; END;
+      IF py > cy THEN ly := -5; ELSE ly := 5; END;
+      LINE_P(G1, px + lx, cy, px + lx, cy + ly, RGB(140, 140, 160));
+      LINE_P(G1, px, cy + ly, px + lx, cy + ly, RGB(140, 140, 160));
+    END;
+
+    // Cosine Horizontal Leg in Bright Emerald Green (2px)
+    LINE_P(G1, cx, cy, px, cy, RGB(40, 220, 100));
+    LINE_P(G1, cx, cy + 1, px, cy + 1, RGB(40, 220, 100));
+
+    // Sine Vertical Leg in Bright Dodger Blue (2px)
+    LINE_P(G1, px, cy, px, py, RGB(60, 160, 255));
+    LINE_P(G1, px + 1, cy, px + 1, py, RGB(60, 160, 255));
+
+    // Active Terminal Radius Ray in Neon Red (2px)
+    LINE_P(G1, cx, cy, px, py, RGB(255, 65, 85));
+    LINE_P(G1, cx + 1, cy, px + 1, py, RGB(255, 65, 85));
+
+    RECT_P(G1, px - 3, py - 3, px + 3, py + 3, RGB(255, 255, 255), RGB(255, 65, 85));
+
+    //=========================================================================
+    //  6. Split-Screen Synchronized Wave Plot A·sin(Bθ + C) + D (show_wave == 1)
+    //=========================================================================
+    IF show_wave == 1 THEN
+      wx0 := 172;
+      ww  := 136;
+      LINE_P(G1, wx0, cy, wx0 + ww, cy, RGB(70, 75, 95));
+      LINE_P(G1, wx0, cy - r, wx0, cy + r, RGB(70, 75, 95));
+      IF (wa == 1) AND (wb == 1) AND (wc == 0) AND (wd == 0) THEN
+        TEXTOUT_P("sin(θ) [Blu] & cos(θ) [Grn]", G1, wx0 - 2, 54, 1, RGB(180, 200, 230));
+      ELSE
+        TEXTOUT_P("A=" + STRING(wa) + " B=" + STRING(wb) + " T=" + STRING(ROUND(360 / ABS(wb), 0)) + "°", G1, wx0 - 2, 54, 1, RGB(180, 220, 255));
+      END;
+      TEXTOUT_P("π", G1, wx0 + ROUND(ww / 2, 0) - 3, cy + 3, 1, RGB(130, 140, 160));
+      TEXTOUT_P("2π", G1, wx0 + ww - 8, cy + 3, 1, RGB(130, 140, 160));
+
+      wxp  := wx0;
+      wysp := ROUND(cy - (r / MAX(1, ABS(wa) + ABS(wd))) * (wa * SIN(wc) + wd), 0);
+      wycp := ROUND(cy - (r / MAX(1, ABS(wa) + ABS(wd))) * (wa * COS(wc) + wd), 0);
+      FOR k FROM 1 TO 34 DO
+        wx   := wx0 + k * 4;
+        wang := (k / 34) * 2 * π;
+        wys  := ROUND(cy - (r / MAX(1, ABS(wa) + ABS(wd))) * (wa * SIN(wb * wang + wc) + wd), 0);
+        wyc  := ROUND(cy - (r / MAX(1, ABS(wa) + ABS(wd))) * (wa * COS(wb * wang + wc) + wd), 0);
+        LINE_P(G1, wxp, wycp, wx, wyc, RGB(40, 220, 100));
+        LINE_P(G1, wxp, wysp, wx, wys, RGB(60, 160, 255));
+        wxp  := wx;
+        wysp := wys;
+        wycp := wyc;
+      END;
+
+      wx  := ROUND(wx0 + (ndeg / 360) * ww, 0);
+      wys := ROUND(cy - (r / MAX(1, ABS(wa) + ABS(wd))) * (wa * SIN(wb * rad_ang + wc) + wd), 0);
+      wyc := ROUND(cy - (r / MAX(1, ABS(wa) + ABS(wd))) * (wa * COS(wb * rad_ang + wc) + wd), 0);
+      LINE_P(G1, wx, cy - r, wx, cy + r, RGB(255, 65, 85));
+      LINE_P(G1, px, py, wx, wys, RGB(120, 140, 180));
+      RECT_P(G1, wx - 3, wys - 3, wx + 3, wys + 3, RGB(255, 255, 255), RGB(60, 160, 255));
+      RECT_P(G1, wx - 3, wyc - 3, wx + 3, wyc + 3, RGB(255, 255, 255), RGB(40, 220, 100));
+    END;
+
+    //=========================================================================
+    //  7. Top Readout Header (y: 0..34) & Safe Canvas Pills (y: 37..52)
+    //=========================================================================
+    RECT_P(G1, 0, 0, 319, 34, RGB(28, 30, 40), RGB(28, 30, 40));
+    LINE_P(G1, 0, 34, 319, 34, RGB(75, 85, 110));
+
+    TEXTOUT_P("θ=" + STRING(cur_d) + "° (" + cur_r + ") | " + cur_q + " | Ref:" + cur_ref, G1, 5, 3, 1, RGB(255, 220, 90));
+
+    IF sub_mode == 0 THEN
+      TEXTOUT_P("cos: " + cur_c, G1, 5, 18, 1, RGB(60, 235, 115));
+      TEXTOUT_P("sin: " + cur_s, G1, 112, 18, 1, RGB(80, 175, 255));
+      TEXTOUT_P("tan: " + cur_t, G1, 218, 18, 1, RGB(255, 175, 50));
+    END;
+    IF sub_mode == 1 THEN
+      TEXTOUT_P("sec: " + cur_sec, G1, 5, 18, 1, RGB(220, 120, 255));
+      TEXTOUT_P("csc: " + cur_csc, G1, 112, 18, 1, RGB(255, 110, 140));
+      TEXTOUT_P("cot: " + cur_cot, G1, 218, 18, 1, RGB(0, 230, 230));
+    END;
+    IF sub_mode == 2 THEN
+      IF arc_ex <> "" THEN
+        TEXTOUT_P("s=" + arc_ex, G1, 5, 18, 1, RGB(255, 215, 0));
+        TEXTOUT_P("A=" + sec_ex, G1, 108, 18, 1, RGB(255, 180, 60));
+      ELSE
+        TEXTOUT_P("s=" + STRING(arc_s), G1, 5, 18, 1, RGB(255, 215, 0));
+        TEXTOUT_P("A=" + STRING(sec_a), G1, 108, 18, 1, RGB(255, 180, 60));
+      END;
+      TEXTOUT_P("c=" + STRING(chd_c), G1, 216, 18, 1, RGB(255, 100, 230));
+    END;
+
+    // Safe Top-Left Canvas Control Pills (y: 37..52)
+    IF show_15 == 0 THEN
+      RECT_P(G1, 3, 37, 46, 52, RGB(70, 75, 95), RGB(35, 40, 55));
+      TEXTOUT_P("15°:OFF", G1, 6, 40, 1, RGB(190, 195, 210));
+    ELSE
+      RECT_P(G1, 3, 37, 46, 52, RGB(40, 170, 95), RGB(22, 95, 52));
+      TEXTOUT_P("15°:ON", G1, 8, 40, 1, RGB(255, 255, 255));
+    END;
+
+    IF show_sym == 0 THEN
+      RECT_P(G1, 50, 37, 93, 52, RGB(70, 75, 95), RGB(35, 40, 55));
+      TEXTOUT_P("SYM:OFF", G1, 53, 40, 1, RGB(190, 195, 210));
+    ELSE
+      RECT_P(G1, 50, 37, 93, 52, RGB(150, 95, 230), RGB(65, 35, 110));
+      TEXTOUT_P("SYM:ON", G1, 55, 40, 1, RGB(255, 255, 255));
+    END;
+
+    // Inverse Mode Active Branch Badge (Tap to swap PRIN <-> SEC)
+    IF mode == 2 THEN
+      IF use_sec == 0 THEN
+        RECT_P(G1, 98, 37, 156, 52, RGB(0, 180, 255), RGB(18, 65, 95));
+        TEXTOUT_P("PRIN (1)", G1, 104, 40, 1, RGB(255, 255, 255));
+      ELSE
+        RECT_P(G1, 98, 37, 156, 52, RGB(255, 150, 0), RGB(95, 55, 12));
+        TEXTOUT_P("SEC (2)", G1, 107, 40, 1, RGB(255, 255, 255));
+      END;
+    END;
+
+    // Safe Top-Right Canvas [? HELP] Pill at y: 37..52
+    RECT_P(G1, 268, 37, 316, 52, RGB(70, 140, 240), RGB(30, 70, 140));
+    TEXTOUT_P("? HELP", G1, 274, 40, 1, RGB(255, 255, 255));
+
+    //=========================================================================
+    //  8. Bottom 6 Softkey Touch Bar (y: 212..239)
+    //=========================================================================
+    RECT_P(G1, 0, 212, 319, 239, RGB(25, 27, 36), RGB(25, 27, 36));
+    LINE_P(G1, 0, 212, 319, 212, RGB(75, 85, 110));
+
+    RECT_P(G1, 2, 215, 51, 237, RGB(70, 80, 110), RGB(42, 48, 68));
+    TEXTOUT_P("< -15°", G1, 11, 221, 1, RGB(255, 255, 255));
+
+    RECT_P(G1, 55, 215, 104, 237, RGB(70, 80, 110), RGB(42, 48, 68));
+    TEXTOUT_P("+15° >", G1, 63, 221, 1, RGB(255, 255, 255));
+
+    RECT_P(G1, 108, 215, 161, 237, RGB(200, 130, 30), RGB(65, 45, 20));
+    IF sub_mode == 0 THEN TEXTOUT_P("MODE:6R", G1, 113, 221, 1, RGB(255, 220, 120)); END;
+    IF sub_mode == 1 THEN TEXTOUT_P("MODE:TAN", G1, 111, 221, 1, RGB(255, 220, 120)); END;
+    IF sub_mode == 2 THEN TEXTOUT_P("MODE:ARC", G1, 111, 221, 1, RGB(255, 220, 120)); END;
+
+    RECT_P(G1, 165, 215, 214, 237, RGB(40, 130, 210), RGB(25, 50, 85));
+    TEXTOUT_P("WAVE", G1, 176, 221, 1, RGB(150, 215, 255));
+
+    RECT_P(G1, 218, 215, 267, 237, RGB(40, 170, 100), RGB(22, 65, 42));
+    TEXTOUT_P("ANGLE", G1, 226, 221, 1, RGB(150, 255, 190));
+
+    RECT_P(G1, 271, 215, 317, 237, RGB(170, 80, 210), RGB(60, 30, 80));
+    TEXTOUT_P("INFO", G1, 282, 221, 1, RGB(240, 190, 255));
+
+    BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+
+    IF uc_shot >= 1 THEN
+      IF uc_shot == 1 THEN
+        IF uc_step < 10 THEN uc_fn := "0" + STRING(uc_step); ELSE uc_fn := STRING(uc_step); END;
+        IFERR AFiles(uc_fn + "_uc_" + uc_tag + ".png") := G1; THEN END;
+      END;
+      uc_step := uc_step + 1;
+      IF uc_step > 20 THEN running := 0; END;
+      CONTINUE;
+    END;
+
+    //=========================================================================
+    //  9. Event Loop: Top Pills on etype==0 | Bottom Softkeys on etype==3/5
+    //=========================================================================
+    ev  := WAIT(-1);
+    key := -1;
+
+    IF TYPE(ev) == 6 THEN
+      IF SIZE(ev) >= 3 THEN
+        etype := ev(1);
+        tx    := ev(2);
+        ty    := ev(3);
+
+        // 1. Safe Top Control Strip (y: 35..54): Trigger on etype == 0 only
+        IF (etype == 0) AND (ty >= 35) AND (ty <= 54) THEN
+          IF tx <= 48 THEN
+            show_15 := 1 - show_15;
+            etype   := -1;
+          ELSE
+            IF (tx >= 49) AND (tx <= 96) THEN
+              show_sym := 1 - show_sym;
+              etype    := -1;
+            ELSE
+              IF (mode == 2) AND (tx >= 97) AND (tx <= 158) THEN
+                use_sec := 1 - use_sec;
+                etype   := -1;
+              ELSE
+                IF tx >= 265 THEN
+                  key   := 3;
+                  etype := -1;
+                END;
+              END;
+            END;
+          END;
+        END;
+
+        // 2. Bottom Softkey Bar (y >= 210): OS emits Click (etype == 3) or Long-Press (etype == 5)
+        IF ((etype == 3) OR (etype == 5)) AND (ty >= 210) THEN
+          IF tx <= 53 THEN key := 7; END;
+          IF (tx >= 54) AND (tx <= 106) THEN key := 8; END;
+          IF (tx >= 107) AND (tx <= 163) THEN key := 2; END;
+          IF (tx >= 164) AND (tx <= 216) THEN key := 21; END;
+          IF (tx >= 217) AND (tx <= 269) THEN key := 24; END;
+          IF tx >= 270 THEN key := 30; END;
+          etype := -1;
+        END;
+
+        // 3. Touch or Drag inside the Unit Circle Canvas (y: 55..209)
+        IF ((etype == 0) OR (etype == 1)) AND (ty >= 55) AND (ty <= 209) AND ((show_wave == 0) OR (tx <= 162)) THEN
+          dx := tx - cx;
+          dy := cy - ty;
+          IF (dx * dx + dy * dy) >= 25 THEN
+            IF (mode == 2) AND (etype == 0) THEN
+              use_sec := 1 - use_sec;
+            ELSE
+              wang := ARG(dx + dy * i) * 180 / π;
+              IF wang < 0 THEN wang := wang + 360; END;
+              dmin := 999;
+              best := idx;
+              FOR k FROM 1 TO 24 DO
+                IF (show_15 == 1) OR ((v_degs(k) MOD 30) == 0) OR ((v_degs(k) MOD 45) == 0) THEN
+                  dist := ABS(wang - v_degs(k));
+                  IF dist > 180 THEN dist := 360 - dist; END;
+                  IF dist < dmin THEN
+                    dmin := dist;
+                    best := k;
+                  END;
+                END;
+              END;
+              mode  := 0;
+              idx   := best;
+              cur_d := FLOOR(cur_d / 360) * 360 + v_degs(best);
+            END;
+          END;
+        END;
+      END;
+    ELSE
+      key := ev;
+    END;
+
+    //=========================================================================
+    //  10. Physical Key & Softkey Actions
+    //=========================================================================
+    // [Esc] (key 4): Exit cleanly
+    IF key == 4 THEN
+      running := 0;
+    END;
+
+    // [? Help] (key 3): Toggle Full-Screen Help Card
+    IF key == 3 THEN
+      show_help := 1 - show_help;
+    END;
+
+    // [Left] (key 7) or [< -15°]: Step to previous benchmark angle (Preserves Multi-Turn Coils!)
+    IF key == 7 THEN
+      mode  := 0;
+      cur_d := CEILING(cur_d - 0.01);
+      REPEAT
+        cur_d := cur_d - 1;
+        ndeg  := cur_d MOD 360;
+        IF ndeg < 0 THEN ndeg := ndeg + 360; END;
+      UNTIL ((show_15 == 1) AND ((ndeg MOD 15) == 0)) OR ((ndeg MOD 30) == 0) OR ((ndeg MOD 45) == 0);
+    END;
+
+    // [Right] (key 8) or [+15° >]: Step to next benchmark angle (Preserves Multi-Turn Coils!)
+    IF key == 8 THEN
+      mode  := 0;
+      cur_d := FLOOR(cur_d + 0.01);
+      REPEAT
+        cur_d := cur_d + 1;
+        ndeg  := cur_d MOD 360;
+        IF ndeg < 0 THEN ndeg := ndeg + 360; END;
+      UNTIL ((show_15 == 1) AND ((ndeg MOD 15) == 0)) OR ((ndeg MOD 30) == 0) OR ((ndeg MOD 45) == 0);
+    END;
+
+    // [Up] (key 2) or [MODE]: Cycle 0 (6R) -> 1 (TAN/COT) -> 2 (ARC/SECTOR)
+    IF key == 2 THEN
+      sub_mode := (sub_mode + 1) MOD 3;
+    END;
+
+    // [Plot] (key 21) or [WAVE]: Toggle Split-Screen Wave Plot
+    IF key == 21 THEN
+      show_wave := 1 - show_wave;
+    END;
+
+    // [Num] (key 22): Toggle 4-Quadrant Symmetry & ASTC Sign Banner
+    IF key == 22 THEN
+      show_sym := 1 - show_sym;
+    END;
+
+    // [Backspace] (key 19): Unwind multi-turn coils back to principal [0°, 360°)
+    IF key == 19 THEN
+      mode  := 0;
+      cur_d := ndeg;
+    END;
+
+    // Multi-Turn ±360° Hotkeys: [7]=32 (-360°), [9]=34 (+360°)
+    IF key == 32 THEN
+      mode  := 1;
+      cur_d := cur_d - 360;
+    END;
+    IF key == 34 THEN
+      mode  := 1;
+      cur_d := cur_d + 360;
+    END;
+
+    // Identity Jump Keys: [÷] (35) = Complement (90°-θ), [×] (40) = Supplement (180°-θ), [+/-] (27) = -θ
+    IF key == 35 THEN
+      mode  := 1;
+      cur_d := 90 - cur_d;
+    END;
+    IF key == 40 THEN
+      mode  := 1;
+      cur_d := 180 - cur_d;
+    END;
+    IF key == 27 THEN
+      mode  := 1;
+      cur_d := -cur_d;
+    END;
+
+    // [Vars] (key 28): Set Circle Radius R & RPM and jump to Arc/Sector Mode
+    IF key == 28 THEN
+      IF INPUT({rad_r, rpm_v}, "Arc, Sector & Kinematics Setup", {"Radius R =", "Speed (RPM) ="}, {"Enter circle radius R > 0", "Angular speed in rev/min"}) THEN
+        HAngle := 0;
+        IF rad_r <= 0 THEN rad_r := 1; END;
+        sub_mode := 2;
+      END;
+    END;
+
+    // Zoom In [+] (key 50) & Zoom Out [-] (key 45)
+    IF key == 50 THEN
+      v_sc := MIN(2.4, v_sc * 1.15);
+    END;
+    IF key == 45 THEN
+      v_sc := MAX(0.35, v_sc * 0.85);
+    END;
+
+    // Numpad Pan: [4]=37 (Left), [6]=39 (Right), [8]=33 (Up), [2]=43 (Down), [5]=38/[0]=47 (Reset)
+    IF key == 37 THEN pan_x := pan_x - 15; END;
+    IF key == 39 THEN pan_x := pan_x + 15; END;
+    IF key == 33 THEN pan_y := pan_y - 15; END;
+    IF key == 43 THEN pan_y := pan_y + 15; END;
+    IF (key == 38) OR (key == 47) THEN
+      pan_x := 0;
+      pan_y := 0;
+      v_sc  := 1.0;
+    END;
+
+    // [Symb] (key 24) or [Down] (key 12) or [ANGLE]: Complete Input & Setup Menu
+    IF (key == 24) OR (key == 12) THEN
+      ch_mode := 1;
+      IF CHOOSE(ch_mode, "Angle, Point, Inverse & Wave Menu",
+        "1 Enter Angle in Degrees (e.g. 135 or 900)",
+        "2 Enter Angle in Radians (e.g. 3*π/4)",
+        "3 Inverse Trig Ratio (arccos, arcsin, arctan)",
+        "4 Terminal Point (x, y) -> Polar (R, θ)",
+        "5 Arc Length & Sector Radius R / RPM Setup",
+        "6 Harmonic Wave Setup y = A·sin(Bθ + C) + D",
+        "7 Unwind Multi-Turn Coils to [0°, 360°)") THEN
+
+        HAngle := 0;
+
+        IF ch_mode == 1 THEN
+          deg_in := cur_d;
+          IF INPUT(deg_in, "Custom Angle (Degrees)", "θ (deg) =", "Enter any degree angle (e.g. 900 for 2.5 turns)") THEN
+            cur_d := ROUND(deg_in, 2);
+            mode  := 1;
+          END;
+        END;
+
+        IF ch_mode == 2 THEN
+          rad_in := cur_d * π / 180;
+          IF INPUT(rad_in, "Custom Angle (Radians)", "θ (rad) =", "Enter radians (e.g. 5*π/6)") THEN
+            cur_d := ROUND(rad_in * 180 / π, 2);
+            mode  := 1;
+          END;
+        END;
+
+        IF ch_mode == 3 THEN
+          IF CHOOSE(inv_fn, "Select Inverse Function",
+            "1 arccos(x)  [Branch 0..180°]",
+            "2 arcsin(y)  [Branch -90°..90°]",
+            "3 arctan(t)  [Branch -90°..90°]",
+            "4 arcsec(x)  [Branch 0..180°]",
+            "5 arccsc(y)  [Branch -90°..90°]",
+            "6 arccot(t)  [Branch 0..180°]") THEN
+            IF INPUT(inv_val, "Inverse Ratio Value", "Ratio =", "Enter ratio (e.g. 0.5 or -√3/2)") THEN
+              HAngle := 0;
+              IF ((inv_fn == 1) OR (inv_fn == 2)) AND (ABS(inv_val) > 1) THEN
+                MSGBOX("Domain Error: |ratio| <= 1 required for arcsin / arccos.");
+              ELSE
+                IF ((inv_fn == 4) OR (inv_fn == 5)) AND (ABS(inv_val) < 1) THEN
+                  MSGBOX("Domain Error: |ratio| >= 1 required for arcsec / arccsc.");
+                ELSE
+                  IF inv_fn == 1 THEN pdeg := ROUND(ACOS(inv_val) * 180 / π, 2); sdeg := (360 - pdeg) MOD 360; END;
+                  IF inv_fn == 2 THEN pdeg := ROUND(ASIN(inv_val) * 180 / π, 2); sdeg := (180 - pdeg) MOD 360; END;
+                  IF inv_fn == 3 THEN pdeg := ROUND(ATAN(inv_val) * 180 / π, 2); sdeg := (pdeg + 180) MOD 360; END;
+                  IF inv_fn == 4 THEN pdeg := ROUND(ACOS(1 / inv_val) * 180 / π, 2); sdeg := (360 - pdeg) MOD 360; END;
+                  IF inv_fn == 5 THEN pdeg := ROUND(ASIN(1 / inv_val) * 180 / π, 2); sdeg := (180 - pdeg) MOD 360; END;
+                  IF inv_fn == 6 THEN
+                    IF inv_val == 0 THEN pdeg := 90; ELSE pdeg := ROUND(ATAN(1 / inv_val) * 180 / π, 2); END;
+                    IF pdeg < 0 THEN pdeg := pdeg + 180; END;
+                    sdeg := (pdeg + 180) MOD 360;
+                  END;
+                  IF sdeg < 0 THEN sdeg := sdeg + 360; END;
+                  use_sec := 0;
+                  mode    := 2;
+                END;
+              END;
+            END;
+          END;
+        END;
+
+        IF ch_mode == 4 THEN
+          pt_x := ROUND(rad_r * c_val, 6);
+          pt_y := ROUND(rad_r * s_val, 6);
+          IF INPUT({pt_x, pt_y}, "Terminal Point (x, y) -> Polar", {"x =", "y ="}, {"Enter x-coordinate", "Enter y-coordinate"}) THEN
+            HAngle := 0;
+            IF (pt_x == 0) AND (pt_y == 0) THEN
+              rad_r := 1;
+              cur_d := 0;
+            ELSE
+              rad_r := ROUND(√(pt_x * pt_x + pt_y * pt_y), 6);
+              cur_d := ROUND(ARG(pt_x + pt_y * i) * 180 / π, 2);
+              IF cur_d < 0 THEN cur_d := cur_d + 360; END;
+            END;
+            mode := 1;
+          END;
+        END;
+
+        IF ch_mode == 5 THEN
+          IF INPUT({rad_r, rpm_v}, "Arc, Sector & Kinematics Setup", {"Radius R =", "Speed (RPM) ="}, {"Enter circle radius R > 0", "Angular speed in rev/min"}) THEN
+            HAngle := 0;
+            IF rad_r <= 0 THEN rad_r := 1; END;
+            sub_mode := 2;
+          END;
+        END;
+
+        IF ch_mode == 6 THEN
+          IF INPUT({wa, wb, wc, wd}, "Wave y = A·sin(Bθ + C) + D", {"Amp A =", "Freq B =", "Phase C(rad) =", "Vert D ="}, {"Amplitude A", "Frequency B", "Phase shift C in radians", "Vertical shift D"}) THEN
+            HAngle := 0;
+            IF wb == 0 THEN wb := 1; END;
+            show_wave := 1;
+          END;
+        END;
+
+        IF ch_mode == 7 THEN
+          mode  := 0;
+          cur_d := ndeg;
+        END;
+      END;
+    END;
+
+    // [Enter] (key 30) or [INFO]: Open 2-Page Color INFO Dashboard
+    IF key == 30 THEN
+      IF show_info == 0 THEN show_info := 1; ELSE show_info := 0; END;
+    END;
+  END;
+
+  DIMGROB_P(G1, 1, 1, 0);
+  HAngle := old_ang;
+  CAS("angle_radian := 1");
+  RETURN "Unit Circle Closed";
+END;
+
+//=============================================================================
+//  Automated Test & Verification Helper: uc_test(deg_in)
+//=============================================================================
+EXPORT uc_test(deg_in)
+BEGIN
+  LOCAL old_ang, ndeg, k, best, rad_ang, px;
+  LOCAL py, v_degs, v_rads, v_cos, v_sin, v_tan;
+  LOCAL v_sec, v_csc, v_cot, v_ref, v_quad;
+
+  old_ang := HAngle;
+  HAngle  := 0;
+  DIMGROB_P(G1, 320, 240, RGB(18, 18, 24));
+
+  v_degs := {0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345};
+  v_rads := {"0", "π/12", "π/6", "π/4", "π/3", "5π/12", "π/2", "7π/12", "2π/3", "3π/4", "5π/6", "11π/12", "π", "13π/12", "7π/6", "5π/4", "4π/3", "17π/12", "3π/2", "19π/12", "5π/3", "7π/4", "11π/6", "23π/12"};
+  v_cos  := {"1", "(√6+√2)/4", "√3/2", "√2/2", "1/2", "(√6-√2)/4", "0", "-(√6-√2)/4", "-1/2", "-√2/2", "-√3/2", "-(√6+√2)/4", "-1", "-(√6+√2)/4", "-√3/2", "-√2/2", "-1/2", "-(√6-√2)/4", "0", "(√6-√2)/4", "1/2", "√2/2", "√3/2", "(√6+√2)/4"};
+  v_sin  := {"0", "(√6-√2)/4", "1/2", "√2/2", "√3/2", "(√6+√2)/4", "1", "(√6+√2)/4", "√3/2", "√2/2", "1/2", "(√6-√2)/4", "0", "-(√6-√2)/4", "-1/2", "-√2/2", "-√3/2", "-(√6+√2)/4", "-1", "-(√6+√2)/4", "-√3/2", "-√2/2", "-1/2", "-(√6-√2)/4"};
+  v_tan  := {"0", "2-√3", "√3/3", "1", "√3", "2+√3", "Undef", "-2-√3", "-√3", "-1", "-√3/3", "-2+√3", "0", "2-√3", "√3/3", "1", "√3", "2+√3", "Undef", "-2-√3", "-√3", "-1", "-√3/3", "-2+√3"};
+  v_sec  := {"1", "√6-√2", "2√3/3", "√2", "2", "√6+√2", "Undef", "-√6-√2", "-2", "-√2", "-2√3/3", "-√6+√2", "-1", "-√6+√2", "-2√3/3", "-√2", "-2", "-√6-√2", "Undef", "√6+√2", "2", "√2", "2√3/3", "√6-√2"};
+  v_csc  := {"Undef", "√6+√2", "2", "√2", "2√3/3", "√6-√2", "1", "√6-√2", "2√3/3", "√2", "2", "√6+√2", "Undef", "-√6-√2", "-2", "-√2", "-2√3/3", "-√6+√2", "-1", "-√6+√2", "-2√3/3", "-√2", "-2", "-√6-√2"};
+  v_cot  := {"Undef", "2+√3", "√3", "1", "√3/3", "2-√3", "0", "-2+√3", "-√3/3", "-1", "-√3", "-2-√3", "Undef", "2+√3", "√3", "1", "√3/3", "2-√3", "0", "-2+√3", "-√3/3", "-1", "-√3", "-2-√3"};
+  v_ref  := {"0°", "15° (π/12)", "30° (π/6)", "45° (π/4)", "60° (π/3)", "75° (5π/12)", "90° (π/2)", "75° (5π/12)", "60° (π/3)", "45° (π/4)", "30° (π/6)", "15° (π/12)", "0°", "15° (π/12)", "30° (π/6)", "45° (π/4)", "60° (π/3)", "75° (5π/12)", "90° (π/2)", "75° (5π/12)", "60° (π/3)", "45° (π/4)", "30° (π/6)", "15° (π/12)"};
+  v_quad := {"+X (Q4/Q1)", "Q1 (+,+)", "Q1 (+,+)", "Q1 (+,+)", "Q1 (+,+)", "Q1 (+,+)", "+Y (Q1/Q2)", "Q2 (-,+)", "Q2 (-,+)", "Q2 (-,+)", "Q2 (-,+)", "Q2 (-,+)", "-X (Q2/Q3)", "Q3 (-,-)", "Q3 (-,-)", "Q3 (-,-)", "Q3 (-,-)", "Q3 (-,-)", "-Y (Q3/Q4)", "Q4 (+,-)", "Q4 (+,-)", "Q4 (+,-)", "Q4 (+,-)", "Q4 (+,-)"};
+
+  ndeg := deg_in MOD 360;
+  IF ndeg < 0 THEN ndeg := ndeg + 360; END;
+  rad_ang := deg_in * π / 180;
+  px      := ROUND(160 + 68 * COS(rad_ang), 0);
+  py      := ROUND(126 - 68 * SIN(rad_ang), 0);
+
+  ARC_P(G1, 160, 126, 68, 0, 2 * π, RGB(235, 240, 250));
+  LINE_P(G1, 160, 126, px, 126, RGB(40, 220, 100));
+  LINE_P(G1, px, 126, px, py, RGB(60, 160, 255));
+  LINE_P(G1, 160, 126, px, py, RGB(255, 65, 85));
+
+  best := 0;
+  FOR k FROM 1 TO 24 DO
+    IF ABS(ndeg - v_degs(k)) < 0.15 THEN best := k; END;
+  END;
+  IF ABS(ndeg - 360) < 0.15 THEN best := 1; END;
+
+  DIMGROB_P(G1, 1, 1, 0);
+  HAngle := old_ang;
+  CAS("angle_radian := 1");
+  IF best >= 1 THEN
+    RETURN {STRING(deg_in) + "°", v_rads(best), v_cos(best), v_sin(best), v_tan(best), v_sec(best), v_csc(best), v_cot(best), v_quad(best), v_ref(best)};
+  END;
+  RETURN {STRING(deg_in) + "°", STRING(ROUND(rad_ang, 6)) + " rad", STRING(ROUND(COS(rad_ang), 6)), STRING(ROUND(SIN(rad_ang), 6)), STRING(ROUND(TAN(rad_ang), 6))};
+END;
+
+//=============================================================================
+//  Automated Benchmark (Zero NAND Writes): uc_bench()
+//=============================================================================
+EXPORT uc_bench()
+BEGIN
+  LOCAL t0, tot_ms, pass_c, fail_c, f_log, r_l;
+
+  pass_c := 0;
+  fail_c := 0;
+  f_log  := "";
+  t0     := TICKS;
+
+  r_l := uc_test(0);
+  IF (r_l(2) == "0") AND (r_l(3) == "1") AND (r_l(7) == "Undef") THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "t0 "; END;
+
+  r_l := uc_test(15);
+  IF (r_l(2) == "π/12") AND (r_l(3) == "(√6+√2)/4") AND (r_l(5) == "2-√3") THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "t15 "; END;
+
+  r_l := uc_test(90);
+  IF (r_l(2) == "π/2") AND (r_l(5) == "Undef") AND (r_l(9) == "+Y (Q1/Q2)") THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "t90 "; END;
+
+  r_l := uc_test(-135);
+  IF (r_l(2) == "5π/4") AND (r_l(3) == "-√2/2") AND (r_l(9) == "Q3 (-,-)") THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "t-135 "; END;
+
+  r_l := uc_test(765);
+  IF (r_l(2) == "π/4") AND (r_l(3) == "√2/2") AND (r_l(5) == "1") THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "t765 "; END;
+
+  r_l := uc_test(37.5);
+  IF (SIZE(r_l) == 5) AND (INSTRING(r_l(2), "rad") > 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "t37.5 "; END;
+
+  // Render all 20 UI modes & overlays without writing PNGs to AFiles
+  uc_shot := 2;
+  r0Ref_UnitCircle();
+  uc_shot := 0;
+  pass_c  := pass_c + 1;
+
+  tot_ms := TICKS - t0;
+  IF fail_c == 0 THEN
+    MSGBOX("UNIT CIRCLE BENCH: PASS" + CHAR(10) +
+           "Checks: " + STRING(pass_c) + " / " + STRING(pass_c + fail_c) + " OK (20 Screens)" + CHAR(10) +
+           "Total Time: " + STRING(tot_ms) + " ms");
+  ELSE
+    MSGBOX("UNIT CIRCLE BENCH: FAIL" + CHAR(10) +
+           "Pass: " + STRING(pass_c) + " | Fail: " + STRING(fail_c) + CHAR(10) +
+           "Failed: " + f_log + CHAR(10) +
+           "Time: " + STRING(tot_ms) + " ms");
+  END;
+  RETURN {pass_c, fail_c, tot_ms};
+END;
+
+//=============================================================================
+//  20-Shot Full-Coverage Visual Capture: uc_shots()
+//=============================================================================
+EXPORT uc_shots()
+BEGIN
+  LOCAL f_list, f_cnt, f_idx, f_name;
+
+  IFERR
+    f_list := AFiles;
+    f_cnt  := SIZE(f_list);
+    IF f_cnt > 0 THEN
+      FOR f_idx FROM 1 TO f_cnt DO
+        f_name := f_list(f_idx);
+        IF (TYPE(f_name) == 2) AND (INSTRING(f_name, "_uc_") > 0) THEN
+          DelAFiles(f_name);
+        END;
+      END;
+    END;
+  THEN
+  END;
+
+  uc_shot := 1;
+  r0Ref_UnitCircle();
+  uc_shot := 0;
+  RETURN AFiles;
+END;

@@ -1,0 +1,1756 @@
+//=============================================================================
+//   HP Prime G2 | r0Ref_PolarLab.hpppl (v1.2)
+//   Pure Home PPL Polar, Complex/De Moivre, Polar Conics, 2D Vectors & Compass
+//   v1.2 - Fixes sin(2θ) Lemniscate Diagonal Symmetry | Adds Polar Lines (Mode 2)
+//          Adds Complex z1*z2 & z1/z2 Ops (Mode 3) | State-Packed plab_info()
+//   Zero CAS Vars (0 B) | Max 6 Locals/Line | Max 16 Params | GROB Cleanup
+//   Interactive: r0Ref_PolarLab() | Bench: r0Ref_Polarbench() | Shots: r0Ref_Polarshots()
+//=============================================================================
+
+plab_rad_str(deg_v);
+plab_fmt_z(rx, ry);
+plab_compass(dx, dy);
+plab_grid(cx, cy, r_px, show_15, is_comp);
+plab_chrome(m_id, t1_s, t2_s, show_15, show_sym, sym_lbl);
+plab_help(do_wait);
+plab_draw_pt(cx, cy, r_px, cur_d, rad_r, show_sym);
+plab_draw_crv(cx, cy, r_px, cur_d, c_type, c_a, c_b, c_n, c_trig, show_sym);
+plab_draw_cplx(cx, cy, r_px, cur_d, rad_r, n_deg, sub_m, r2, d2);
+plab_draw_con(cx, cy, r_px, cur_d, c_e, c_p, c_sgn, c_trig, show_rot);
+plab_draw_vec(cx, cy, r_px, cur_d, ux, uy, vx, vy, show_cmp);
+plab_info(m_id, st_l, sub_m, do_wait);
+plab_setup(m_id, st_l);
+
+//=============================================================================
+//  1. Formatting & Math Helpers
+//=============================================================================
+
+// Formats any 15° multiple as exact reduced π fraction, else 4-dec radians
+plab_rad_str(deg_v)
+BEGIN
+  LOCAL n12, g_a, g_b, g_t, num_r, den_r;
+  IF ABS(deg_v - ROUND(deg_v / 15, 0) * 15) < 0.08 THEN
+    n12 := ROUND(deg_v / 15, 0);
+    IF n12 == 0 THEN RETURN "0"; END;
+    g_a := ABS(n12);
+    g_b := 12;
+    WHILE g_b <> 0 DO
+      g_t := g_a MOD g_b;
+      g_a := g_b;
+      g_b := g_t;
+    END;
+    num_r := ROUND(n12 / g_a, 0);
+    den_r := ROUND(12 / g_a, 0);
+    IF den_r == 1 THEN
+      IF num_r == 1 THEN RETURN "π"; END;
+      IF num_r == -1 THEN RETURN "-π"; END;
+      RETURN STRING(num_r) + "π";
+    END;
+    IF num_r == 1 THEN RETURN "π/" + STRING(den_r); END;
+    IF num_r == -1 THEN RETURN "-π/" + STRING(den_r); END;
+    RETURN STRING(num_r) + "π/" + STRING(den_r);
+  END;
+  RETURN STRING(ROUND(deg_v * π / 180, 4)) + "r";
+END;
+
+// Formats complex number a + bi cleanly to 4 decimal places
+plab_fmt_z(rx, ry)
+BEGIN
+  LOCAL a_r, b_r;
+  a_r := ROUND(rx, 4);
+  b_r := ROUND(ry, 4);
+  IF ABS(b_r) < 1e-6 THEN RETURN STRING(a_r); END;
+  IF ABS(a_r) < 1e-6 THEN RETURN STRING(b_r) + "i"; END;
+  IF b_r < 0 THEN
+    RETURN STRING(a_r) + " - " + STRING(ABS(b_r)) + "i";
+  END;
+  RETURN STRING(a_r) + " + " + STRING(b_r) + "i";
+END;
+
+// Converts East (dx) / North (dy) displacement into Quadrant Bearing + Azimuth
+plab_compass(dx, dy)
+BEGIN
+  LOCAL ac_d, ns_s, ew_s, az_d;
+  IF (ABS(dx) < 1e-7) AND (ABS(dy) < 1e-7) THEN RETURN "Origin (0°)"; END;
+  IF ABS(dx) < 1e-7 THEN
+    IF dy > 0 THEN RETURN "Due N (Az 0°)"; END;
+    RETURN "Due S (Az 180°)";
+  END;
+  IF ABS(dy) < 1e-7 THEN
+    IF dx > 0 THEN RETURN "Due E (Az 90°)"; END;
+    RETURN "Due W (Az 270°)";
+  END;
+  ac_d := ROUND(ATAN(ABS(dx / dy)) * 180 / π, 2);
+  IF dy > 0 THEN ns_s := "N "; ELSE ns_s := "S "; END;
+  IF dx > 0 THEN ew_s := " E"; ELSE ew_s := " W"; END;
+  IF dy > 0 THEN
+    IF dx > 0 THEN az_d := ac_d; ELSE az_d := ROUND(360 - ac_d, 2); END;
+  ELSE
+    IF dx > 0 THEN az_d := ROUND(180 - ac_d, 2); ELSE az_d := ROUND(180 + ac_d, 2); END;
+  END;
+  RETURN ns_s + STRING(ac_d) + "°" + ew_s + " (Az " + STRING(az_d) + "°)";
+END;
+
+//=============================================================================
+//  2. Shared Polar Grid, Header/Softkey Chrome & Non-Blocking Help Card
+//=============================================================================
+
+// Draws concentric polar rings, 30°/45° (or 15°) spokes & axes (or N/E/S/W)
+plab_grid(cx, cy, r_px, show_15, is_comp)
+BEGIN
+  LOCAL k, ring_r, ang_r, lx, ly, step_d;
+
+  RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+
+  FOR k FROM 1 TO 3 DO
+    ring_r := ROUND(r_px * k / 3, 0);
+    IF ring_r >= 8 THEN
+      ARC_P(G1, cx, cy, ring_r, 0, 2 * π, RGB(38, 44, 62));
+    END;
+  END;
+
+  IF show_15 == 1 THEN step_d := 15; ELSE step_d := 30; END;
+  k := 0;
+  WHILE k < 360 DO
+    ang_r := k * π / 180;
+    lx    := ROUND(cx + r_px * COS(ang_r), 0);
+    ly    := ROUND(cy - r_px * SIN(ang_r), 0);
+    LINE_P(G1, cx, cy, lx, ly, RGB(34, 39, 56));
+    k := k + step_d;
+  END;
+  IF show_15 == 0 THEN
+    FOR k FROM 0 TO 3 DO
+      ang_r := (45 + k * 90) * π / 180;
+      lx    := ROUND(cx + r_px * COS(ang_r), 0);
+      ly    := ROUND(cy - r_px * SIN(ang_r), 0);
+      LINE_P(G1, cx, cy, lx, ly, RGB(34, 39, 56));
+    END;
+  END;
+
+  LINE_P(G1, 0, cy, 319, cy, RGB(65, 72, 95));
+  LINE_P(G1, cx, 35, cx, 211, RGB(65, 72, 95));
+
+  IF is_comp == 1 THEN
+    TEXTOUT_P("N (0°)", G1, cx - 15, cy - r_px - 13, 1, RGB(255, 220, 90));
+    TEXTOUT_P("S (180°)", G1, cx - 21, cy + r_px + 3, 1, RGB(150, 165, 195));
+    TEXTOUT_P("E (90°)", G1, cx + r_px + 5, cy - 5, 1, RGB(150, 165, 195));
+    TEXTOUT_P("W (270°)", G1, cx - r_px - 48, cy - 5, 1, RGB(150, 165, 195));
+  ELSE
+    TEXTOUT_P("0°", G1, cx + r_px + 4, cy - 5, 1, RGB(130, 145, 175));
+    TEXTOUT_P("90°", G1, cx - 9, cy - r_px - 12, 1, RGB(130, 145, 175));
+    TEXTOUT_P("180°", G1, cx - r_px - 26, cy - 5, 1, RGB(130, 145, 175));
+    TEXTOUT_P("270°", G1, cx - 12, cy + r_px + 3, 1, RGB(130, 145, 175));
+  END;
+  RETURN 1;
+END;
+
+// Draws Top Readout Header, Canvas Control Pills & Bottom 6-Softkey Bar
+plab_chrome(m_id, t1_s, t2_s, show_15, show_sym, sym_lbl)
+BEGIN
+  LOCAL m_lbl, p_txt;
+
+  RECT_P(G1, 0, 0, 319, 34, RGB(26, 30, 44), RGB(26, 30, 44));
+  LINE_P(G1, 0, 34, 319, 34, RGB(75, 85, 115));
+  TEXTOUT_P(t1_s, G1, 5, 3, 1, RGB(255, 225, 90));
+  TEXTOUT_P(t2_s, G1, 5, 18, 1, RGB(170, 210, 0));
+
+  IF show_15 == 0 THEN
+    RECT_P(G1, 3, 37, 46, 52, RGB(70, 75, 95), RGB(35, 40, 55));
+    TEXTOUT_P("15°:OFF", G1, 6, 40, 1, RGB(190, 195, 210));
+  ELSE
+    RECT_P(G1, 3, 37, 46, 52, RGB(40, 170, 95), RGB(22, 95, 52));
+    TEXTOUT_P("15°:ON", G1, 8, 40, 1, RGB(255, 255, 255));
+  END;
+
+  IF m_id == 3 THEN
+    p_txt := "ROOT";
+    IF show_sym == 1 THEN p_txt := "POW"; END;
+    IF show_sym == 2 THEN p_txt := "OPS"; END;
+    IF show_sym == 0 THEN
+      RECT_P(G1, 50, 37, 108, 52, RGB(70, 75, 95), RGB(35, 40, 55));
+      TEXTOUT_P("SUB:" + p_txt, G1, 53, 40, 1, RGB(190, 195, 210));
+    ELSE
+      RECT_P(G1, 50, 37, 108, 52, RGB(150, 95, 230), RGB(65, 35, 110));
+      TEXTOUT_P("SUB:" + p_txt, G1, 53, 40, 1, RGB(255, 255, 255));
+    END;
+  ELSE
+    IF show_sym == 0 THEN
+      RECT_P(G1, 50, 37, 108, 52, RGB(70, 75, 95), RGB(35, 40, 55));
+      TEXTOUT_P(sym_lbl + ":0", G1, 55, 40, 1, RGB(190, 195, 210));
+    ELSE
+      RECT_P(G1, 50, 37, 108, 52, RGB(150, 95, 230), RGB(65, 35, 110));
+      TEXTOUT_P(sym_lbl + ":1", G1, 55, 40, 1, RGB(255, 255, 255));
+    END;
+  END;
+
+  RECT_P(G1, 268, 37, 316, 52, RGB(70, 140, 240), RGB(30, 70, 140));
+  TEXTOUT_P("? HELP", G1, 274, 40, 1, RGB(255, 255, 255));
+
+  RECT_P(G1, 0, 212, 319, 239, RGB(25, 27, 36), RGB(25, 27, 36));
+  LINE_P(G1, 0, 212, 319, 212, RGB(75, 85, 110));
+
+  RECT_P(G1, 2, 215, 51, 237, RGB(70, 80, 110), RGB(42, 48, 68));
+  TEXTOUT_P("< -15°", G1, 11, 221, 1, RGB(255, 255, 255));
+
+  RECT_P(G1, 55, 215, 104, 237, RGB(70, 80, 110), RGB(42, 48, 68));
+  TEXTOUT_P("+15° >", G1, 63, 221, 1, RGB(255, 255, 255));
+
+  m_lbl := "1:PT";
+  IF m_id == 2 THEN m_lbl := "2:CRV"; END;
+  IF m_id == 3 THEN m_lbl := "3:CPLX"; END;
+  IF m_id == 4 THEN m_lbl := "4:CON"; END;
+  IF m_id == 5 THEN m_lbl := "5:VEC"; END;
+  RECT_P(G1, 108, 215, 161, 237, RGB(200, 130, 30), RGB(65, 45, 20));
+  TEXTOUT_P(m_lbl, G1, 117, 221, 1, RGB(255, 220, 120));
+
+  RECT_P(G1, 165, 215, 214, 237, RGB(40, 130, 210), RGB(25, 50, 85));
+  TEXTOUT_P("SUB", G1, 179, 221, 1, RGB(150, 215, 255));
+
+  RECT_P(G1, 218, 215, 267, 237, RGB(40, 170, 100), RGB(22, 65, 42));
+  TEXTOUT_P("SETUP", G1, 226, 221, 1, RGB(150, 255, 190));
+
+  RECT_P(G1, 271, 215, 317, 237, RGB(170, 80, 210), RGB(60, 30, 80));
+  TEXTOUT_P("INFO", G1, 282, 221, 1, RGB(240, 190, 255));
+  RETURN 1;
+END;
+
+// Full-Screen Graphical Help Overlay (do_wait = 0 for non-blocking shots/bench)
+plab_help(do_wait)
+BEGIN
+  LOCAL ev;
+  RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+  RECT_P(G1, 0, 0, 319, 20, RGB(35, 65, 130), RGB(35, 65, 130));
+  TEXTOUT_P("=== POLAR LAB v1.2 KEY & TOUCH MAP ===", G1, 30, 4, 1, RGB(255, 230, 100));
+
+  TEXTOUT_P("5 INTERACTIVE MODES ([MODE] / ▲):", G1, 6, 24, 1, RGB(100, 200, 255));
+  TEXTOUT_P("1:PT   Polar (r, θ) + 4 Pairs & Opposite Ray", G1, 8, 36, 1, RGB(230, 235, 245));
+  TEXTOUT_P("2:CRV  Limacon, Rose, Lemn, Spiral & Polar Lines", G1, 8, 48, 1, RGB(230, 235, 245));
+  TEXTOUT_P("3:CPLX Argand: n-th Roots, z^n & z1*z2 / z1/z2", G1, 8, 60, 1, RGB(230, 235, 245));
+  TEXTOUT_P("4:CON  Polar Conics (e, p, Dir) & Rotated x'y'", G1, 8, 72, 1, RGB(230, 235, 245));
+  TEXTOUT_P("5:VEC  2D Vector Proj (v1, v2) & Compass Rose", G1, 8, 84, 1, RGB(230, 235, 245));
+
+  LINE_P(G1, 6, 98, 313, 98, RGB(60, 70, 95));
+  TEXTOUT_P("CONTROLS & SHORTCUTS:", G1, 6, 103, 1, RGB(80, 235, 130));
+  TEXTOUT_P("• Touch/Drag Canvas : Rotate θ Live", G1, 8, 115, 1, RGB(230, 235, 245));
+  TEXTOUT_P("• [< -15°] / [+15° >] (Left/Right) : Step Angle", G1, 8, 127, 1, RGB(230, 235, 245));
+  TEXTOUT_P("• [SUB] (Plot) : Cycle Sub-Mode / Symmetry Overlay", G1, 8, 139, 1, RGB(230, 235, 245));
+  TEXTOUT_P("• [SETUP] (Symb/▼) : Edit Mode Parameters & Inputs", G1, 8, 151, 1, RGB(230, 235, 245));
+  TEXTOUT_P("• [INFO] (Enter) : Full Mode Readout Dashboard", G1, 8, 163, 1, RGB(230, 235, 245));
+  TEXTOUT_P("• [+] / [-] : Zoom In/Out | [4/6/8/2] : Pan | [5]:Rst", G1, 8, 175, 1, RGB(230, 235, 245));
+  TEXTOUT_P("• [+/-] : Flip Sign (r / b / -θ) | [Esc] : Exit", G1, 8, 187, 1, RGB(230, 235, 245));
+
+  RECT_P(G1, 0, 218, 319, 239, RGB(35, 65, 130), RGB(25, 45, 90));
+  TEXTOUT_P("Tap anywhere or press any key to return", G1, 48, 224, 1, RGB(255, 230, 100));
+
+  IF do_wait == 1 THEN
+    BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+    ev := WAIT(-1);
+  END;
+  RETURN 1;
+END;
+
+//=============================================================================
+//  3. Mode 1: Polar Point (r, θ), Cartesian Legs & Opposite-Ray Reflection
+//=============================================================================
+plab_draw_pt(cx, cy, r_px, cur_d, rad_r, show_sym)
+BEGIN
+  LOCAL ang_r, r_use, px, py, ox, oy;
+  LOCAL ndeg, t1_s, t2_s, x_val, y_val;
+
+  ang_r := cur_d * π / 180;
+  IF ABS(rad_r) < 1e-7 THEN
+    r_use := 0;
+  ELSE
+    IF rad_r < 0 THEN r_use := -r_px; ELSE r_use := r_px; END;
+  END;
+
+  px    := ROUND(cx + r_use * COS(ang_r), 0);
+  py    := ROUND(cy - r_use * SIN(ang_r), 0);
+  x_val := ROUND(rad_r * COS(ang_r), 4);
+  y_val := ROUND(rad_r * SIN(ang_r), 4);
+
+  IF (show_sym == 1) AND (ABS(r_use) > 0) THEN
+    ox := 2 * cx - px;
+    oy := 2 * cy - py;
+    LINE_P(G1, cx, cy, ox, oy, RGB(160, 105, 235));
+    RECT_P(G1, ox - 2, oy - 2, ox + 2, oy + 2, RGB(200, 150, 255), RGB(160, 105, 235));
+  END;
+
+  LINE_P(G1, cx, cy, px, cy, RGB(40, 220, 100));
+  LINE_P(G1, px, cy, px, py, RGB(60, 160, 255));
+  LINE_P(G1, cx, cy, px, py, RGB(255, 65, 85));
+  LINE_P(G1, cx + 1, cy, px + 1, py, RGB(255, 65, 85));
+  RECT_P(G1, px - 3, py - 3, px + 3, py + 3, RGB(255, 255, 255), RGB(255, 65, 85));
+
+  ndeg := cur_d MOD 360;
+  IF ndeg < 0 THEN ndeg := ndeg + 360; END;
+  t1_s := "POLAR PT: r=" + STRING(ROUND(rad_r, 3)) + ", θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ")";
+  t2_s := "Rect (x, y) = (" + STRING(x_val) + ", " + STRING(y_val) + ")";
+  RETURN {t1_s, t2_s};
+END;
+
+//=============================================================================
+//  4. Mode 2: Polar Curves (Limacon, Rose, Lemniscate, Spiral, Polar Lines)
+//=============================================================================
+plab_draw_crv(cx, cy, r_px, cur_d, c_type, c_a, c_b, c_n, c_trig, show_sym)
+BEGIN
+  LOCAL max_r, sc_r, k, ang_r, r_val, px;
+  LOCAL py, prev_x, prev_y, has_p, val2, t_ang;
+  LOCAL tr_r, tx, ty, t1_s, t2_s, fn_s;
+  LOCAL cls_s, b_sgn, diag_d, lx, ly;
+
+  IF c_trig == 1 THEN fn_s := "cos"; ELSE fn_s := "sin"; END;
+  t_ang := cur_d * π / 180;
+
+  // Subtype 5: Polar Lines (c_trig=1 Vertical x=a, 2 Horiz y=a, 3 Pole θ=α)
+  IF c_type == 5 THEN
+    max_r := MAX(1, ABS(c_a) * 1.5);
+    sc_r  := r_px / max_r;
+    IF c_trig == 1 THEN
+      IF show_sym == 1 THEN
+        LINE_P(G1, cx - r_px - 10, cy, cx + r_px + 10, cy, RGB(255, 195, 50));
+      END;
+      px := ROUND(cx + c_a * sc_r, 0);
+      IF (px >= 2) AND (px <= 317) THEN
+        LINE_P(G1, px, 35, px, 211, RGB(255, 105, 180));
+        LINE_P(G1, px + 1, 35, px + 1, 211, RGB(255, 105, 180));
+      END;
+      t1_s := "LINE(Vert): r·cos(θ)=" + STRING(c_a) + "  (x=" + STRING(c_a) + ")";
+      IF ABS(COS(t_ang)) > 0.05 THEN
+        tr_r := c_a / COS(t_ang);
+        tx   := ROUND(cx + tr_r * sc_r * COS(t_ang), 0);
+        ty   := ROUND(cy - tr_r * sc_r * SIN(t_ang), 0);
+        IF (ty >= 36) AND (ty <= 210) THEN
+          LINE_P(G1, cx, cy, tx, ty, RGB(60, 235, 115));
+          RECT_P(G1, tx - 3, ty - 3, tx + 3, ty + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+        END;
+        t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=" + STRING(ROUND(tr_r, 4));
+      ELSE
+        t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=Parallel";
+      END;
+      RETURN {t1_s, t2_s};
+    END;
+
+    IF c_trig == 2 THEN
+      IF show_sym == 1 THEN
+        LINE_P(G1, cx, cy - r_px - 6, cx, cy + r_px + 6, RGB(255, 195, 50));
+      END;
+      py := ROUND(cy - c_a * sc_r, 0);
+      IF (py >= 36) AND (py <= 210) THEN
+        LINE_P(G1, 0, py, 319, py, RGB(255, 105, 180));
+        LINE_P(G1, 0, py + 1, 319, py + 1, RGB(255, 105, 180));
+      END;
+      t1_s := "LINE(Horiz): r·sin(θ)=" + STRING(c_a) + "  (y=" + STRING(c_a) + ")";
+      IF ABS(SIN(t_ang)) > 0.05 THEN
+        tr_r := c_a / SIN(t_ang);
+        tx   := ROUND(cx + tr_r * sc_r * COS(t_ang), 0);
+        ty   := ROUND(cy - tr_r * sc_r * SIN(t_ang), 0);
+        IF (tx >= 2) AND (tx <= 317) THEN
+          LINE_P(G1, cx, cy, tx, ty, RGB(60, 235, 115));
+          RECT_P(G1, tx - 3, ty - 3, tx + 3, ty + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+        END;
+        t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=" + STRING(ROUND(tr_r, 4));
+      ELSE
+        t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=Parallel";
+      END;
+      RETURN {t1_s, t2_s};
+    END;
+
+    // c_trig == 3: Pole Line θ = α (all real r)
+    IF show_sym == 1 THEN
+      ARC_P(G1, cx, cy, 8, 0, 2 * π, RGB(255, 195, 50));
+    END;
+    lx := ROUND(r_px * 1.15 * COS(t_ang), 0);
+    ly := ROUND(r_px * 1.15 * SIN(t_ang), 0);
+    LINE_P(G1, cx - lx, cy + ly, cx + lx, cy - ly, RGB(255, 105, 180));
+    LINE_P(G1, cx - lx + 1, cy + ly, cx + lx + 1, cy - ly, RGB(255, 105, 180));
+    RECT_P(G1, cx - 2, cy - 2, cx + 2, cy + 2, RGB(255, 255, 255), RGB(60, 235, 115));
+    t1_s := "LINE(Pole): θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ")";
+    IF ABS(COS(t_ang)) < 1e-5 THEN
+      t2_s := "Rect: x = 0 (Vertical) | All real r";
+    ELSE
+      t2_s := "Rect: y = " + STRING(ROUND(TAN(t_ang), 4)) + "x | All real r";
+    END;
+    RETURN {t1_s, t2_s};
+  END;
+
+  IF c_type == 1 THEN
+    max_r := MAX(1, ABS(c_a) + ABS(c_b));
+    IF ABS(c_a) < 1e-6 THEN
+      cls_s := "Circle";
+    ELSE
+      IF ABS(c_b) < 1e-6 THEN
+        cls_s := "Pole Circle";
+      ELSE
+        IF ABS(ABS(c_a / c_b) - 1) < 1e-4 THEN
+          cls_s := "Cardioid";
+        ELSE
+          IF ABS(c_a / c_b) < 1 THEN cls_s := "Loop Limacon"; ELSE
+            IF ABS(c_a / c_b) < 2 THEN cls_s := "Dimpled"; ELSE cls_s := "Convex"; END;
+          END;
+        END;
+      END;
+    END;
+    IF c_b < 0 THEN
+      b_sgn := "-" + STRING(ABS(c_b));
+    ELSE
+      b_sgn := "+" + STRING(c_b);
+    END;
+    t1_s := "CRV(" + cls_s + "): r=" + STRING(c_a) + b_sgn + fn_s + "(θ)";
+  END;
+
+  IF c_type == 2 THEN
+    max_r := MAX(1, ABS(c_a));
+    IF (ROUND(c_n, 0) MOD 2) == 0 THEN
+      cls_s := STRING(ROUND(2 * c_n, 0)) + "-Petal";
+    ELSE
+      cls_s := STRING(ROUND(c_n, 0)) + "-Petal";
+    END;
+    t1_s := "ROSE(" + cls_s + "): r=" + STRING(c_a) + fn_s + "(" + STRING(c_n) + "θ)";
+  END;
+
+  IF c_type == 3 THEN
+    max_r := MAX(1, ABS(c_a));
+    t1_s  := "LEMNISCATE: r²=" + STRING(ROUND(c_a * c_a, 2)) + fn_s + "(2θ)";
+  END;
+
+  IF c_type == 4 THEN
+    max_r := MAX(1, ABS(c_a) * 2 * π);
+    t1_s  := "SPIRAL: r=" + STRING(c_a) + "·θ  [0, 2π]";
+  END;
+
+  sc_r := r_px / max_r;
+
+  // Exact Symmetry Overlays (Fixes sin(2θ) Lemniscate Diagonals y = ±x!)
+  IF show_sym == 1 THEN
+    IF c_type == 3 THEN
+      IF c_trig == 1 THEN
+        LINE_P(G1, cx - r_px - 10, cy, cx + r_px + 10, cy, RGB(255, 195, 50));
+        LINE_P(G1, cx, cy - r_px - 6, cx, cy + r_px + 6, RGB(255, 195, 50));
+      ELSE
+        diag_d := ROUND(r_px * 0.78, 0);
+        LINE_P(G1, cx - diag_d, cy + diag_d, cx + diag_d, cy - diag_d, RGB(255, 195, 50));
+        LINE_P(G1, cx - diag_d, cy - diag_d, cx + diag_d, cy + diag_d, RGB(255, 195, 50));
+      END;
+      ARC_P(G1, cx, cy, 8, 0, 2 * π, RGB(255, 195, 50));
+    ELSE
+      IF (c_type == 1) OR (c_type == 2) THEN
+        IF c_trig == 1 THEN
+          LINE_P(G1, cx - r_px - 10, cy, cx + r_px + 10, cy, RGB(255, 195, 50));
+        ELSE
+          LINE_P(G1, cx, cy - r_px - 6, cx, cy + r_px + 6, RGB(255, 195, 50));
+        END;
+        IF (c_type == 2) AND ((ROUND(c_n, 0) MOD 2) == 0) THEN
+          ARC_P(G1, cx, cy, 8, 0, 2 * π, RGB(255, 195, 50));
+        END;
+      END;
+    END;
+  END;
+
+  IF c_type == 3 THEN
+    has_p := 0;
+    FOR k FROM 0 TO 144 DO
+      ang_r := k * 2 * π / 144;
+      IF c_trig == 1 THEN val2 := c_a * c_a * COS(2 * ang_r); ELSE val2 := c_a * c_a * SIN(2 * ang_r); END;
+      IF val2 >= 0 THEN
+        r_val := √(val2);
+        px    := ROUND(cx + r_val * sc_r * COS(ang_r), 0);
+        py    := ROUND(cy - r_val * sc_r * SIN(ang_r), 0);
+        IF has_p == 1 THEN LINE_P(G1, prev_x, prev_y, px, py, RGB(255, 105, 180)); END;
+        prev_x := px; prev_y := py; has_p := 1;
+      ELSE
+        has_p := 0;
+      END;
+    END;
+    has_p := 0;
+    FOR k FROM 0 TO 144 DO
+      ang_r := k * 2 * π / 144;
+      IF c_trig == 1 THEN val2 := c_a * c_a * COS(2 * ang_r); ELSE val2 := c_a * c_a * SIN(2 * ang_r); END;
+      IF val2 >= 0 THEN
+        r_val := -√(val2);
+        px    := ROUND(cx + r_val * sc_r * COS(ang_r), 0);
+        py    := ROUND(cy - r_val * sc_r * SIN(ang_r), 0);
+        IF has_p == 1 THEN LINE_P(G1, prev_x, prev_y, px, py, RGB(255, 105, 180)); END;
+        prev_x := px; prev_y := py; has_p := 1;
+      ELSE
+        has_p := 0;
+      END;
+    END;
+  ELSE
+    has_p := 0;
+    FOR k FROM 0 TO 144 DO
+      ang_r := k * 2 * π / 144;
+      IF c_type == 1 THEN
+        IF c_trig == 1 THEN r_val := c_a + c_b * COS(ang_r); ELSE r_val := c_a + c_b * SIN(ang_r); END;
+      END;
+      IF c_type == 2 THEN
+        IF c_trig == 1 THEN r_val := c_a * COS(c_n * ang_r); ELSE r_val := c_a * SIN(c_n * ang_r); END;
+      END;
+      IF c_type == 4 THEN
+        r_val := c_a * ang_r;
+      END;
+      px := ROUND(cx + r_val * sc_r * COS(ang_r), 0);
+      py := ROUND(cy - r_val * sc_r * SIN(ang_r), 0);
+      IF has_p == 1 THEN LINE_P(G1, prev_x, prev_y, px, py, RGB(255, 105, 180)); END;
+      prev_x := px; prev_y := py; has_p := 1;
+    END;
+  END;
+
+  IF c_type == 1 THEN
+    IF c_trig == 1 THEN tr_r := c_a + c_b * COS(t_ang); ELSE tr_r := c_a + c_b * SIN(t_ang); END;
+  END;
+  IF c_type == 2 THEN
+    IF c_trig == 1 THEN tr_r := c_a * COS(c_n * t_ang); ELSE tr_r := c_a * SIN(c_n * t_ang); END;
+  END;
+  IF c_type == 4 THEN
+    t_ang := t_ang MOD (2 * π);
+    IF t_ang < 0 THEN t_ang := t_ang + 2 * π; END;
+    tr_r := c_a * t_ang;
+  END;
+
+  IF c_type == 3 THEN
+    IF c_trig == 1 THEN val2 := c_a * c_a * COS(2 * t_ang); ELSE val2 := c_a * c_a * SIN(2 * t_ang); END;
+    IF val2 >= 0 THEN
+      tr_r := √(val2);
+      tx   := ROUND(cx + tr_r * sc_r * COS(t_ang), 0);
+      ty   := ROUND(cy - tr_r * sc_r * SIN(t_ang), 0);
+      LINE_P(G1, cx, cy, tx, ty, RGB(60, 235, 115));
+      RECT_P(G1, tx - 3, ty - 3, tx + 3, ty + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+      t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=±" + STRING(ROUND(tr_r, 4));
+    ELSE
+      t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=Non-Real";
+    END;
+  ELSE
+    tx := ROUND(cx + tr_r * sc_r * COS(t_ang), 0);
+    ty := ROUND(cy - tr_r * sc_r * SIN(t_ang), 0);
+    LINE_P(G1, cx, cy, tx, ty, RGB(60, 235, 115));
+    RECT_P(G1, tx - 3, ty - 3, tx + 3, ty + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+    t2_s := "θ=" + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ") | r=" + STRING(ROUND(tr_r, 4));
+  END;
+
+  RETURN {t1_s, t2_s};
+END;
+
+//=============================================================================
+//  5. Mode 3: Complex Argand Plane — n-th Roots, De Moivre z^n & z1*z2 / z1/z2
+//=============================================================================
+plab_draw_cplx(cx, cy, r_px, cur_d, rad_r, n_deg, sub_m, r2, d2)
+BEGIN
+  LOCAL r_abs, ang_r, z_px, z_py, k, w_deg;
+  LOCAL w_rad, wx, wy, fx, fy, px;
+  LOCAL py, p_deg, p_rad, p_mod, rt_mod, r_in;
+  LOCAL t1_s, t2_s, r2_abs, q_mod, q_deg, max_m;
+  LOCAL sc_m, a2_r, q_rad;
+
+  r_abs := MAX(0.01, ABS(rad_r));
+  ang_r := cur_d * π / 180;
+
+  IF sub_m == 0 THEN
+    // Sub-Mode 0: n-th Roots Regular Polygon (w_0 .. w_{n-1})
+    rt_mod := ROUND(r_abs ^ (1 / n_deg), 4);
+    r_in   := ROUND(r_px * 0.78, 0);
+    ARC_P(G1, cx, cy, r_in, 0, 2 * π, RGB(70, 120, 175));
+
+    z_px := ROUND(cx + r_px * COS(ang_r), 0);
+    z_py := ROUND(cy - r_px * SIN(ang_r), 0);
+    LINE_P(G1, cx, cy, z_px, z_py, RGB(255, 65, 85));
+    RECT_P(G1, z_px - 3, z_py - 3, z_px + 3, z_py + 3, RGB(255, 255, 255), RGB(255, 65, 85));
+    TEXTOUT_P("z", G1, z_px + 4, z_py - 6, 1, RGB(255, 110, 130));
+
+    FOR k FROM 0 TO n_deg - 1 DO
+      w_deg := (cur_d + 360 * k) / n_deg;
+      w_rad := w_deg * π / 180;
+      wx    := ROUND(cx + r_in * COS(w_rad), 0);
+      wy    := ROUND(cy - r_in * SIN(w_rad), 0);
+      LINE_P(G1, cx, cy, wx, wy, RGB(60, 185, 220));
+      IF k == 0 THEN
+        fx := wx; fy := wy;
+      ELSE
+        LINE_P(G1, px, py, wx, wy, RGB(255, 210, 60));
+      END;
+      px := wx; py := wy;
+      RECT_P(G1, wx - 2, wy - 2, wx + 2, wy + 2, RGB(255, 255, 255), RGB(60, 235, 115));
+    END;
+    IF n_deg >= 2 THEN
+      LINE_P(G1, px, py, fx, fy, RGB(255, 210, 60));
+    END;
+
+    t1_s := "CPLX ROOTS (n=" + STRING(n_deg) + "): z=" + STRING(ROUND(r_abs, 2)) + "·cis(" + STRING(cur_d) + "°)";
+    t2_s := "|w_k|=" + STRING(rt_mod) + " | w0@" + STRING(ROUND(cur_d / n_deg, 1)) + "° | Δθ=" + STRING(ROUND(360 / n_deg, 1)) + "°";
+    RETURN {t1_s, t2_s};
+  END;
+
+  IF sub_m == 1 THEN
+    // Sub-Mode 1: De Moivre Power (z -> z^n)
+    p_mod := ROUND(r_abs ^ n_deg, 4);
+    p_deg := (n_deg * cur_d) MOD 360;
+    IF p_deg < 0 THEN p_deg := p_deg + 360; END;
+    p_rad := p_deg * π / 180;
+
+    r_in := ROUND(r_px * 0.65, 0);
+    FOR k FROM 1 TO n_deg - 1 DO
+      w_rad := (k * cur_d) * π / 180;
+      wx    := ROUND(cx + r_in * COS(w_rad), 0);
+      wy    := ROUND(cy - r_in * SIN(w_rad), 0);
+      LINE_P(G1, cx, cy, wx, wy, RGB(95, 75, 145));
+      RECT_P(G1, wx - 1, wy - 1, wx + 1, wy + 1, RGB(170, 140, 230), RGB(170, 140, 230));
+    END;
+
+    z_px := ROUND(cx + r_in * COS(ang_r), 0);
+    z_py := ROUND(cy - r_in * SIN(ang_r), 0);
+    LINE_P(G1, cx, cy, z_px, z_py, RGB(255, 65, 85));
+    RECT_P(G1, z_px - 3, z_py - 3, z_px + 3, z_py + 3, RGB(255, 255, 255), RGB(255, 65, 85));
+    TEXTOUT_P("z", G1, z_px + 4, z_py - 6, 1, RGB(255, 110, 130));
+
+    wx := ROUND(cx + r_px * COS(p_rad), 0);
+    wy := ROUND(cy - r_px * SIN(p_rad), 0);
+    LINE_P(G1, cx, cy, wx, wy, RGB(60, 235, 115));
+    LINE_P(G1, cx + 1, cy, wx + 1, wy, RGB(60, 235, 115));
+    RECT_P(G1, wx - 3, wy - 3, wx + 3, wy + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+    TEXTOUT_P("z^" + STRING(n_deg), G1, wx + 4, wy - 6, 1, RGB(100, 245, 140));
+
+    t1_s := "DE MOIVRE z^" + STRING(n_deg) + ": |z^n|=" + STRING(p_mod) + " @ " + STRING(ROUND(p_deg, 1)) + "°";
+    t2_s := "Rect: " + plab_fmt_z(p_mod * COS(p_rad), p_mod * SIN(p_rad));
+    RETURN {t1_s, t2_s};
+  END;
+
+  // Sub-Mode 2: Complex Product (z1*z2) & Quotient (z1/z2)
+  r2_abs := MAX(0.01, ABS(r2));
+  a2_r   := d2 * π / 180;
+  p_mod  := ROUND(r_abs * r2_abs, 4);
+  p_deg  := (cur_d + d2) MOD 360;
+  IF p_deg < 0 THEN p_deg := p_deg + 360; END;
+  p_rad  := p_deg * π / 180;
+
+  q_mod := ROUND(r_abs / r2_abs, 4);
+  q_deg := (cur_d - d2) MOD 360;
+  IF q_deg < 0 THEN q_deg := q_deg + 360; END;
+  q_rad := q_deg * π / 180;
+
+  max_m := MAX(0.01, MAX(r_abs, MAX(r2_abs, MAX(p_mod, q_mod))));
+  sc_m  := r_px / max_m;
+
+  // z1 (red) & z2 (blue)
+  z_px := ROUND(cx + r_abs * sc_m * COS(ang_r), 0);
+  z_py := ROUND(cy - r_abs * sc_m * SIN(ang_r), 0);
+  LINE_P(G1, cx, cy, z_px, z_py, RGB(255, 65, 85));
+  RECT_P(G1, z_px - 2, z_py - 2, z_px + 2, z_py + 2, RGB(255, 255, 255), RGB(255, 65, 85));
+  TEXTOUT_P("z1", G1, z_px + 3, z_py - 6, 1, RGB(255, 110, 130));
+
+  px := ROUND(cx + r2_abs * sc_m * COS(a2_r), 0);
+  py := ROUND(cy - r2_abs * sc_m * SIN(a2_r), 0);
+  LINE_P(G1, cx, cy, px, py, RGB(60, 160, 255));
+  RECT_P(G1, px - 2, py - 2, px + 2, py + 2, RGB(255, 255, 255), RGB(60, 160, 255));
+  TEXTOUT_P("z2", G1, px + 3, py - 6, 1, RGB(90, 185, 255));
+
+  // Product z1*z2 (emerald green, 2px)
+  wx := ROUND(cx + p_mod * sc_m * COS(p_rad), 0);
+  wy := ROUND(cy - p_mod * sc_m * SIN(p_rad), 0);
+  LINE_P(G1, cx, cy, wx, wy, RGB(60, 235, 115));
+  LINE_P(G1, cx + 1, cy, wx + 1, wy, RGB(60, 235, 115));
+  RECT_P(G1, wx - 3, wy - 3, wx + 3, wy + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+  TEXTOUT_P("*", G1, wx + 4, wy - 6, 1, RGB(100, 245, 140));
+
+  // Quotient z1/z2 (amber gold, 2px)
+  fx := ROUND(cx + q_mod * sc_m * COS(q_rad), 0);
+  fy := ROUND(cy - q_mod * sc_m * SIN(q_rad), 0);
+  LINE_P(G1, cx, cy, fx, fy, RGB(255, 200, 50));
+  LINE_P(G1, cx, cy + 1, fx, fy + 1, RGB(255, 200, 50));
+  RECT_P(G1, fx - 2, fy - 2, fx + 2, fy + 2, RGB(255, 255, 255), RGB(255, 200, 50));
+  TEXTOUT_P("/", G1, fx + 4, fy - 6, 1, RGB(255, 220, 90));
+
+  t1_s := "z1*z2=" + STRING(p_mod) + "·cis(" + STRING(ROUND(p_deg, 1)) + "°) | z1=" + STRING(ROUND(r_abs, 2)) + "@" + STRING(cur_d) + "°";
+  t2_s := "z1/z2=" + STRING(q_mod) + "·cis(" + STRING(ROUND(q_deg, 1)) + "°) | z2=" + STRING(ROUND(r2_abs, 2)) + "@" + STRING(d2) + "°";
+  RETURN {t1_s, t2_s};
+END;
+
+//=============================================================================
+//  6. Mode 4: Polar Conics r = ep / (1 ± e·trig(θ)) & Rotated x'y' Frame
+//=============================================================================
+plab_draw_con(cx, cy, r_px, cur_d, c_e, c_p, c_sgn, c_trig, show_rot)
+BEGIN
+  LOCAL sc_r, ep_v, dir_px, k, ang_r, den_v;
+  LOCAL r_val, px, py, prev_x, prev_y, has_p;
+  LOCAL rot_r, rx, ry, t_ang, t_den, tr_r;
+  LOCAL t1_s, t2_s, con_s, sgn_s, fn_s;
+
+  ep_v := c_e * c_p;
+  sc_r := r_px / MAX(1.5, c_p * 1.45);
+  IF c_sgn >= 0 THEN sgn_s := "+"; ELSE sgn_s := "-"; END;
+  IF c_trig == 1 THEN fn_s := "cos"; ELSE fn_s := "sin"; END;
+
+  IF ABS(c_e - 1) < 1e-4 THEN
+    con_s := "Parabola";
+  ELSE
+    IF c_e < 1 THEN con_s := "Ellipse"; ELSE con_s := "Hyperbola"; END;
+  END;
+
+  IF c_trig == 1 THEN
+    dir_px := ROUND(cx + c_sgn * c_p * sc_r, 0);
+    IF (dir_px >= 2) AND (dir_px <= 317) THEN
+      LINE_P(G1, dir_px, 35, dir_px, 211, RGB(0, 215, 225));
+      TEXTOUT_P("Dir", G1, dir_px + 2, 56, 1, RGB(0, 215, 225));
+    END;
+  ELSE
+    dir_px := ROUND(cy - c_sgn * c_p * sc_r, 0);
+    IF (dir_px >= 36) AND (dir_px <= 208) THEN
+      LINE_P(G1, 0, dir_px, 319, dir_px, RGB(0, 215, 225));
+      TEXTOUT_P("Dir", G1, 8, dir_px - 11, 1, RGB(0, 215, 225));
+    END;
+  END;
+
+  IF show_rot == 1 THEN
+    rot_r := cur_d * π / 180;
+    rx    := ROUND(r_px * 1.15 * COS(rot_r), 0);
+    ry    := ROUND(r_px * 1.15 * SIN(rot_r), 0);
+    LINE_P(G1, cx - rx, cy + ry, cx + rx, cy - ry, RGB(255, 165, 50));
+    LINE_P(G1, cx + ry, cy + rx, cx - ry, cy - rx, RGB(255, 165, 50));
+    TEXTOUT_P("x'", G1, cx + rx - 4, cy - ry - 6, 1, RGB(255, 200, 80));
+    TEXTOUT_P("y'", G1, cx - ry - 4, cy - rx - 6, 1, RGB(255, 200, 80));
+  END;
+
+  has_p := 0;
+  FOR k FROM 0 TO 180 DO
+    ang_r := k * 2 * π / 180;
+    IF c_trig == 1 THEN
+      den_v := 1 + c_sgn * c_e * COS(ang_r);
+    ELSE
+      den_v := 1 + c_sgn * c_e * SIN(ang_r);
+    END;
+    IF ABS(den_v) > 0.06 THEN
+      r_val := ep_v / den_v;
+      IF ABS(r_val * sc_r) <= 185 THEN
+        px := ROUND(cx + r_val * sc_r * COS(ang_r), 0);
+        py := ROUND(cy - r_val * sc_r * SIN(ang_r), 0);
+        IF has_p == 1 THEN
+          IF (ABS(px - prev_x) < 65) AND (ABS(py - prev_y) < 65) THEN
+            LINE_P(G1, prev_x, prev_y, px, py, RGB(255, 105, 180));
+          END;
+        END;
+        prev_x := px; prev_y := py; has_p := 1;
+      ELSE
+        has_p := 0;
+      END;
+    ELSE
+      has_p := 0;
+    END;
+  END;
+
+  RECT_P(G1, cx - 2, cy - 2, cx + 2, cy + 2, RGB(255, 220, 60), RGB(255, 220, 60));
+
+  t_ang := cur_d * π / 180;
+  IF c_trig == 1 THEN t_den := 1 + c_sgn * c_e * COS(t_ang); ELSE t_den := 1 + c_sgn * c_e * SIN(t_ang); END;
+  IF ABS(t_den) > 0.05 THEN
+    tr_r := ep_v / t_den;
+    IF ABS(tr_r * sc_r) <= 160 THEN
+      px := ROUND(cx + tr_r * sc_r * COS(t_ang), 0);
+      py := ROUND(cy - tr_r * sc_r * SIN(t_ang), 0);
+      LINE_P(G1, cx, cy, px, py, RGB(60, 235, 115));
+      RECT_P(G1, px - 3, py - 3, px + 3, py + 3, RGB(255, 255, 255), RGB(60, 235, 115));
+    END;
+    t2_s := "e=" + STRING(c_e) + " p=" + STRING(c_p) + " | r(" + STRING(cur_d) + "°)=" + STRING(ROUND(tr_r, 3));
+  ELSE
+    t2_s := "e=" + STRING(c_e) + " p=" + STRING(c_p) + " | r(" + STRING(cur_d) + "°)=Asym";
+  END;
+
+  t1_s := con_s + ": r=" + STRING(ROUND(ep_v, 2)) + "/(1" + sgn_s + STRING(c_e) + fn_s + "(θ))";
+  RETURN {t1_s, t2_s};
+END;
+
+//=============================================================================
+//  7. Mode 5: 2D Vector Pair (Projection v1, v2) & Compass Bearing Rose
+//=============================================================================
+plab_draw_vec(cx, cy, r_px, cur_d, ux, uy, vx, vy, show_cmp)
+BEGIN
+  LOCAL ang_r, dx, dy, px, py, max_v;
+  LOCAL sc_v, sx, sy, u_px, u_py, v_px;
+  LOCAL v_py, s_px, s_py, v_sq, k_p, p1x;
+  LOCAL p1y, p_px, p_py, dot_v, mag_u, mag_v;
+  LOCAL cos_t, ang_d, t1_s, t2_s;
+
+  IF show_cmp == 1 THEN
+    ang_r := cur_d * π / 180;
+    dx    := COS(ang_r);
+    dy    := SIN(ang_r);
+    px    := ROUND(cx + r_px * dx, 0);
+    py    := ROUND(cy - r_px * dy, 0);
+
+    LINE_P(G1, cx, cy, 2 * cx - px, 2 * cy - py, RGB(95, 105, 130));
+    LINE_P(G1, cx, cy, px, py, RGB(255, 65, 85));
+    LINE_P(G1, cx + 1, cy, px + 1, py, RGB(255, 65, 85));
+    RECT_P(G1, px - 3, py - 3, px + 3, py + 3, RGB(255, 255, 255), RGB(255, 65, 85));
+
+    t1_s := "COMPASS: " + plab_compass(dx, dy);
+    t2_s := "Std θ=" + STRING(cur_d) + "° | Unit=<" + STRING(ROUND(dx, 3)) + ", " + STRING(ROUND(dy, 3)) + ">";
+    RETURN {t1_s, t2_s};
+  END;
+
+  sx    := ux + vx;
+  sy    := uy + vy;
+  mag_u := √(ux * ux + uy * uy);
+  mag_v := √(vx * vx + vy * vy);
+  max_v := MAX(1, MAX(mag_u, MAX(mag_v, √(sx * sx + sy * sy))));
+  sc_v  := r_px / max_v;
+
+  u_px := ROUND(cx + ux * sc_v, 0);
+  u_py := ROUND(cy - uy * sc_v, 0);
+  v_px := ROUND(cx + vx * sc_v, 0);
+  v_py := ROUND(cy - vy * sc_v, 0);
+  s_px := ROUND(cx + sx * sc_v, 0);
+  s_py := ROUND(cy - sy * sc_v, 0);
+
+  LINE_P(G1, u_px, u_py, s_px, s_py, RGB(70, 65, 105));
+  LINE_P(G1, v_px, v_py, s_px, s_py, RGB(70, 65, 105));
+  LINE_P(G1, cx, cy, s_px, s_py, RGB(255, 210, 60));
+  RECT_P(G1, s_px - 2, s_py - 2, s_px + 2, s_py + 2, RGB(255, 210, 60), RGB(255, 210, 60));
+
+  LINE_P(G1, cx, cy, v_px, v_py, RGB(60, 160, 255));
+  LINE_P(G1, cx, cy + 1, v_px, v_py + 1, RGB(60, 160, 255));
+  RECT_P(G1, v_px - 2, v_py - 2, v_px + 2, v_py + 2, RGB(255, 255, 255), RGB(60, 160, 255));
+  TEXTOUT_P("v", G1, v_px + 4, v_py - 6, 1, RGB(90, 185, 255));
+
+  LINE_P(G1, cx, cy, u_px, u_py, RGB(40, 220, 100));
+  LINE_P(G1, cx + 1, cy, u_px + 1, u_py, RGB(40, 220, 100));
+  RECT_P(G1, u_px - 2, u_py - 2, u_px + 2, u_py + 2, RGB(255, 255, 255), RGB(40, 220, 100));
+  TEXTOUT_P("u", G1, u_px + 4, u_py - 6, 1, RGB(70, 235, 130));
+
+  dot_v := ux * vx + uy * vy;
+  v_sq  := vx * vx + vy * vy;
+  IF v_sq > 1e-9 THEN
+    k_p  := dot_v / v_sq;
+    p1x  := k_p * vx;
+    p1y  := k_p * vy;
+    p_px := ROUND(cx + p1x * sc_v, 0);
+    p_py := ROUND(cy - p1y * sc_v, 0);
+    LINE_P(G1, cx, cy, p_px, p_py, RGB(255, 165, 30));
+    LINE_P(G1, p_px, p_py, u_px, u_py, RGB(255, 105, 180));
+    RECT_P(G1, p_px - 2, p_py - 2, p_px + 2, p_py + 2, RGB(255, 200, 80), RGB(255, 165, 30));
+    t2_s := "proj_v(u)=<" + STRING(ROUND(p1x, 2)) + "," + STRING(ROUND(p1y, 2)) + "> | u+v=<" + STRING(ROUND(sx, 2)) + "," + STRING(ROUND(sy, 2)) + ">";
+  ELSE
+    t2_s := "v=<0,0> | u+v=<" + STRING(ROUND(sx, 2)) + "," + STRING(ROUND(sy, 2)) + ">";
+  END;
+
+  IF (mag_u > 1e-9) AND (mag_v > 1e-9) THEN
+    cos_t := MAX(-1, MIN(1, dot_v / (mag_u * mag_v)));
+    ang_d := ROUND(ACOS(cos_t) * 180 / π, 2);
+    t1_s  := "VEC: u·v=" + STRING(ROUND(dot_v, 3)) + " | θ=" + STRING(ang_d) + "°";
+  ELSE
+    t1_s := "VEC: u·v=0 | Zero Vector";
+  END;
+  RETURN {t1_s, t2_s};
+END;
+
+//=============================================================================
+//  8. Mode-Aware Full-Screen INFO Dashboard (4 Params — State Packed in st_l)
+//=============================================================================
+plab_info(m_id, st_l, sub_m, do_wait)
+BEGIN
+  LOCAL cur_d, rad_r, c_type, c_a, c_b, c_n;
+  LOCAL c_trig, n_deg, c_e, c_p, c_sgn, ux;
+  LOCAL uy, vx, vy, r2, d2, ev;
+  LOCAL ndeg, p_deg, p_neg, p_opp, p_on, ang_r;
+  LOCAL x_v, y_v, k, w_deg, w_rad, rt_m;
+  LOCAL dot_v, v_sq, k_p, p1x, p1y, mag_u;
+  LOCAL mag_v, ang_d, ep_v, zn_deg, r1_a, r2_a;
+  LOCAL p_m, q_m, q_d, x2_v, y2_v, a2_r;
+
+  cur_d  := st_l(1);  rad_r  := st_l(2);  c_type := st_l(3);
+  c_a    := st_l(4);  c_b    := st_l(5);  c_n    := st_l(6);
+  c_trig := st_l(7);  n_deg  := st_l(8);  c_e    := st_l(9);
+  c_p    := st_l(10); c_sgn  := st_l(11); ux     := st_l(12);
+  uy     := st_l(13); vx     := st_l(14); vy     := st_l(15);
+  r2     := st_l(16); d2     := st_l(17);
+
+  RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+  RECT_P(G1, 0, 0, 319, 20, RGB(75, 35, 110), RGB(75, 35, 110));
+
+  ndeg := cur_d MOD 360;
+  IF ndeg < 0 THEN ndeg := ndeg + 360; END;
+  ang_r := cur_d * π / 180;
+
+  IF m_id == 1 THEN
+    p_deg := ndeg;
+    IF rad_r < 0 THEN p_deg := (ndeg + 180) MOD 360; END;
+    p_neg := p_deg - 360;
+    p_opp := (p_deg + 180) MOD 360;
+    p_on  := p_opp - 360;
+    x_v   := ROUND(rad_r * COS(ang_r), 4);
+    y_v   := ROUND(rad_r * SIN(ang_r), 4);
+
+    TEXTOUT_P("=== POLAR POINT & 4 PAIRS ===", G1, 56, 4, 1, RGB(255, 225, 90));
+    TEXTOUT_P("1. RECTANGULAR & POLAR:", G1, 6, 25, 1, RGB(100, 200, 255));
+    TEXTOUT_P("• Rect (x, y) = (" + STRING(x_v) + ", " + STRING(y_v) + ")", G1, 8, 38, 1, RGB(60, 235, 115));
+    TEXTOUT_P("• Input (r, θ) = (" + STRING(ROUND(rad_r, 4)) + ", " + STRING(cur_d) + "° = " + plab_rad_str(cur_d) + ")", G1, 8, 51, 1, RGB(255, 225, 110));
+    LINE_P(G1, 6, 66, 313, 66, RGB(55, 65, 90));
+
+    TEXTOUT_P("2. ALL 4 ALTERNATE PAIRS ON [-360°, 360°):", G1, 6, 71, 1, RGB(170, 210, 0));
+    TEXTOUT_P("• (+r, +θ): (" + STRING(ABS(rad_r)) + ", " + STRING(p_deg) + "°)  [" + plab_rad_str(p_deg) + "]", G1, 8, 84, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• (+r, -θ): (" + STRING(ABS(rad_r)) + ", " + STRING(p_neg) + "°)  [" + plab_rad_str(p_neg) + "]", G1, 8, 97, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• (-r, +θ): (" + STRING(-ABS(rad_r)) + ", " + STRING(p_opp) + "°)  [" + plab_rad_str(p_opp) + "]", G1, 8, 110, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• (-r, -θ): (" + STRING(-ABS(rad_r)) + ", " + STRING(p_on) + "°)  [" + plab_rad_str(p_on) + "]", G1, 8, 123, 1, RGB(230, 235, 245));
+    LINE_P(G1, 6, 138, 313, 138, RGB(55, 65, 90));
+
+    TEXTOUT_P("3. COMPLEX & EULER FORM:", G1, 6, 143, 1, RGB(255, 140, 220));
+    TEXTOUT_P("• z = " + plab_fmt_z(x_v, y_v), G1, 8, 156, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• Euler = " + STRING(ABS(rad_r)) + "·e^(i·" + plab_rad_str(p_deg) + ")", G1, 8, 169, 1, RGB(255, 185, 60));
+    TEXTOUT_P("• Compass: " + plab_compass(x_v, y_v), G1, 8, 182, 1, RGB(150, 220, 255));
+  END;
+
+  IF m_id == 2 THEN
+    TEXTOUT_P("=== POLAR CURVE / LINE SUMMARY ===", G1, 44, 4, 1, RGB(255, 225, 90));
+    TEXTOUT_P("1. ACTIVE FAMILY & PARAMETERS:", G1, 6, 25, 1, RGB(100, 200, 255));
+    IF c_type == 1 THEN
+      TEXTOUT_P("• Limacon / Cardioid: r = a + b·trig(θ)", G1, 8, 38, 1, RGB(255, 140, 220));
+      TEXTOUT_P("• a = " + STRING(c_a) + ", b = " + STRING(c_b) + " | Max |r| = " + STRING(ABS(c_a) + ABS(c_b)), G1, 8, 51, 1, RGB(230, 235, 245));
+      IF ABS(c_b) > 1e-6 THEN
+        TEXTOUT_P("• Ratio |a/b| = " + STRING(ROUND(ABS(c_a / c_b), 4)) + "  (<1 Loop, =1 Card, <2 Dimp)", G1, 8, 64, 1, RGB(170, 210, 0));
+      END;
+    END;
+    IF c_type == 2 THEN
+      TEXTOUT_P("• Rose Curve: r = a·trig(nθ)", G1, 8, 38, 1, RGB(255, 140, 220));
+      TEXTOUT_P("• Petal Length |a| = " + STRING(ABS(c_a)) + " | n = " + STRING(c_n), G1, 8, 51, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Petals: n Odd -> n petals | n Even -> 2n petals", G1, 8, 64, 1, RGB(170, 210, 0));
+    END;
+    IF c_type == 3 THEN
+      TEXTOUT_P("• Lemniscate: r² = a²·trig(2θ)", G1, 8, 38, 1, RGB(255, 140, 220));
+      TEXTOUT_P("• Max Radius |a| = " + STRING(ABS(c_a)) + " | a² = " + STRING(ROUND(c_a * c_a, 3)), G1, 8, 51, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• cos(2θ): X/Y/Pole | sin(2θ): y=±x & Pole", G1, 8, 64, 1, RGB(170, 210, 0));
+    END;
+    IF c_type == 4 THEN
+      TEXTOUT_P("• Spiral of Archimedes: r = a·θ", G1, 8, 38, 1, RGB(255, 140, 220));
+      TEXTOUT_P("• Growth Rate a = " + STRING(c_a) + " | r(2π) = " + STRING(ROUND(c_a * 2 * π, 4)), G1, 8, 51, 1, RGB(230, 235, 245));
+    END;
+    IF c_type == 5 THEN
+      TEXTOUT_P("• Polar Line Family:", G1, 8, 38, 1, RGB(255, 140, 220));
+      IF c_trig == 1 THEN
+        TEXTOUT_P("• Vertical: r·cos(θ) = " + STRING(c_a) + "  ->  x = " + STRING(c_a), G1, 8, 51, 1, RGB(230, 235, 245));
+        TEXTOUT_P("• Symmetry: Polar Axis (X-Axis)", G1, 8, 64, 1, RGB(170, 210, 0));
+      END;
+      IF c_trig == 2 THEN
+        TEXTOUT_P("• Horizontal: r·sin(θ) = " + STRING(c_a) + "  ->  y = " + STRING(c_a), G1, 8, 51, 1, RGB(230, 235, 245));
+        TEXTOUT_P("• Symmetry: Line θ = π/2 (Y-Axis)", G1, 8, 64, 1, RGB(170, 210, 0));
+      END;
+      IF c_trig == 3 THEN
+        TEXTOUT_P("• Pole Line: θ = " + STRING(cur_d) + "° (" + plab_rad_str(cur_d) + ")", G1, 8, 51, 1, RGB(230, 235, 245));
+        TEXTOUT_P("• Slope m = tan(θ) | Symmetric About Pole", G1, 8, 64, 1, RGB(170, 210, 0));
+      END;
+    END;
+    LINE_P(G1, 6, 82, 313, 82, RGB(55, 65, 90));
+    TEXTOUT_P("2. SYMMETRY TESTS:", G1, 6, 88, 1, RGB(255, 200, 50));
+    TEXTOUT_P("• Polar Axis (X): Replace θ -> -θ  (cos curves)", G1, 8, 101, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• Line θ = π/2 (Y): Replace θ -> π - θ  (sin curves)", G1, 8, 114, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• Pole (Origin): Replace r -> -r  or  θ -> θ + π", G1, 8, 127, 1, RGB(230, 235, 245));
+  END;
+
+  IF m_id == 3 THEN
+    IF sub_m == 2 THEN
+      r1_a := MAX(0.01, ABS(rad_r));
+      r2_a := MAX(0.01, ABS(r2));
+      a2_r := d2 * π / 180;
+      x_v  := r1_a * COS(ang_r); y_v  := r1_a * SIN(ang_r);
+      x2_v := r2_a * COS(a2_r);  y2_v := r2_a * SIN(a2_r);
+      p_m  := ROUND(r1_a * r2_a, 4);
+      p_deg := (cur_d + d2) MOD 360; IF p_deg < 0 THEN p_deg := p_deg + 360; END;
+      q_m  := ROUND(r1_a / r2_a, 4);
+      q_d  := (cur_d - d2) MOD 360; IF q_d < 0 THEN q_d := q_d + 360; END;
+
+      TEXTOUT_P("=== COMPLEX PROD & QUOT (z1, z2) ===", G1, 36, 4, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• z1 = " + STRING(ROUND(r1_a, 3)) + "·cis(" + STRING(cur_d) + "°) = " + plab_fmt_z(x_v, y_v), G1, 8, 25, 1, RGB(255, 110, 130));
+      TEXTOUT_P("• z2 = " + STRING(ROUND(r2_a, 3)) + "·cis(" + STRING(d2) + "°) = " + plab_fmt_z(x2_v, y2_v), G1, 8, 39, 1, RGB(90, 185, 255));
+      LINE_P(G1, 6, 54, 313, 54, RGB(55, 65, 90));
+      TEXTOUT_P("1. PRODUCT z1·z2 = r1·r2·cis(θ1 + θ2):", G1, 6, 60, 1, RGB(100, 200, 255));
+      TEXTOUT_P("• Polar: " + STRING(p_m) + "·cis(" + STRING(ROUND(p_deg, 2)) + "°)", G1, 8, 73, 1, RGB(60, 235, 115));
+      TEXTOUT_P("• Rect : " + plab_fmt_z(p_m * COS(p_deg * π / 180), p_m * SIN(p_deg * π / 180)), G1, 8, 86, 1, RGB(230, 235, 245));
+      LINE_P(G1, 6, 101, 313, 101, RGB(55, 65, 90));
+      TEXTOUT_P("2. QUOTIENT z1/z2 = (r1/r2)·cis(θ1 - θ2):", G1, 6, 107, 1, RGB(255, 200, 50));
+      TEXTOUT_P("• Polar: " + STRING(q_m) + "·cis(" + STRING(ROUND(q_d, 2)) + "°)", G1, 8, 120, 1, RGB(255, 210, 60));
+      TEXTOUT_P("• Rect : " + plab_fmt_z(q_m * COS(q_d * π / 180), q_m * SIN(q_d * π / 180)), G1, 8, 133, 1, RGB(230, 235, 245));
+      LINE_P(G1, 6, 148, 313, 148, RGB(55, 65, 90));
+      TEXTOUT_P("3. RECTANGULAR SUM & DIFFERENCE:", G1, 6, 154, 1, RGB(255, 140, 220));
+      TEXTOUT_P("• z1 + z2 = " + plab_fmt_z(x_v + x2_v, y_v + y2_v), G1, 8, 167, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• z1 - z2 = " + plab_fmt_z(x_v - x2_v, y_v - y2_v), G1, 8, 180, 1, RGB(230, 235, 245));
+    ELSE
+      rt_m   := ROUND(MAX(0.01, ABS(rad_r)) ^ (1 / n_deg), 4);
+      zn_deg := (n_deg * cur_d) MOD 360;
+      IF zn_deg < 0 THEN zn_deg := zn_deg + 360; END;
+      TEXTOUT_P("=== COMPLEX & n-TH ROOTS ===", G1, 60, 4, 1, RGB(255, 225, 90));
+      TEXTOUT_P("z = " + STRING(ROUND(ABS(rad_r), 3)) + "·cis(" + STRING(cur_d) + "°) | n = " + STRING(n_deg), G1, 6, 25, 1, RGB(170, 210, 0));
+      TEXTOUT_P("z^n = " + STRING(ROUND(ABS(rad_r) ^ n_deg, 3)) + "·cis(" + STRING(zn_deg) + "°)", G1, 6, 38, 1, RGB(255, 140, 220));
+      LINE_P(G1, 6, 52, 313, 52, RGB(55, 65, 90));
+      TEXTOUT_P("ALL " + STRING(n_deg) + " ROOTS (|w_k| = " + STRING(rt_m) + "):", G1, 6, 57, 1, RGB(100, 200, 255));
+      FOR k FROM 0 TO MIN(n_deg - 1, 7) DO
+        w_deg := ROUND((cur_d + 360 * k) / n_deg, 2);
+        w_rad := w_deg * π / 180;
+        TEXTOUT_P("w" + STRING(k) + ": " + STRING(w_deg) + "° -> " + plab_fmt_z(rt_m * COS(w_rad), rt_m * SIN(w_rad)), G1, 8, 71 + k * 16, 1, RGB(230, 235, 245));
+      END;
+    END;
+  END;
+
+  IF m_id == 4 THEN
+    ep_v := ROUND(c_e * c_p, 4);
+    TEXTOUT_P("=== POLAR CONIC & ROTATION ===", G1, 54, 4, 1, RGB(255, 225, 90));
+    TEXTOUT_P("1. CONIC PARAMETERS (Focus at Pole):", G1, 6, 25, 1, RGB(100, 200, 255));
+    TEXTOUT_P("• Eccentricity e = " + STRING(c_e) + " | Directrix p = " + STRING(c_p), G1, 8, 38, 1, RGB(170, 210, 0));
+    TEXTOUT_P("• Numerator ep = " + STRING(ep_v), G1, 8, 51, 1, RGB(255, 140, 220));
+    IF c_trig == 1 THEN
+      TEXTOUT_P("• Directrix Line: x = " + STRING(c_sgn * c_p), G1, 8, 64, 1, RGB(0, 220, 225));
+    ELSE
+      TEXTOUT_P("• Directrix Line: y = " + STRING(c_sgn * c_p), G1, 8, 64, 1, RGB(0, 220, 225));
+    END;
+    LINE_P(G1, 6, 80, 313, 80, RGB(55, 65, 90));
+    TEXTOUT_P("2. ROTATED x'y' FRAME AT θ = " + STRING(cur_d) + "°:", G1, 6, 86, 1, RGB(255, 200, 50));
+    TEXTOUT_P("• cos(θ) = " + STRING(ROUND(COS(ang_r), 5)) + " | sin(θ) = " + STRING(ROUND(SIN(ang_r), 5)), G1, 8, 99, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• x = x'cos(θ) - y'sin(θ)", G1, 8, 114, 1, RGB(230, 235, 245));
+    TEXTOUT_P("• y = x'sin(θ) + y'cos(θ)", G1, 8, 127, 1, RGB(230, 235, 245));
+  END;
+
+  IF m_id == 5 THEN
+    dot_v := ux * vx + uy * vy;
+    mag_u := ROUND(√(ux * ux + uy * uy), 4);
+    mag_v := ROUND(√(vx * vx + vy * vy), 4);
+    v_sq  := vx * vx + vy * vy;
+    TEXTOUT_P("=== 2D VECTORS & PROJECTION ===", G1, 50, 4, 1, RGB(255, 225, 90));
+    TEXTOUT_P("• u = <" + STRING(ux) + ", " + STRING(uy) + ">  (‖u‖ = " + STRING(mag_u) + ")", G1, 8, 26, 1, RGB(60, 235, 115));
+    TEXTOUT_P("• v = <" + STRING(vx) + ", " + STRING(vy) + ">  (‖v‖ = " + STRING(mag_v) + ")", G1, 8, 40, 1, RGB(80, 175, 255));
+    TEXTOUT_P("• u + v = <" + STRING(ux + vx) + ", " + STRING(uy + vy) + ">", G1, 8, 54, 1, RGB(255, 210, 60));
+    LINE_P(G1, 6, 69, 313, 69, RGB(55, 65, 90));
+    IF (mag_u > 1e-9) AND (mag_v > 1e-9) THEN
+      ang_d := ROUND(ACOS(MAX(-1, MIN(1, dot_v / (mag_u * mag_v)))) * 180 / π, 2);
+      TEXTOUT_P("• Dot Product u·v = " + STRING(ROUND(dot_v, 4)) + " | Angle θ = " + STRING(ang_d) + "°", G1, 8, 75, 1, RGB(170, 210, 0));
+    ELSE
+      TEXTOUT_P("• Dot Product u·v = 0 | Zero Vector", G1, 8, 75, 1, RGB(170, 210, 0));
+    END;
+    IF v_sq > 1e-9 THEN
+      k_p := dot_v / v_sq;
+      p1x := ROUND(k_p * vx, 4);
+      p1y := ROUND(k_p * vy, 4);
+      TEXTOUT_P("• Parallel v1 = proj_v(u) = <" + STRING(p1x) + ", " + STRING(p1y) + ">", G1, 8, 91, 1, RGB(255, 175, 50));
+      TEXTOUT_P("• Perp v2 = u - v1 = <" + STRING(ROUND(ux - p1x, 4)) + ", " + STRING(ROUND(uy - p1y, 4)) + ">", G1, 8, 105, 1, RGB(255, 105, 180));
+    END;
+    TEXTOUT_P("• Area |u1·v2 - u2·v1| = " + STRING(ROUND(ABS(ux * vy - uy * vx), 4)), G1, 8, 121, 1, RGB(230, 235, 245));
+    LINE_P(G1, 6, 138, 313, 138, RGB(55, 65, 90));
+    TEXTOUT_P("• Compass of u: " + plab_compass(ux, uy), G1, 8, 145, 1, RGB(150, 220, 255));
+    TEXTOUT_P("• Compass of v: " + plab_compass(vx, vy), G1, 8, 159, 1, RGB(150, 220, 255));
+  END;
+
+  RECT_P(G1, 0, 217, 319, 239, RGB(160, 50, 65), RGB(80, 24, 34));
+  TEXTOUT_P("Tap anywhere or press any key to close", G1, 52, 224, 1, RGB(255, 255, 255));
+
+  IF do_wait == 1 THEN
+    BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+    ev := WAIT(-1);
+  END;
+  RETURN 1;
+END;
+
+//=============================================================================
+//  9. Mode-Aware Interactive Parameter Setup Menu (plab_setup)
+//=============================================================================
+plab_setup(m_id, st_l)
+BEGIN
+  LOCAL cur_d, rad_r, c_type, c_a, c_b, c_n;
+  LOCAL c_trig, n_deg, c_e, c_p, c_sgn, ux;
+  LOCAL uy, vx, vy, r2, d2, pick_i;
+  LOCAL x_in, y_in, ang_in, l_pick;
+
+  cur_d  := st_l(1);  rad_r  := st_l(2);  c_type := st_l(3);
+  c_a    := st_l(4);  c_b    := st_l(5);  c_n    := st_l(6);
+  c_trig := st_l(7);  n_deg  := st_l(8);  c_e    := st_l(9);
+  c_p    := st_l(10); c_sgn  := st_l(11); ux     := st_l(12);
+  uy     := st_l(13); vx     := st_l(14); vy     := st_l(15);
+  r2     := st_l(16); d2     := st_l(17);
+
+  IF m_id == 1 THEN
+    pick_i := 1;
+    IF CHOOSE(pick_i, "Mode 1: Polar Point Setup",
+      "1 Enter Polar (r, θ deg)",
+      "2 Enter Polar (r, θ rad)",
+      "3 Enter Rectangular (x, y) -> Polar",
+      "4 Reset Point to (4, 120°)") THEN
+      HAngle := 0;
+      IF pick_i == 1 THEN
+        IF INPUT({rad_r, cur_d}, "Polar (r, θ deg)", {"Radius r =", "Angle θ (deg) ="}, {"Signed radius r", "Angle in degrees"}) THEN
+          cur_d := ROUND(cur_d, 2);
+        END;
+      END;
+      IF pick_i == 2 THEN
+        ang_in := cur_d * π / 180;
+        IF INPUT({rad_r, ang_in}, "Polar (r, θ rad)", {"Radius r =", "Angle θ (rad) ="}, {"Signed radius r", "Angle in radians (e.g. 2*π/3)"}) THEN
+          cur_d := ROUND(ang_in * 180 / π, 2);
+        END;
+      END;
+      IF pick_i == 3 THEN
+        x_in := ROUND(rad_r * COS(cur_d * π / 180), 4);
+        y_in := ROUND(rad_r * SIN(cur_d * π / 180), 4);
+        IF INPUT({x_in, y_in}, "Rect (x, y) -> Polar", {"x =", "y ="}, {"Enter x", "Enter y"}) THEN
+          IF (x_in == 0) AND (y_in == 0) THEN
+            rad_r := 0; cur_d := 0;
+          ELSE
+            rad_r := ROUND(√(x_in * x_in + y_in * y_in), 4);
+            cur_d := ROUND(ARG(x_in + y_in * i) * 180 / π, 2);
+            IF cur_d < 0 THEN cur_d := cur_d + 360; END;
+          END;
+        END;
+      END;
+      IF pick_i == 4 THEN rad_r := 4; cur_d := 120; END;
+    END;
+  END;
+
+  IF m_id == 2 THEN
+    pick_i := c_type;
+    IF CHOOSE(pick_i, "Mode 2: Polar Curve / Line",
+      "1 Limacon / Cardioid: r = a + b·trig(θ)",
+      "2 Rose Curve: r = a·trig(nθ)",
+      "3 Lemniscate: r² = a²·trig(2θ)",
+      "4 Spiral of Archimedes: r = a·θ",
+      "5 Polar Line (Vert x=a / Horiz y=a / Pole θ)",
+      "6 Toggle cos(θ) <-> sin(θ) (or Line Type)") THEN
+      HAngle := 0;
+      IF pick_i == 6 THEN
+        IF c_type == 5 THEN
+          c_trig := (c_trig MOD 3) + 1;
+        ELSE
+          IF c_trig == 1 THEN c_trig := 2; ELSE c_trig := 1; END;
+        END;
+      ELSE
+        c_type := pick_i;
+        IF (c_type < 5) AND (c_trig > 2) THEN c_trig := 1; END;
+        IF c_type == 1 THEN
+          INPUT({c_a, c_b}, "Limacon r = a + b·trig(θ)", {"a =", "b ="}, {"Constant a", "Trig coeff b (try a=2, b=-4)"});
+        END;
+        IF c_type == 2 THEN
+          IF INPUT({c_a, c_n}, "Rose r = a·trig(nθ)", {"Amp a =", "Petals n ="}, {"Petal length a", "Integer n (1..8)"}) THEN
+            c_n := MAX(1, MIN(8, ROUND(c_n, 0)));
+          END;
+        END;
+        IF c_type == 3 THEN
+          INPUT(c_a, "Lemniscate r² = a²·trig(2θ)", "Radius a =", "Max loop radius |a|");
+        END;
+        IF c_type == 4 THEN
+          INPUT(c_a, "Spiral r = a·θ", "Rate a =", "Spiral growth constant a");
+        END;
+        IF c_type == 5 THEN
+          l_pick := c_trig;
+          IF CHOOSE(l_pick, "Polar Line Type",
+            "1 Vertical: r·cos(θ) = a  (x = a)",
+            "2 Horizontal: r·sin(θ) = a  (y = a)",
+            "3 Pole Line: θ = α  (All real r)") THEN
+            c_trig := l_pick;
+            IF c_trig <= 2 THEN
+              INPUT(c_a, "Polar Line Constant", "a =", "Line offset a (x=a or y=a)");
+            ELSE
+              IF INPUT(cur_d, "Pole Line Angle", "θ (deg) =", "Angle α in degrees") THEN
+                cur_d := ROUND(cur_d, 2);
+              END;
+            END;
+          END;
+        END;
+      END;
+    END;
+  END;
+
+  IF m_id == 3 THEN
+    pick_i := 1;
+    IF CHOOSE(pick_i, "Mode 3: Complex, De Moivre & Ops",
+      "1 Set z1 Polar (|z1|, θ1°) & Degree n",
+      "2 Set z1 Rect (a + bi) & Degree n",
+      "3 Set z2 Polar (|z2|, θ2°) for z1*z2 / z1/z2",
+      "4 Reset z1=8·cis(60°), z2=2·cis(30°), n=3") THEN
+      HAngle := 0;
+      IF pick_i == 1 THEN
+        IF INPUT({rad_r, cur_d, n_deg}, "Complex Polar z1 & n", {"Modulus |z1| =", "Arg θ1 (deg) =", "Power/Root n ="}, {"Modulus r > 0", "Argument in degrees", "Integer n (2..12)"}) THEN
+          rad_r := MAX(0.1, ABS(rad_r));
+          cur_d := ROUND(cur_d, 2);
+          n_deg := MAX(2, MIN(12, ROUND(n_deg, 0)));
+        END;
+      END;
+      IF pick_i == 2 THEN
+        x_in := ROUND(ABS(rad_r) * COS(cur_d * π / 180), 4);
+        y_in := ROUND(ABS(rad_r) * SIN(cur_d * π / 180), 4);
+        IF INPUT({x_in, y_in, n_deg}, "Complex z1 = a + bi", {"Real a =", "Imag b =", "Power/Root n ="}, {"Real part a", "Imaginary part b", "Integer n (2..12)"}) THEN
+          rad_r := MAX(0.1, ROUND(√(x_in * x_in + y_in * y_in), 4));
+          cur_d := ROUND(ARG(x_in + y_in * i) * 180 / π, 2);
+          IF cur_d < 0 THEN cur_d := cur_d + 360; END;
+          n_deg := MAX(2, MIN(12, ROUND(n_deg, 0)));
+        END;
+      END;
+      IF pick_i == 3 THEN
+        IF INPUT({r2, d2}, "2nd Complex z2 (OPS)", {"Modulus |z2| =", "Arg θ2 (deg) ="}, {"Modulus r2 > 0", "Argument θ2 in degrees"}) THEN
+          r2 := MAX(0.1, ABS(r2));
+          d2 := ROUND(d2, 2);
+        END;
+      END;
+      IF pick_i == 4 THEN rad_r := 8; cur_d := 60; r2 := 2; d2 := 30; n_deg := 3; END;
+    END;
+  END;
+
+  IF m_id == 4 THEN
+    pick_i := 1;
+    IF CHOOSE(pick_i, "Mode 4: Polar Conic Setup",
+      "1 Edit Eccentricity e & Directrix p",
+      "2 Toggle + / - Sign in Denominator",
+      "3 Toggle cos(θ) <-> sin(θ)",
+      "4 Preset Ellipse (e=0.6, p=3)",
+      "5 Preset Parabola (e=1, p=2)",
+      "6 Preset Hyperbola (e=1.5, p=2)") THEN
+      HAngle := 0;
+      IF pick_i == 1 THEN
+        IF INPUT({c_e, c_p}, "Polar Conic e & p", {"Eccentricity e =", "Directrix p ="}, {"e<1 Ell, e=1 Par, e>1 Hyp", "Directrix distance p > 0"}) THEN
+          c_e := MAX(0.05, ABS(c_e));
+          c_p := MAX(0.2, ABS(c_p));
+        END;
+      END;
+      IF pick_i == 2 THEN c_sgn := -c_sgn; END;
+      IF pick_i == 3 THEN IF c_trig == 1 THEN c_trig := 2; ELSE c_trig := 1; END; END;
+      IF pick_i == 4 THEN c_e := 0.6; c_p := 3; c_sgn := -1; c_trig := 1; END;
+      IF pick_i == 5 THEN c_e := 1;   c_p := 2; c_sgn := -1; c_trig := 1; END;
+      IF pick_i == 6 THEN c_e := 1.5; c_p := 2; c_sgn := -1; c_trig := 1; END;
+    END;
+  END;
+
+  IF m_id == 5 THEN
+    pick_i := 1;
+    IF CHOOSE(pick_i, "Mode 5: 2D Vectors & Compass",
+      "1 Edit Vector u = <u1, u2> & v = <v1, v2>",
+      "2 Set Compass Azimuth (0°..360° CW from N)",
+      "3 Reset u = <2, 3>, v = <4, 1>") THEN
+      HAngle := 0;
+      IF pick_i == 1 THEN
+        INPUT({ux, uy, vx, vy}, "2D Vector Pair", {"u1 =", "u2 =", "v1 =", "v2 ="}, {"u x-comp", "u y-comp", "v x-comp", "v y-comp"});
+      END;
+      IF pick_i == 2 THEN
+        ang_in := (90 - cur_d) MOD 360;
+        IF ang_in < 0 THEN ang_in := ang_in + 360; END;
+        IF INPUT(ang_in, "Compass Heading (Azimuth)", "Az (deg) =", "0°=N, 90°=E, 180°=S, 270°=W") THEN
+          cur_d := ROUND((90 - ang_in) MOD 360, 2);
+          IF cur_d < 0 THEN cur_d := cur_d + 360; END;
+        END;
+      END;
+      IF pick_i == 3 THEN ux := 2; uy := 3; vx := 4; vy := 1; END;
+    END;
+  END;
+
+  HAngle := 0;
+  RETURN {cur_d, rad_r, c_type, c_a, c_b, c_n, c_trig, n_deg, c_e, c_p, c_sgn, ux, uy, vx, vy, r2, d2};
+END;
+
+//=============================================================================
+//  10. Main Interactive Entry Point: r0Ref_PolarLab()
+//=============================================================================
+EXPORT r0Ref_PolarLab()
+BEGIN
+  LOCAL old_ang, running, m_id, show_15, show_sym, pan_x;
+  LOCAL pan_y, v_sc, cx, cy, r_px, cur_d;
+  LOCAL rad_r, c_type, c_a, c_b, c_n, c_trig;
+  LOCAL n_deg, c_e, c_p, c_sgn, ux, uy;
+  LOCAL vx, vy, r2, d2, hdr_l, sym_lbl;
+  LOCAL is_comp, ev, key, etype, tx, ty;
+  LOCAL dx, dy, wang, step_a, st_l, mag_u;
+
+  old_ang := HAngle;
+  HAngle  := 0;
+  DIMGROB_P(G1, 320, 240, RGB(16, 18, 26));
+
+  running  := 1;
+  m_id     := 1;
+  show_15  := 0;
+  show_sym := 1;
+  pan_x    := 0;
+  pan_y    := 0;
+  v_sc     := 1.0;
+
+  cur_d  := 120; rad_r := 4;
+  c_type := 1;   c_a   := 2; c_b := -4; c_n := 2; c_trig := 1;
+  n_deg  := 3;
+  c_e    := 0.6; c_p   := 3; c_sgn := -1;
+  ux     := 2;   uy    := 3; vx := 4; vy := 1;
+  r2     := 2;   d2    := 30;
+
+  WHILE running == 1 DO
+    HAngle := 0;
+    cx     := 160 + pan_x;
+    cy     := 128 + pan_y;
+    r_px   := ROUND(64 * v_sc, 0);
+
+    sym_lbl := "OPP";
+    IF m_id == 2 THEN sym_lbl := "SYM"; END;
+    IF m_id == 3 THEN sym_lbl := "SUB"; END;
+    IF m_id == 4 THEN sym_lbl := "ROT"; END;
+    IF m_id == 5 THEN sym_lbl := "CMP"; END;
+
+    is_comp := 0;
+    IF (m_id == 5) AND (show_sym == 1) THEN is_comp := 1; END;
+
+    plab_grid(cx, cy, r_px, show_15, is_comp);
+
+    IF m_id == 1 THEN hdr_l := plab_draw_pt(cx, cy, r_px, cur_d, rad_r, show_sym); END;
+    IF m_id == 2 THEN hdr_l := plab_draw_crv(cx, cy, r_px, cur_d, c_type, c_a, c_b, c_n, c_trig, show_sym); END;
+    IF m_id == 3 THEN hdr_l := plab_draw_cplx(cx, cy, r_px, cur_d, rad_r, n_deg, show_sym, r2, d2); END;
+    IF m_id == 4 THEN hdr_l := plab_draw_con(cx, cy, r_px, cur_d, c_e, c_p, c_sgn, c_trig, show_sym); END;
+    IF m_id == 5 THEN hdr_l := plab_draw_vec(cx, cy, r_px, cur_d, ux, uy, vx, vy, show_sym); END;
+
+    plab_chrome(m_id, hdr_l(1), hdr_l(2), show_15, show_sym, sym_lbl);
+    BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+
+    ev  := WAIT(-1);
+    key := -1;
+
+    IF TYPE(ev) == 6 THEN
+      IF SIZE(ev) >= 3 THEN
+        etype := ev(1);
+        tx    := ev(2);
+        ty    := ev(3);
+
+        // 1. Top Control Pills (y: 35..54) -> etype == 0 only
+        IF (etype == 0) AND (ty >= 35) AND (ty <= 54) THEN
+          IF tx <= 48 THEN
+            show_15 := 1 - show_15;
+            etype   := -1;
+          ELSE
+            IF (tx >= 49) AND (tx <= 110) THEN
+              IF m_id == 3 THEN
+                show_sym := (show_sym + 1) MOD 3;
+              ELSE
+                show_sym := 1 - show_sym;
+              END;
+              etype := -1;
+            ELSE
+              IF tx >= 265 THEN
+                key   := 3;
+                etype := -1;
+              END;
+            END;
+          END;
+        END;
+
+        // 2. Bottom Softkey Bar (y >= 210) -> etype == 3 or 5
+        IF ((etype == 3) OR (etype == 5)) AND (ty >= 210) THEN
+          IF tx <= 53 THEN key := 7; END;
+          IF (tx >= 54) AND (tx <= 106) THEN key := 8; END;
+          IF (tx >= 107) AND (tx <= 163) THEN key := 2; END;
+          IF (tx >= 164) AND (tx <= 216) THEN key := 21; END;
+          IF (tx >= 217) AND (tx <= 269) THEN key := 24; END;
+          IF tx >= 270 THEN key := 30; END;
+          etype := -1;
+        END;
+
+        // 3. Canvas Touch / Drag (y: 55..209) -> Live Angle Rotation
+        IF ((etype == 0) OR (etype == 1)) AND (ty >= 55) AND (ty <= 209) THEN
+          dx := tx - cx;
+          dy := cy - ty;
+          IF (dx * dx + dy * dy) >= 25 THEN
+            wang := ARG(dx + dy * i) * 180 / π;
+            IF wang < 0 THEN wang := wang + 360; END;
+            IF show_15 == 1 THEN step_a := 15; ELSE step_a := 5; END;
+            cur_d := (ROUND(wang / step_a, 0) * step_a) MOD 360;
+            IF (m_id == 5) AND (show_sym == 0) THEN
+              mag_u := MAX(1, √(ux * ux + uy * uy));
+              ux    := ROUND(mag_u * COS(cur_d * π / 180), 2);
+              uy    := ROUND(mag_u * SIN(cur_d * π / 180), 2);
+            END;
+          END;
+        END;
+      END;
+    ELSE
+      key := ev;
+    END;
+
+    IF key == 4 THEN running := 0; END;
+    IF key == 3 THEN plab_help(1); END;
+
+    IF (key == 7) OR (key == 8) THEN
+      IF key == 7 THEN cur_d := cur_d - 15; ELSE cur_d := cur_d + 15; END;
+      IF cur_d < -360 THEN cur_d := cur_d + 360; END;
+      IF cur_d >= 720 THEN cur_d := cur_d - 360; END;
+      IF (m_id == 5) AND (show_sym == 0) THEN
+        mag_u := MAX(1, √(ux * ux + uy * uy));
+        ux    := ROUND(mag_u * COS(cur_d * π / 180), 2);
+        uy    := ROUND(mag_u * SIN(cur_d * π / 180), 2);
+      END;
+    END;
+
+    IF key == 2 THEN
+      m_id := (m_id MOD 5) + 1;
+      IF (m_id == 3) OR (m_id == 5) OR (show_sym > 1) THEN
+        show_sym := 0;
+      END;
+    END;
+
+    IF key == 21 THEN
+      IF m_id == 3 THEN
+        show_sym := (show_sym + 1) MOD 3;
+      ELSE
+        show_sym := 1 - show_sym;
+      END;
+    END;
+
+    IF (key == 24) OR (key == 12) THEN
+      st_l   := plab_setup(m_id, {cur_d, rad_r, c_type, c_a, c_b, c_n, c_trig, n_deg, c_e, c_p, c_sgn, ux, uy, vx, vy, r2, d2});
+      cur_d  := st_l(1);  rad_r  := st_l(2);  c_type := st_l(3);
+      c_a    := st_l(4);  c_b    := st_l(5);  c_n    := st_l(6);
+      c_trig := st_l(7);  n_deg  := st_l(8);  c_e    := st_l(9);
+      c_p    := st_l(10); c_sgn  := st_l(11); ux     := st_l(12);
+      uy     := st_l(13); vx     := st_l(14); vy     := st_l(15);
+      r2     := st_l(16); d2     := st_l(17);
+    END;
+
+    IF key == 30 THEN
+      plab_info(m_id, {cur_d, rad_r, c_type, c_a, c_b, c_n, c_trig, n_deg, c_e, c_p, c_sgn, ux, uy, vx, vy, r2, d2}, show_sym, 1);
+    END;
+
+    IF key == 27 THEN
+      IF m_id == 1 THEN rad_r := -rad_r; END;
+      IF m_id == 2 THEN
+        IF c_type == 5 THEN c_a := -c_a; ELSE c_b := -c_b; END;
+      END;
+      IF m_id == 3 THEN cur_d := -cur_d; END;
+      IF m_id == 4 THEN c_sgn := -c_sgn; END;
+      IF m_id == 5 THEN ux := -ux; uy := -uy; END;
+    END;
+
+    IF key == 50 THEN v_sc := MIN(2.2, v_sc * 1.15); END;
+    IF key == 45 THEN v_sc := MAX(0.4, v_sc * 0.85); END;
+    IF key == 37 THEN pan_x := pan_x - 15; END;
+    IF key == 39 THEN pan_x := pan_x + 15; END;
+    IF key == 33 THEN pan_y := pan_y - 15; END;
+    IF key == 43 THEN pan_y := pan_y + 15; END;
+    IF (key == 38) OR (key == 47) THEN pan_x := 0; pan_y := 0; v_sc := 1.0; END;
+  END;
+
+  DIMGROB_P(G1, 1, 1, 0);
+  HAngle := old_ang;
+  RETURN "Polar Lab Closed";
+END;
+
+//=============================================================================
+//  11. Comprehensive Automated Benchmark & Edge-Case Suite: r0Ref_Polarbench()
+//=============================================================================
+EXPORT r0Ref_Polarbench()
+BEGIN
+  LOCAL old_ang, t0, tot_ms, pass_c, fail_c, f_log;
+  LOCAL hdr_l, m_i, st_b;
+
+  old_ang := HAngle;
+  HAngle  := 0;
+  DIMGROB_P(G1, 320, 240, RGB(16, 18, 26));
+
+  pass_c := 0;
+  fail_c := 0;
+  f_log  := "";
+  t0     := TICKS;
+
+  // --- Group A: Exact Formatters & Compass (19 assertions) ---
+  IF plab_rad_str(0) == "0" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "rad0 "; END;
+  IF plab_rad_str(180) == "π" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "rad180 "; END;
+  IF plab_rad_str(-180) == "-π" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "rad-180 "; END;
+  IF plab_rad_str(120) == "2π/3" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "rad120 "; END;
+  IF plab_rad_str(-45) == "-π/4" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "rad-45 "; END;
+  IF INSTRING(plab_rad_str(37), "r") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "rad37 "; END;
+
+  IF plab_fmt_z(3, 0) == "3" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "zRe "; END;
+  IF plab_fmt_z(0, -2.5) == "-2.5i" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "zIm "; END;
+  IF plab_fmt_z(1.5, -2) == "1.5 - 2i" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "zNeg "; END;
+  IF plab_fmt_z(1.5, 2) == "1.5 + 2i" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "zPos "; END;
+
+  IF plab_compass(0, 0) == "Origin (0°)" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cOrg "; END;
+  IF plab_compass(0, 5) == "Due N (Az 0°)" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cN "; END;
+  IF plab_compass(5, 0) == "Due E (Az 90°)" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cE "; END;
+  IF plab_compass(0, -5) == "Due S (Az 180°)" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cS "; END;
+  IF plab_compass(-5, 0) == "Due W (Az 270°)" THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cW "; END;
+  IF INSTRING(plab_compass(1, 1), "N 45° E") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cNE "; END;
+  IF INSTRING(plab_compass(1, -1), "S 45° E") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cSE "; END;
+  IF INSTRING(plab_compass(-1, -1), "S 45° W") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cSW "; END;
+  IF INSTRING(plab_compass(-1, 1), "N 45° W") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cNW "; END;
+
+  // --- Group B: Mode 1 Polar Points (4 cases) ---
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_pt(160, 128, 64, 120, 4, 1);
+  IF INSTRING(hdr_l(1), "2π/3") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "ptPos "; END;
+
+  plab_grid(160, 128, 64, 1, 0);
+  hdr_l := plab_draw_pt(160, 128, 64, 37, -4, 1);
+  IF INSTRING(hdr_l(1), "r=-4") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "ptNeg "; END;
+
+  hdr_l := plab_draw_pt(160, 128, 64, 45, 0, 1);
+  IF INSTRING(hdr_l(2), "(0, 0)") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "ptZero "; END;
+
+  hdr_l := plab_draw_pt(160, 128, 64, 750, 2, 0);
+  IF INSTRING(hdr_l(1), "25π/6") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "ptTurn "; END;
+
+  // --- Group C: Mode 2 Polar Curves & Polar Lines (15 cases) ---
+  hdr_l := plab_draw_crv(160, 128, 64, 60, 1, 2, -4, 2, 1, 1);
+  IF (INSTRING(hdr_l(1), "Loop Limacon") > 0) AND (INSTRING(hdr_l(1), "+-") == 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "crvLoop "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 90, 1, 3, 3, 2, 2, 1);
+  IF INSTRING(hdr_l(1), "Cardioid") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "crvCard "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 1, 3, 2, 2, 1, 1);
+  IF INSTRING(hdr_l(1), "Dimpled") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "crvDimp "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 45, 1, 4, 2, 2, 2, 1);
+  IF INSTRING(hdr_l(1), "Convex") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "crvConv "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 0, 1, 0, 4, 2, 1, 1);
+  IF INSTRING(hdr_l(1), "Circle") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "crvCirc "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 0, 1, 3, 0, 2, 1, 1);
+  IF INSTRING(hdr_l(1), "Pole Circle") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "crvPole "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 2, 3, 0, 2, 1, 1);
+  IF INSTRING(hdr_l(1), "4-Petal") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "roseE "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 2, 3, 0, 3, 2, 1);
+  IF INSTRING(hdr_l(1), "3-Petal") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "roseO "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 15, 3, 3, 0, 2, 1, 1);
+  IF INSTRING(hdr_l(2), "r=±") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "lemnR "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 120, 3, 3, 0, 2, 2, 1);
+  IF INSTRING(hdr_l(2), "Non-Real") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "lemnNR "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 90, 4, 0.5, 0, 2, 1, 0);
+  IF INSTRING(hdr_l(1), "SPIRAL") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "spirP "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, -45, 4, 0.5, 0, 2, 1, 0);
+  IF INSTRING(hdr_l(2), "r=2.7489") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "spirN "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 0, 5, 3, 0, 2, 1, 1);
+  IF (INSTRING(hdr_l(1), "LINE(Vert)") > 0) AND (INSTRING(hdr_l(2), "r=3") > 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "lineV "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 90, 5, 3, 0, 2, 2, 1);
+  IF (INSTRING(hdr_l(1), "LINE(Horiz)") > 0) AND (INSTRING(hdr_l(2), "r=3") > 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "lineH "; END;
+
+  hdr_l := plab_draw_crv(160, 128, 64, 60, 5, 3, 0, 2, 3, 1);
+  IF (INSTRING(hdr_l(1), "LINE(Pole)") > 0) AND (INSTRING(hdr_l(2), "1.7321x") > 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "lineP "; END;
+
+  // --- Group D: Mode 3 Complex Roots, De Moivre Powers & z1*z2 / z1/z2 (6 cases) ---
+  hdr_l := plab_draw_cplx(160, 128, 64, 60, 8, 3, 0, 2, 30);
+  IF INSTRING(hdr_l(2), "|w_k|=2") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cplxR3 "; END;
+
+  hdr_l := plab_draw_cplx(160, 128, 64, 60, 8, 12, 0, 2, 30);
+  IF INSTRING(hdr_l(1), "n=12") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cplxR12 "; END;
+
+  hdr_l := plab_draw_cplx(160, 128, 64, 0, 0, 2, 0, 2, 30);
+  IF INSTRING(hdr_l(1), "0.01") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cplxZ0 "; END;
+
+  hdr_l := plab_draw_cplx(160, 128, 64, 45, 2, 5, 1, 2, 30);
+  IF INSTRING(hdr_l(1), "|z^n|=32") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cplxP5 "; END;
+
+  hdr_l := plab_draw_cplx(160, 128, 64, -60, 2, 3, 1, 2, 30);
+  IF INSTRING(hdr_l(1), "180°") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cplxPN "; END;
+
+  hdr_l := plab_draw_cplx(160, 128, 64, 60, 8, 3, 2, 2, 30);
+  IF (INSTRING(hdr_l(1), "16·cis(90°)") > 0) AND (INSTRING(hdr_l(2), "4·cis(30°)") > 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "cplxOp "; END;
+
+  // --- Group E: Mode 4 Polar Conics & Rotation (4 cases) ---
+  hdr_l := plab_draw_con(160, 128, 64, 45, 0.6, 3, -1, 1, 1);
+  IF INSTRING(hdr_l(1), "Ellipse") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "conEll "; END;
+
+  hdr_l := plab_draw_con(160, 128, 64, 30, 1, 2, 1, 2, 0);
+  IF INSTRING(hdr_l(1), "Parabola") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "conPar "; END;
+
+  hdr_l := plab_draw_con(160, 128, 64, 60, 2, 2, -1, 1, 0);
+  IF (INSTRING(hdr_l(1), "Hyperbola") > 0) AND (INSTRING(hdr_l(2), "Asym") > 0) THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "conHyp "; END;
+
+  hdr_l := plab_draw_con(160, 128, 64, 135, 1.5, 2, 1, 1, 1);
+  IF INSTRING(hdr_l(1), "Hyperbola") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "conRot "; END;
+
+  // --- Group F: Mode 5 2D Vectors & Compass (5 cases) ---
+  hdr_l := plab_draw_vec(160, 128, 64, 56, 2, 3, 4, 1, 0);
+  IF INSTRING(hdr_l(1), "u·v=11") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "vecAcu "; END;
+
+  hdr_l := plab_draw_vec(160, 128, 64, 146, -3, 2, 4, 1, 0);
+  IF INSTRING(hdr_l(1), "u·v=-10") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "vecObt "; END;
+
+  hdr_l := plab_draw_vec(160, 128, 64, 90, 0, 3, 4, 0, 0);
+  IF INSTRING(hdr_l(1), "90°") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "vecOrt "; END;
+
+  hdr_l := plab_draw_vec(160, 128, 64, 0, 2, 3, 0, 0, 0);
+  IF INSTRING(hdr_l(1), "Zero Vector") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "vecZ0 "; END;
+
+  plab_grid(160, 128, 64, 0, 1);
+  hdr_l := plab_draw_vec(160, 128, 64, 215, 2, 3, 4, 1, 1);
+  IF INSTRING(hdr_l(1), "S 55° W") > 0 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "vecCmp "; END;
+
+  // --- Group G: Non-Blocking Help & All 6 INFO Dashboards (7 cases) ---
+  st_b := {120, -4, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30};
+  IF plab_help(0) == 1 THEN pass_c := pass_c + 1; ELSE fail_c := fail_c + 1; f_log := f_log + "help "; END;
+  FOR m_i FROM 1 TO 5 DO
+    IF plab_info(m_i, st_b, 0, 0) == 1 THEN
+      pass_c := pass_c + 1;
+    ELSE
+      fail_c := fail_c + 1;
+      f_log  := f_log + "info" + STRING(m_i) + " ";
+    END;
+  END;
+  IF plab_info(3, {60, 8, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 2, 0) == 1 THEN
+    pass_c := pass_c + 1;
+  ELSE
+    fail_c := fail_c + 1;
+    f_log  := f_log + "info3Op ";
+  END;
+
+  tot_ms := TICKS - t0;
+  DIMGROB_P(G1, 1, 1, 0);
+  HAngle := old_ang;
+
+  IF fail_c == 0 THEN
+    MSGBOX("POLAR LAB BENCH v1.2: PASS" + CHAR(10) +
+           "Checks: " + STRING(pass_c) + " / " + STRING(pass_c + fail_c) + " OK (0 Fail)" + CHAR(10) +
+           "Total Time: " + STRING(tot_ms) + " ms");
+  ELSE
+    MSGBOX("POLAR LAB BENCH v1.2: FAIL" + CHAR(10) +
+           "Pass: " + STRING(pass_c) + " | Fail: " + STRING(fail_c) + CHAR(10) +
+           "Failed: " + f_log + CHAR(10) +
+           "Time: " + STRING(tot_ms) + " ms");
+  END;
+  RETURN {pass_c, fail_c, tot_ms};
+END;
+
+//=============================================================================
+//  12. 28-Shot Full-Coverage Visual Verification Runner: r0Ref_Polarshots()
+//=============================================================================
+EXPORT r0Ref_Polarshots()
+BEGIN
+  LOCAL old_ang, hdr_l;
+
+  old_ang := HAngle;
+  HAngle  := 0;
+  DIMGROB_P(G1, 320, 240, RGB(16, 18, 26));
+
+  // --- Mode 1: Polar Points ---
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_pt(160, 128, 64, 120, 4, 1);
+  plab_chrome(1, hdr_l(1), hdr_l(2), 0, 1, "OPP");
+  AFiles("01_plab_PtPos.png") := G1;
+
+  plab_grid(160, 128, 64, 1, 0);
+  hdr_l := plab_draw_pt(160, 128, 64, 37, -4, 1);
+  plab_chrome(1, hdr_l(1), hdr_l(2), 1, 1, "OPP");
+  AFiles("02_plab_PtNegR.png") := G1;
+
+  // --- Mode 2: Polar Curves & Polar Lines ---
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 60, 1, 2, -4, 2, 1, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("03_plab_CrvLoop.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 90, 1, 3, 3, 2, 2, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("04_plab_CrvCard.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 1, 3, 2, 2, 1, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("05_plab_CrvDimp.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 2, 3, 0, 2, 1, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("06_plab_Rose4.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 2, 3, 0, 3, 2, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("07_plab_Rose3S.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 15, 3, 3, 0, 2, 1, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("08_plab_LemnC.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 120, 3, 3, 0, 2, 2, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("09_plab_LemnS.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, -45, 4, 0.5, 0, 2, 1, 0);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 0, "SYM");
+  AFiles("10_plab_Spiral.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 30, 5, 3, 0, 2, 1, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("11_plab_LineV.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_crv(160, 128, 64, 60, 5, 3, 0, 2, 3, 1);
+  plab_chrome(2, hdr_l(1), hdr_l(2), 0, 1, "SYM");
+  AFiles("12_plab_LineP.png") := G1;
+
+  // --- Mode 3: Complex n-th Roots, De Moivre z^n & z1*z2 / z1/z2 ---
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_cplx(160, 128, 64, 60, 8, 5, 0, 2, 30);
+  plab_chrome(3, hdr_l(1), hdr_l(2), 0, 0, "SUB");
+  AFiles("13_plab_Roots5.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_cplx(160, 128, 64, 45, 2, 5, 1, 2, 30);
+  plab_chrome(3, hdr_l(1), hdr_l(2), 0, 1, "SUB");
+  AFiles("14_plab_PowZ5.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_cplx(160, 128, 64, 60, 4, 3, 2, 2, 30);
+  plab_chrome(3, hdr_l(1), hdr_l(2), 0, 2, "SUB");
+  AFiles("15_plab_CplxOps.png") := G1;
+
+  // --- Mode 4: Polar Conics ---
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_con(160, 128, 64, 45, 0.6, 3, -1, 1, 1);
+  plab_chrome(4, hdr_l(1), hdr_l(2), 0, 1, "ROT");
+  AFiles("16_plab_ConEll.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_con(160, 128, 64, 30, 1, 2, 1, 2, 0);
+  plab_chrome(4, hdr_l(1), hdr_l(2), 0, 0, "ROT");
+  AFiles("17_plab_ConPar.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_con(160, 128, 64, 60, 2, 2, -1, 1, 0);
+  plab_chrome(4, hdr_l(1), hdr_l(2), 0, 0, "ROT");
+  AFiles("18_plab_ConHyp.png") := G1;
+
+  // --- Mode 5: 2D Vectors & Compass ---
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_vec(160, 128, 64, 56, 2, 3, 4, 1, 0);
+  plab_chrome(5, hdr_l(1), hdr_l(2), 0, 0, "CMP");
+  AFiles("19_plab_VecAcu.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 0);
+  hdr_l := plab_draw_vec(160, 128, 64, 146, -3, 2, 4, 1, 0);
+  plab_chrome(5, hdr_l(1), hdr_l(2), 0, 0, "CMP");
+  AFiles("20_plab_VecObt.png") := G1;
+
+  plab_grid(160, 128, 64, 0, 1);
+  hdr_l := plab_draw_vec(160, 128, 64, 215, 2, 3, 4, 1, 1);
+  plab_chrome(5, hdr_l(1), hdr_l(2), 0, 1, "CMP");
+  AFiles("21_plab_CmpSW.png") := G1;
+
+  // --- All 6 Non-Blocking INFO Dashboards & Full-Screen Help ---
+  plab_info(1, {120, -4, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 0, 0);
+  AFiles("22_plab_Info1.png") := G1;
+
+  plab_info(2, {60, 4, 5, 3, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 0, 0);
+  AFiles("23_plab_Info2.png") := G1;
+
+  plab_info(3, {60, 8, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 0, 0);
+  AFiles("24_plab_Info3.png") := G1;
+
+  plab_info(3, {60, 4, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 2, 0);
+  AFiles("25_plab_Info3Ops.png") := G1;
+
+  plab_info(4, {45, 4, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 0, 0);
+  AFiles("26_plab_Info4.png") := G1;
+
+  plab_info(5, {146, 4, 1, 2, -4, 2, 1, 5, 0.6, 3, -1, -3, 2, 4, 1, 2, 30}, 0, 0);
+  AFiles("27_plab_Info5.png") := G1;
+
+  plab_help(0);
+  AFiles("28_plab_Help.png") := G1;
+
+  DIMGROB_P(G1, 1, 1, 0);
+  HAngle := old_ang;
+  RETURN AFiles;
+END;

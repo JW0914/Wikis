@@ -1,0 +1,1661 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Lines.hpppl (v3.1)
+//   Unified Line, Parabola, Circle, 3-Pt Triangle, System & Piecewise Suite
+//   Clean-Room 3.1 - UI v12.4 | Zero Calculus | Always-Decimal al_deg()
+//                         Split Latus Rectum & Inverse Branches Cards (< 189px)
+//                         Fixed Origin Foot Formula {AC/(A^2+B^2), BC/(A^2+B^2)}
+//                         Standard #0. MML | Full Input Banners | Muted Models
+//                         4-Tab 2-Var Symmetry | Precalculus AROC & Diff Quot
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Core Formatters, Safe Equation Parsers & Exact 2D Line/Circle Builders
+//=============================================================================
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+al_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then
+    return "NONE    (Points: 0)";
+  end;
+  if size(ptList) == 0 then
+    return "NONE    (Points: 0)";
+  end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Normalizes either {{x1, y1}, ...} or [[x1, y1], ...] into a clean 2D list of exact pairs
+al_norm_pts() :=
+BEGIN
+  local argValues, rawPts, outPts, idxJ, ptItem;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return {}; end;
+  rawPts := argValues[2];
+  if type(rawPts) != DOM_LIST then return {}; end;
+  if size(rawPts) == 0 then return {}; end;
+  outPts := {};
+  for idxJ from 1 to size(rawPts) do
+    ptItem := rawPts[idxJ];
+    if type(ptItem) == DOM_LIST then
+      if size(ptItem) >= 2 then
+        outPts := append(outPts, {ts_ex(ptItem[1]), ts_ex(ptItem[2])});
+      end;
+    end;
+  end;
+  return outPts;
+END;
+
+// Computes exact [minVal, maxVal] on a non-empty real list safely including radicals
+al_min_max() :=
+BEGIN
+  local argValues, listVal, minVal, maxVal, idxJ, curVal;
+  approx_mode := 0;
+  argValues := args;
+  listVal   := argValues[2];
+  minVal    := listVal[1];
+  maxVal    := listVal[1];
+  for idxJ from 2 to size(listVal) do
+    curVal := listVal[idxJ];
+    if ts_sgn(curVal - minVal) == -1 then minVal := curVal; end;
+    if ts_sgn(curVal - maxVal) == 1 then maxVal := curVal; end;
+  end;
+  return {minVal, maxVal};
+END;
+
+// Fast O(1) formatter for scalar, symbolic expression, equation, or curly-brace list
+al_fmt() :=
+BEGIN
+  local argValues, inVal, opHead;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return ui_fmt_brace(inVal); end;
+  if type(inVal) == DOM_SYMBOLIC then
+    opHead := cat("", part(inVal, 0));
+    if opHead == "=" then
+      return cat(al_fmt(part(inVal, 1)), " = ", al_fmt(part(inVal, 2)));
+    end;
+  end;
+  return fmt_num(inVal);
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+al_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := al_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+al_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", al_fmt(inVal), ui_cstr(inVal));
+END;
+
+al_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 3) == "N/A" then
+      return inVal;
+    end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", al_fmt(inVal));
+END;
+
+// Formats squared binomial (v - h)^2 cleanly without double minus signs
+al_sq_str() :=
+BEGIN
+  local argValues, varName, centerVal;
+  approx_mode := 0;
+  argValues := args;
+  varName   := cat("", argValues[2]);
+  centerVal := ratnormal(argValues[3]);
+  if ts_is0(centerVal) == 1 then
+    return cat(varName, "^2");
+  end;
+  if ts_sgn(centerVal) == 1 then
+    return cat("(", varName, " - ", fmt_num(centerVal), ")^2");
+  end;
+  return cat("(", varName, " + ", fmt_num(-centerVal), ")^2");
+END;
+
+// Formats clean MML Point-Slope equation y - y1 = m*(x - x1)
+al_pt_slope() :=
+BEGIN
+  local argValues, xOne, yOne, slopeM, lhsStr, xPart;
+  local mStr;
+  approx_mode := 0;
+  argValues := args;
+  xOne      := ratnormal(argValues[2]);
+  yOne      := ratnormal(argValues[3]);
+  slopeM    := ratnormal(argValues[4]);
+
+  if ts_is0(yOne) == 1 then
+    lhsStr := "y";
+  else
+    if ts_sgn(yOne) == 1 then
+      lhsStr := cat("y - ", fmt_num(yOne));
+    else
+      lhsStr := cat("y + ", fmt_num(-yOne));
+    end;
+  end;
+
+  if ts_is0(slopeM) == 1 then
+    return cat(lhsStr, " = 0");
+  end;
+
+  if ts_is0(xOne) == 1 then
+    xPart := "x";
+  else
+    if ts_sgn(xOne) == 1 then
+      xPart := cat("(x - ", fmt_num(xOne), ")");
+    else
+      xPart := cat("(x + ", fmt_num(-xOne), ")");
+    end;
+  end;
+
+  if ts_is0(slopeM - 1) == 1 then return cat(lhsStr, " = ", xPart); end;
+  if ts_is0(slopeM + 1) == 1 then return cat(lhsStr, " = -", xPart); end;
+  mStr := fmt_num(slopeM);
+  return cat(lhsStr, " = ", mStr, xPart);
+END;
+
+// Parses a MyMathLab line or curve string into explicit y = f(x) via O(1) linear isolation
+al_parse_fn() :=
+BEGIN
+  local argValues, rawVal, cleanS, trimStep, parsedEq, solList;
+  local opHead, yCoef, yConst;
+
+  approx_mode := 0;
+  purge(x); purge(y);
+  argValues := args;
+  if size(argValues) < 2 then return x; end;
+  rawVal := argValues[2];
+
+  if type(rawVal) == DOM_INT or type(rawVal) == DOM_RAT or type(rawVal) == DOM_FLOAT then
+    return ts_ex(rawVal);
+  end;
+
+  cleanS := "";
+  if type(rawVal) == DOM_STRING then
+    cleanS := rawVal;
+  else
+    if type(rawVal) == DOM_SYMBOLIC then
+      opHead := cat("", part(rawVal, 0));
+      if opHead == "quote" or opHead == "QUOTE" then
+        cleanS := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+
+  if cleanS != "" then
+    for trimStep from 1 to 3 do
+      if size(cleanS) >= 2 then
+        if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+          cleanS := mid(cleanS, 2, size(cleanS) - 2);
+        end;
+      end;
+    end;
+    if inString(cleanS, "(x)") > 0 then
+      cleanS := ts_swap_all(cleanS, "f(x)=", "y=");
+      cleanS := ts_swap_all(cleanS, "f(x) =", "y=");
+      cleanS := ts_swap_all(cleanS, "g(x)=", "y=");
+      cleanS := ts_swap_all(cleanS, "g(x) =", "y=");
+    end;
+    parsedEq := ts_ex(expr(ts_norm_str(cleanS)));
+  else
+    parsedEq := ts_ex(rawVal);
+  end;
+
+  if type(parsedEq) == DOM_SYMBOLIC then
+    opHead := cat("", part(parsedEq, 0));
+    if opHead == "=" or opHead == "==" then
+      parsedEq := normal(expand(left(parsedEq) - right(parsedEq)));
+    end;
+  end;
+
+  if has(parsedEq, y) > 0 then
+    if degree(parsedEq, y) == 1 then
+      yConst := subst(parsedEq, y = 0);
+      yCoef  := ratnormal(subst(parsedEq, y = 1) - yConst);
+      if ts_is0(yCoef) == 0 then
+        approx_mode := 0;
+        return normal(-yConst / yCoef);
+      end;
+    end;
+    solList := solve(parsedEq = 0, y);
+    if type(solList) == DOM_LIST then
+      if size(solList) > 0 then
+        approx_mode := 0;
+        return normal(ts_ex(solList[1]));
+      end;
+    end;
+  end;
+
+  approx_mode := 0;
+  return normal(parsedEq);
+END;
+
+// Exact special-ratio arctangent helper
+al_atan() :=
+BEGIN
+  local argValues, ratioVal, sqVal;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  ratioVal  := ts_ex(argValues[2]);
+  sqVal     := ratnormal(ratioVal^2);
+  if type(sqVal) == DOM_INT or type(sqVal) == DOM_RAT then
+    if sqVal == 0 or sqVal == 1/3 or sqVal == 1 or sqVal == 3 then
+      return simplify(atan(ratioVal));
+    end;
+  end;
+  return atan(ratioVal);
+END;
+
+// Always-decimal degree formatter (exact integers stay integers, never prints a/b°)
+al_deg() :=
+BEGIN
+  local argValues, radVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  radVal    := argValues[2];
+  if type(radVal) == DOM_STRING then return radVal; end;
+  if ts_is0(radVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((radVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+al_eval_pt() :=
+BEGIN
+  local argValues, fnExpr, xVal, subVal, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  fnExpr    := argValues[2];
+  xVal      := argValues[3];
+
+  if type(xVal) == DOM_FLOAT then
+    approx_mode := 1;
+    subVal := evalf(subst(fnExpr, x = xVal));
+    approx_mode := 0;
+    return ts_r6(subVal);
+  end;
+  if type(xVal) == DOM_INT or type(xVal) == DOM_RAT then
+    return ratnormal(subst(fnExpr, x = xVal));
+  end;
+
+  subVal := subst(fnExpr, x = xVal);
+  rawStr := cat("", subVal);
+  if inString(rawStr, "sqrt") > 0 or inString(rawStr, "√") > 0 then
+    return ts_r6(ratnormal(mult_conjugate(normal(subVal))));
+  end;
+  return ts_r6(ratnormal(expand(subVal)));
+END;
+
+// Builds canonical Standard Form Ax + By = C (integer coeffs, GCD = 1, A >= 0)
+al_std_line() :=
+BEGIN
+  local argValues, aCoef, bCoef, cCoef, lcdVal, gcdVal;
+  local lhsEx, rhsEx, allInt;
+  approx_mode := 0;
+  argValues := args;
+  aCoef  := ratnormal(argValues[2]);
+  bCoef  := ratnormal(argValues[3]);
+  cCoef  := ratnormal(argValues[4]);
+  lcdVal := 1;
+  if type(aCoef) == DOM_INT or type(aCoef) == DOM_RAT then
+    if type(bCoef) == DOM_INT or type(bCoef) == DOM_RAT then
+      if type(cCoef) == DOM_INT or type(cCoef) == DOM_RAT then
+        lcdVal := lcm(lcm(denom(aCoef), denom(bCoef)), denom(cCoef));
+      end;
+    end;
+  end;
+  if ts_is0(lcdVal) == 0 then
+    aCoef := ratnormal(aCoef * lcdVal);
+    bCoef := ratnormal(bCoef * lcdVal);
+    cCoef := ratnormal(cCoef * lcdVal);
+  end;
+  allInt := 0;
+  if type(aCoef) == DOM_INT then
+    if type(bCoef) == DOM_INT then
+      if type(cCoef) == DOM_INT then allInt := 1; end;
+    end;
+  end;
+  if allInt == 1 then
+    gcdVal := gcd(gcd(aCoef, bCoef), cCoef);
+    if ts_is0(gcdVal) == 1 then gcdVal := 1; else gcdVal := abs(gcdVal); end;
+  else
+    gcdVal := 1;
+  end;
+  if ts_sgn(aCoef) == -1 then
+    gcdVal := -gcdVal;
+  else
+    if ts_is0(aCoef) == 1 then
+      if ts_sgn(bCoef) == -1 then gcdVal := -gcdVal; end;
+    end;
+  end;
+  lhsEx := ratnormal((aCoef / gcdVal) * x + (bCoef / gcdVal) * y);
+  rhsEx := ratnormal(cCoef / gcdVal);
+  approx_mode := 0;
+  return (lhsEx = rhsEx);
+END;
+
+// Exact 1-variable sample OLS helper
+al_ols_fit() :=
+BEGIN
+  local argValues, xList, yList, ptCnt, idxJ, xBar;
+  local yBar, sXX, sYY, sXY, slopeM, intB;
+  local corrR, rSq;
+  approx_mode := 0;
+  argValues := args;
+  xList := argValues[2];
+  yList := argValues[3];
+  ptCnt := size(xList);
+  xBar  := 0; yBar := 0;
+  for idxJ from 1 to ptCnt do
+    xBar := xBar + xList[idxJ];
+    yBar := yBar + yList[idxJ];
+  end;
+  xBar := ratnormal(xBar / ptCnt);
+  yBar := ratnormal(yBar / ptCnt);
+  sXX  := 0; sYY := 0; sXY := 0;
+  for idxJ from 1 to ptCnt do
+    sXX := sXX + (xList[idxJ] - xBar)^2;
+    sYY := sYY + (yList[idxJ] - yBar)^2;
+    sXY := sXY + (xList[idxJ] - xBar) * (yList[idxJ] - yBar);
+  end;
+  sXX    := ratnormal(sXX);
+  sYY    := ratnormal(sYY);
+  sXY    := ratnormal(sXY);
+  slopeM := ratnormal(sXY / sXX);
+  intB   := ratnormal(yBar - slopeM * xBar);
+  if ts_is0(sXX) == 1 or ts_is0(sYY) == 1 then
+    corrR := 0; rSq := 0;
+  else
+    corrR := simplify(sXY / sqrt(ratnormal(sXX * sYY)));
+    rSq   := ratnormal((sXY^2) / (sXX * sYY));
+  end;
+  return [xBar, yBar, simplify(sqrt(ratnormal(sXX / (ptCnt - 1)))), simplify(sqrt(ratnormal(sYY / (ptCnt - 1)))), ratnormal(sXY / (ptCnt - 1)), slopeM, intB, corrR, rSq];
+END;
+
+//=============================================================================
+//  2. Mode 1 - Two-Point Line, Vertex Parabola, Vectors & Circles (al_2pts)
+//=============================================================================
+al_2pts() :=
+BEGIN
+  local argValues, workSlots, noteSlots, utilSlots, cardRows, topBan;
+  local fullBan, cOrig, bLinP;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(t);
+
+  argValues := args;
+  workSlots := ui_zeros_list(65);
+  noteSlots := ui_zeros_list(65);
+  utilSlots := ui_zeros_list(16);
+
+  utilSlots[1] := ts_ex(argValues[2]);
+  utilSlots[2] := ts_ex(argValues[3]);
+  utilSlots[3] := ts_ex(argValues[4]);
+  utilSlots[4] := ts_ex(argValues[5]);
+
+  workSlots[1] := {{utilSlots[1], utilSlots[2]}, {utilSlots[3], utilSlots[4]}};
+  workSlots[2] := ratnormal(utilSlots[3] - utilSlots[1]);
+  workSlots[3] := ratnormal(utilSlots[4] - utilSlots[2]);
+  workSlots[4] := simplify(sqrt(ratnormal(workSlots[2]^2 + workSlots[3]^2)));
+  workSlots[5] := ratnormal(abs(workSlots[2]) + abs(workSlots[3]));
+  workSlots[6] := {ratnormal((utilSlots[1] + utilSlots[3]) / 2), ratnormal((utilSlots[2] + utilSlots[4]) / 2)};
+  cOrig        := ratnormal(workSlots[3] * utilSlots[1] - workSlots[2] * utilSlots[2]);
+  workSlots[7] := al_std_line(workSlots[3], -workSlots[2], cOrig);
+  workSlots[8] := {utilSlots[1] + workSlots[2] * t, utilSlots[2] + workSlots[3] * t};
+
+  approx_mode   := 1;
+  utilSlots[12] := ts_r6(evalf(workSlots[4]));
+  approx_mode   := 0;
+
+  if ts_is0(workSlots[2]) == 0 then
+    workSlots[9]  := ratnormal(workSlots[3] / workSlots[2]);
+    noteSlots[9]  := cat("m = @Q@", fmt_num(workSlots[3]), "@D@", fmt_num(workSlots[2]), "@Q@ = ", fmt_num(workSlots[9]));
+    workSlots[10] := ratnormal(utilSlots[2] - workSlots[9] * utilSlots[1]);
+    workSlots[11] := ratnormal(workSlots[9] * x + workSlots[10]);
+    noteSlots[11] := cat("Full Eq: @F@y = ", fmt_num(workSlots[11]), ui_cstr(y = workSlots[11]));
+    workSlots[12] := al_pt_slope(utilSlots[1], utilSlots[2], workSlots[9]);
+    workSlots[13] := {0, workSlots[10]};
+    workSlots[14] := al_atan(workSlots[9]);
+    noteSlots[14] := al_deg(workSlots[14]);
+
+    if ts_is0(workSlots[3]) == 0 then
+      noteSlots[1]  := "D: (-∞@,@∞);;R: (-∞@,@∞)";
+      workSlots[15] := ratnormal(-workSlots[2] / workSlots[3]);
+      noteSlots[15] := cat("m@U@perp@U@ = -@Q@1@D@m@Q@ = ", fmt_num(workSlots[15]));
+      workSlots[16] := ratnormal(expand(workSlots[15] * (x - workSlots[6][1]) + workSlots[6][2]));
+      noteSlots[16] := al_pt_slope(workSlots[6][1], workSlots[6][2], workSlots[15]);
+      workSlots[17] := ratnormal(utilSlots[1] - utilSlots[2] / workSlots[9]);
+      workSlots[18] := {workSlots[17], 0};
+      workSlots[19] := ratnormal(workSlots[2] / workSlots[3]);
+      workSlots[20] := ratnormal(expand((x - utilSlots[2]) / workSlots[9] + utilSlots[1]));
+      noteSlots[20] := cat("@L@@B@@L@@N@Inv X-Int: @Y@{@g@", fmt_num(workSlots[10]), "@,@0@g@};;Inv Y-Int: @Y@{@g@0@,@", fmt_num(workSlots[17]), "@g@}");
+      if ts_is0(workSlots[17]) == 0 and ts_is0(workSlots[10]) == 0 then
+        workSlots[21] := cat("@F@@Q@x@D@", fmt_num(workSlots[17]), "@Q@ + @Q@y@D@", fmt_num(workSlots[10]), "@Q@ = 1");
+      else
+        workSlots[21] := "@M@Passes Through Origin {0@,@0}";
+      end;
+      workSlots[22] := simplify(abs(cOrig) / workSlots[4]);
+      // Exact Origin Foot {A*C / (A^2 + B^2), B*C / (A^2 + B^2)} for A=dy, B=-dx, C=cOrig
+      utilSlots[10] := ratnormal(workSlots[2]^2 + workSlots[3]^2);
+      workSlots[23] := {ratnormal((workSlots[3] * cOrig) / utilSlots[10]), ratnormal((-workSlots[2] * cOrig) / utilSlots[10])};
+      noteSlots[18] := cat("X-Intercept: @Y@", ui_fmt_brace(workSlots[18]), ui_pstr({workSlots[18], workSlots[13]}), "@L@@b@@L@@N@Y-Intercept: @Y@", ui_fmt_brace(workSlots[13]));
+    else
+      noteSlots[1]  := cat("D: (-∞@,@∞);;R: {@g@", fmt_num(utilSlots[2]), "@g@}");
+      workSlots[15] := "Undef";
+      noteSlots[15] := "m = 0 -> Perp is Vertical";
+      workSlots[16] := (x = workSlots[6][1]);
+      noteSlots[16] := cat("Vertical Bisector x = ", fmt_num(workSlots[6][1]));
+      if ts_is0(utilSlots[2]) == 1 then
+        workSlots[18] := "All Real x (On X-Axis)";
+      else
+        workSlots[18] := "NONE    (Horizontal Line)";
+      end;
+      workSlots[19] := "Undef";
+      workSlots[20] := "Non-Invertible    (Horizontal Line Fails HLT)";
+      noteSlots[20] := cat("@L@@B@@L@@N@@M@Constant Function y = ", fmt_num(utilSlots[2]));
+      workSlots[21] := cat("@F@y = ", fmt_num(utilSlots[2]));
+      workSlots[22] := abs(utilSlots[2]);
+      workSlots[23] := {0, utilSlots[2]};
+      noteSlots[18] := cat("X-Intercept: ", workSlots[18], "@L@@b@@L@@N@Y-Intercept: @Y@", ui_fmt_brace(workSlots[13]), ui_pstr(workSlots[13]));
+    end;
+  else
+    noteSlots[1]  := cat("D: {@g@", fmt_num(utilSlots[1]), "@g@};;R: (-∞@,@∞)");
+    workSlots[9]  := "Undef";
+    noteSlots[9]  := "Δx = 0 (Vertical Line - Undefined Slope)";
+    workSlots[10] := "NONE";
+    workSlots[11] := (x = utilSlots[1]);
+    noteSlots[11] := "@M@Vertical Line (Not a Function of x)";
+    workSlots[12] := cat("x = ", fmt_num(utilSlots[1]));
+    if ts_is0(utilSlots[1]) == 1 then
+      workSlots[13] := "All Real y (On Y-Axis)";
+    else
+      workSlots[13] := "NONE    (Vertical Line)";
+    end;
+    workSlots[14] := pi / 2;
+    noteSlots[14] := "90°";
+    workSlots[15] := 0;
+    noteSlots[15] := "Horizontal Perp (m@U@perp@U@ = 0)";
+    workSlots[16] := (y = workSlots[6][2]);
+    noteSlots[16] := cat("Horizontal Bisector y = ", fmt_num(workSlots[6][2]));
+    workSlots[18] := {utilSlots[1], 0};
+    workSlots[19] := 0;
+    workSlots[20] := utilSlots[1];
+    noteSlots[20] := cat("@L@@B@@L@@N@@M@Horizontal Inverse Line y = ", fmt_num(utilSlots[1]));
+    workSlots[21] := cat("@F@x = ", fmt_num(utilSlots[1]));
+    workSlots[22] := abs(utilSlots[1]);
+    workSlots[23] := {utilSlots[1], 0};
+    noteSlots[18] := cat("X-Intercept: @Y@", ui_fmt_brace(workSlots[18]), ui_pstr(workSlots[18]), "@L@@b@@L@@N@Y-Intercept: ", workSlots[13]);
+  end;
+
+  // Vertex Parabola Suite (P1 = Vertex {h, k} passing through P2)
+  if ts_is0(workSlots[2]) == 0 and ts_is0(workSlots[3]) == 0 then
+    workSlots[25] := ratnormal(workSlots[3] / (workSlots[2]^2));
+    noteSlots[25] := cat("a = @Q@y@U@2@U@ - k@D@(x@U@2@U@ - h)^2@Q@ = ", fmt_num(workSlots[25]));
+    workSlots[26] := workSlots[25] * ((x - utilSlots[1])^2) + utilSlots[2];
+    if ts_is0(utilSlots[2]) == 1 then
+      noteSlots[26] := cat(fmt_num(workSlots[25]), al_sq_str("x", utilSlots[1]));
+    else
+      if ts_sgn(utilSlots[2]) == 1 then
+        noteSlots[26] := cat(fmt_num(workSlots[25]), al_sq_str("x", utilSlots[1]), " + ", fmt_num(utilSlots[2]));
+      else
+        noteSlots[26] := cat(fmt_num(workSlots[25]), al_sq_str("x", utilSlots[1]), " - ", fmt_num(-utilSlots[2]));
+      end;
+    end;
+    if ts_is0(workSlots[25] - 1) == 1 then
+      noteSlots[26] := mid(noteSlots[26], 2, size(noteSlots[26]) - 1);
+    else
+      if ts_is0(workSlots[25] + 1) == 1 then
+        noteSlots[26] := cat("-", mid(noteSlots[26], 3, size(noteSlots[26]) - 2));
+      end;
+    end;
+    workSlots[27] := ratnormal(expand(workSlots[26]));
+    noteSlots[27] := factor(workSlots[27]);
+    workSlots[28] := ratnormal(1 / (4 * workSlots[25]));
+    noteSlots[28] := cat("Focal Width |4p| = ", fmt_num(ratnormal(abs(4 * workSlots[28]))));
+    workSlots[29] := {utilSlots[1], ratnormal(utilSlots[2] + workSlots[28])};
+    workSlots[30] := cat("y = ", fmt_num(ratnormal(utilSlots[2] - workSlots[28])));
+    workSlots[31] := {{ratnormal(utilSlots[1] - 2*abs(workSlots[28])), workSlots[29][2]}, {ratnormal(utilSlots[1] + 2*abs(workSlots[28])), workSlots[29][2]}};
+    workSlots[32] := cat("x = ", fmt_num(utilSlots[1]));
+    workSlots[33] := {0, ratnormal(subst(workSlots[27], x = 0))};
+    workSlots[34] := ts_r6(ts_ex(solve(workSlots[27] = 0, x)));
+    bLinP         := ratnormal(coeff(workSlots[27], x, 1));
+    utilSlots[5]  := ratnormal(bLinP^2 - 4 * workSlots[25] * workSlots[33][2]);
+    workSlots[35] := utilSlots[5];
+    if ts_sgn(utilSlots[5]) == 1 then
+      noteSlots[35] := "D > 0 -> 2 Real X-Intercepts";
+    else
+      if ts_is0(utilSlots[5]) == 1 then
+        noteSlots[35] := "D = 0 -> 1 Tangent X-Intercept at Vertex";
+      else
+        noteSlots[35] := "D < 0 -> 0 Real X-Intercepts (Complex)";
+      end;
+    end;
+    if ts_sgn(workSlots[25]) == 1 then
+      workSlots[36] := cat("Min Value (y) = ", fmt_num(utilSlots[2]), "  at x = ", fmt_num(utilSlots[1]), "    (Opens UP)");
+      workSlots[37] := cat("Inc: (", fmt_num(utilSlots[1]), "@,@∞);;Dec: (-∞@,@", fmt_num(utilSlots[1]), ")");
+      noteSlots[36] := cat("D: (-∞@,@∞);;R: [", fmt_num(utilSlots[2]), "@,@∞)");
+    else
+      workSlots[36] := cat("Max Value (y) = ", fmt_num(utilSlots[2]), "  at x = ", fmt_num(utilSlots[1]), "    (Opens DOWN)");
+      workSlots[37] := cat("Inc: (-∞@,@", fmt_num(utilSlots[1]), ");;Dec: (", fmt_num(utilSlots[1]), "@,@∞)");
+      noteSlots[36] := cat("D: (-∞@,@∞);;R: (-∞@,@", fmt_num(utilSlots[2]), "]");
+    end;
+    workSlots[38] := utilSlots[1] + sqrt((x - utilSlots[2]) / workSlots[25]);
+    noteSlots[38] := utilSlots[1] - sqrt((x - utilSlots[2]) / workSlots[25]);
+  else
+    workSlots[25] := "NONE    (Δx = 0 or Δy = 0)";
+  end;
+
+  // Partitions, Reflections, Polar & Vectors
+  workSlots[40] := {ratnormal(utilSlots[1] + workSlots[2] / 4), ratnormal(utilSlots[2] + workSlots[3] / 4)};
+  workSlots[41] := {ratnormal(utilSlots[1] + (3 * workSlots[2]) / 4), ratnormal(utilSlots[2] + (3 * workSlots[3]) / 4)};
+  workSlots[42] := {ratnormal(utilSlots[1] + workSlots[2] / 3), ratnormal(utilSlots[2] + workSlots[3] / 3)};
+  workSlots[43] := {ratnormal(utilSlots[1] + (2 * workSlots[2]) / 3), ratnormal(utilSlots[2] + (2 * workSlots[3]) / 3)};
+  workSlots[44] := {ratnormal(2 * utilSlots[3] - utilSlots[1]), ratnormal(2 * utilSlots[4] - utilSlots[2])};
+  workSlots[45] := {ratnormal(2 * utilSlots[1] - utilSlots[3]), ratnormal(2 * utilSlots[2] - utilSlots[4])};
+  workSlots[46] := {{utilSlots[2], utilSlots[1]}, {utilSlots[4], utilSlots[3]}};
+  workSlots[47] := {{utilSlots[1], -utilSlots[2]}, {utilSlots[3], -utilSlots[4]}};
+  workSlots[48] := {{-utilSlots[1], utilSlots[2]}, {-utilSlots[3], utilSlots[4]}};
+  workSlots[49] := {{-utilSlots[1], -utilSlots[2]}, {-utilSlots[3], -utilSlots[4]}};
+
+  workSlots[52] := {workSlots[2], workSlots[3]};
+  if ts_is0(workSlots[4]) == 0 then
+    workSlots[53] := {simplify(workSlots[2] / workSlots[4]), simplify(workSlots[3] / workSlots[4])};
+    workSlots[54] := {simplify(-workSlots[3] / workSlots[4]), simplify(workSlots[2] / workSlots[4])};
+  else
+    workSlots[53] := {0, 0};
+    workSlots[54] := {0, 0};
+  end;
+  workSlots[55] := ratnormal(utilSlots[1] * utilSlots[3] + utilSlots[2] * utilSlots[4]);
+  workSlots[56] := ratnormal(utilSlots[1] * utilSlots[4] - utilSlots[2] * utilSlots[3]);
+  workSlots[57] := ratnormal(abs(workSlots[56]) / 2);
+  workSlots[58] := {ratnormal(abs(workSlots[2] * workSlots[3])), ratnormal(2 * (abs(workSlots[2]) + abs(workSlots[3])))};
+
+  utilSlots[11] := ratnormal(workSlots[2]^2 + workSlots[3]^2);
+  workSlots[59] := cat(al_sq_str("x", workSlots[6][1]), " + ", al_sq_str("y", workSlots[6][2]), " = ", fmt_num(ratnormal(utilSlots[11] / 4)));
+  workSlots[60] := cat(al_sq_str("x", utilSlots[1]), " + ", al_sq_str("y", utilSlots[2]), " = ", fmt_num(utilSlots[11]));
+  workSlots[61] := cat(al_sq_str("x", utilSlots[3]), " + ", al_sq_str("y", utilSlots[4]), " = ", fmt_num(utilSlots[11]));
+
+  fullBan := cat("{", al_flat(utilSlots[1]), ",", al_flat(utilSlots[2]), "} & {", al_flat(utilSlots[3]), ",", al_flat(utilSlots[4]), "}");
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "2-POINT LINE"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Points:", al_pts_card(workSlots[1]), "", "Inputs"));
+  end;
+  if ts_is0(workSlots[2]) == 0 then
+    cardRows := cat(cardRows, ui_row("1. Slope-Intercept @S@y = mx + b@S@:", al_fcard(workSlots[11]), cat("@B@@L@@N@", noteSlots[11], "@L@@b@@L@", noteSlots[1], "@L@@b@@L@@N@@M@Model:  y = mx + b"), "y = mx + b"));
+  else
+    cardRows := cat(cardRows, ui_row("1. Vertical Line Equation:", al_fcard(workSlots[11]), cat("@B@@L@", noteSlots[1]), "Vertical x = c"));
+  end;
+  cardRows := cat(cardRows, ui_row("2. Standard & Point-Slope Forms:", cat("Standard: ", al_fcard(workSlots[7])), cat("@B@@L@@N@Pt-Slope: @F@", workSlots[12], "@L@@b@@L@@N@@M@Model:  Ax + By = C  |  y - y@U@1@U@ = m(x - x@U@1@U@)"), "Ax + By = C"));
+  cardRows := cat(cardRows, ui_row("3. Slope @S@m@S@ & Perp Slope @S@-@Q@1@D@m@Q@@S@:", cat("Slope m: ", al_vcard(workSlots[9]), ";;Perp -@Q@1@D@m@Q@: ", al_vcard(workSlots[15])), cat("@B@@L@@N@@M@", noteSlots[9], "@L@@b@@L@@N@@M@Angle θ = ", al_fmt(workSlots[14]), " (", noteSlots[14], ")"), "Slopes"));
+  cardRows := cat(cardRows, ui_row("4. X & Y Intercepts:", noteSlots[18], "", "Axes Crossings"));
+  cardRows := cat(cardRows, ui_row("5. Exact Distance @S@d@S@ & Midpoint @S@M@S@:", cat("Distance d: ", al_vcard(workSlots[4]), "    (6-Dec: ", fmt_num(utilSlots[12]), ")"), cat("@B@@L@@N@Midpoint M: @Y@", ui_fmt_brace(workSlots[6]), ui_pstr(workSlots[6]), "@L@@b@@L@@N@@M@Model:  d = √((x@U@2@U@ - x@U@1@U@)^2 + (y@U@2@U@ - y@U@1@U@)^2)"), "Dist & Mid"));
+  if type(workSlots[25]) != DOM_STRING then
+    cardRows := cat(cardRows, ui_row("6. Parabola @S@(P@U@1@U@ = Vertex, thru P@U@2@U@)@S@:", cat("Vertex Form: @F@", noteSlots[26], ui_cstr(workSlots[26])), cat("@B@@L@@N@Expanded: ", al_fcard(workSlots[27])), "a(x - h)^2 + k"));
+  end;
+  cardRows := cat(cardRows, ui_row("7. Circle @S@(Diameter P@U@1@U@P@U@2@U@)@S@:", cat("@F@", workSlots[59], ui_cstr((x - workSlots[6][1])^2 + (y - workSlots[6][2])^2 = ratnormal(utilSlots[11] / 4))), cat("@B@@L@@N@Center M: @Y@", ui_fmt_brace(workSlots[6]), ";;Radius r: ", al_vcard(simplify(workSlots[4] / 2))), "Circle Eq"));
+
+  cardRows := cat(cardRows, ui_row("#1. PARABOLA SUITE (P@U@1@U@ = VERTEX)", "", "", "VERTEX CONIC"));
+  if type(workSlots[25]) == DOM_STRING then
+    cardRows := cat(cardRows, ui_row("Vertex Parabola Check:", workSlots[25], "@B@@L@@N@@M@Requires non-collinear Vertex P@U@1@U@(h, k) and Point P@U@2@U@", "Degenerate"));
+  else
+    cardRows := cat(cardRows, ui_row("Leading Coeff @S@a@S@ & Axis:", cat("Coeff a: ", al_vcard(workSlots[25]), ";;Axis: @F@", workSlots[32]), cat("@B@@L@@N@@M@", noteSlots[25]), "Vertex P@U@1@U@(h, k)"));
+    cardRows := cat(cardRows, ui_row("Vertex, Standard & Factored:", cat("Vertex: @F@", noteSlots[26], ui_cstr(workSlots[26])), cat("@B@@L@@N@Standard: ", al_fcard(workSlots[27]), "@L@@b@@L@@N@Factored: ", al_fcard(noteSlots[27])), "3 Forms"));
+    cardRows := cat(cardRows, ui_row("Extremum, Domain & Range:", al_vcard(workSlots[36]), cat("@B@@L@", noteSlots[36], "@L@@b@@L@", workSlots[37]), "Bounds & Monot"));
+    cardRows := cat(cardRows, ui_row("Roots @S@(X-Ints)@S@ & Discriminant:", cat("X-Roots: ", al_vcard(workSlots[34]), "@L@@b@@L@@N@Y-Int: @Y@", ui_fmt_brace(workSlots[33])), cat("@B@@L@@N@@M@D = ", fmt_num(workSlots[35]), "  (", noteSlots[35], ")"), "Zeros & D"));
+    cardRows := cat(cardRows, ui_row("Focus @S@(h, k+p)@S@ & Directrix:", cat("Focus: @Y@", ui_fmt_brace(workSlots[29]), ui_pstr(workSlots[29])), cat("@B@@L@@N@Directrix: @F@", workSlots[30], "    (p = ", fmt_num(workSlots[28]), ",  ", noteSlots[28], ")"), "Conic Focus"));
+    cardRows := cat(cardRows, ui_row("Latus Rectum Endpoints:", al_pts_card(workSlots[31], "LR End "), "", "Focal Chord"));
+    cardRows := cat(cardRows, ui_row("Inverse Branches @S@(±√)@S@:", cat("+√ Inv: ", al_fcard(workSlots[38])), cat("@B@@L@@N@-√ Inv: ", al_fcard(noteSlots[38]), "@L@@b@"), "Restricted Inv"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. PARTITIONS, REFL & VECTORS", "", "", "SEGMENTS"));
+  cardRows := cat(cardRows, ui_row("Input Points @S@P@U@1@U@ & P@U@2@U@@S@:", al_pts_card(workSlots[1]), cat("@B@@L@@N@@M@Displacement v = ", ui_fmt_brace(workSlots[52]), "  |  Manhattan = ", fmt_num(workSlots[5])), "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Quarter & Trisection Points:", cat("1/4 & 3/4: @Y@", ui_fmt_brace({workSlots[40], workSlots[41]}), ui_pstr({workSlots[40], workSlots[41]})), cat("@B@@L@@N@1/3 & 2/3: @Y@", ui_fmt_brace({workSlots[42], workSlots[43]})), "Partitions"));
+  cardRows := cat(cardRows, ui_row("Reflections & Inverse @S@(y, x)@S@:", cat("P@U@1@U@↔P@U@2@U@: @Y@", ui_fmt_brace({workSlots[44], workSlots[45]}), "@L@@b@@L@@N@Across y=x: @Y@", ui_fmt_brace(workSlots[46])), cat("@b@@L@@N@X-Axis: @Y@", ui_fmt_brace(workSlots[47]), "@L@@b@@L@@N@Y-Axis: @Y@", ui_fmt_brace(workSlots[48]), "@L@@b@@L@@N@Origin: @Y@", ui_fmt_brace(workSlots[49])), "Symmetries"));
+  cardRows := cat(cardRows, ui_row("Unit Vector @S@u@S@ & Normal @S@n@S@:", cat("Unit u: ", al_vcard(workSlots[53])), cat("@B@@L@@N@Normal n: ", al_vcard(workSlots[54])), "u = v / ‖v‖"));
+  cardRows := cat(cardRows, ui_row("Dot, Cross & Bounding Box:", cat("P@U@1@U@·P@U@2@U@: ", al_vcard(workSlots[55]), ";;Det P@U@1@U@×P@U@2@U@: ", al_vcard(workSlots[56])), cat("@B@@L@@N@@M@Δ(O, P@U@1@U@, P@U@2@U@) Area = ", fmt_num(workSlots[57]), "  |  Box {A, P} = ", ui_fmt_brace(workSlots[58])), "Vector Area"));
+
+  cardRows := cat(cardRows, ui_row("#3. CIRCLES, BISECTOR & INVERSE", "", "", "GEOMETRY"));
+  cardRows := cat(cardRows, ui_row("Perpendicular Bisector of P@U@1@U@P@U@2@U@:", al_fcard(workSlots[16]), cat("@B@@L@@N@@M@Pt-Slope: ", noteSlots[16]), "Thru Midpoint"));
+  cardRows := cat(cardRows, ui_row("Inverse Line @S@f⁻¹(x)@S@:", al_fcard(workSlots[20]), cat("@B@@L@@N@@M@Inv Slope m⁻¹ = ", al_fmt(workSlots[19]), noteSlots[20]), "Line Inverse"));
+  cardRows := cat(cardRows, ui_row("Parametric & Intercept Forms:", cat("r(t): @F@", ui_fmt_brace(workSlots[8])), cat("@B@@L@@N@Intercept Eq: ", workSlots[21], "@L@@b@@L@@N@@M@Origin Dist = ", al_fmt(workSlots[22]), "@L@@b@@L@@N@Origin Foot: @Y@", ui_fmt_brace(workSlots[23]), ui_pstr(workSlots[23])), "Line Forms"));
+  cardRows := cat(cardRows, ui_row("Circles Centered at P@U@1@U@ & P@U@2@U@:", cat("Ctr P@U@1@U@: @F@", workSlots[60], ui_cstr((x - utilSlots[1])^2 + (y - utilSlots[2])^2 = utilSlots[11])), cat("@B@@L@@N@Ctr P@U@2@U@: @F@", workSlots[61], ui_cstr((x - utilSlots[3])^2 + (y - utilSlots[4])^2 = utilSlots[11])), "Radius = d"));
+
+  workSlots := 0; noteSlots := 0; utilSlots := 0;
+  purge(x); purge(y); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "LINE & CONIC SUITE", "1:MML", "2:PARB", "3:VEC", "4:CIRC", "al_fml");
+END;
+
+//=============================================================================
+//  3. Mode 2 - Parallel/Perp thru (x1, y1), AROC, Secant & Diff Quot (al_1pt)
+//     Zero Calculus - Pure Precalculus Parallel/Perp, AROC, Secant & DQ
+//=============================================================================
+al_1pt() :=
+BEGIN
+  local argValues, argCount, workSlots, utilSlots, cardRows, isLin;
+  local fullBan, topBan, symStr, negEx;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(h);
+
+  argValues := args;
+  argCount  := size(argValues);
+  workSlots := ui_zeros_list(46);
+  utilSlots := ui_zeros_list(8);
+
+  utilSlots[1] := ts_ex(argValues[2]);
+  utilSlots[2] := ts_ex(argValues[3]);
+  if argCount >= 4 then
+    workSlots[1] := al_parse_fn(argValues[4]);
+  else
+    workSlots[1] := x^2;
+  end;
+
+  isLin := 0;
+  if degree(workSlots[1], x) <= 1 then isLin := 1; end;
+
+  workSlots[4]  := al_eval_pt(workSlots[1], utilSlots[1]);
+  workSlots[5]  := al_eval_pt(workSlots[1], utilSlots[2]);
+  workSlots[6]  := ratnormal(utilSlots[2] - workSlots[4]);
+  if ts_is0(workSlots[6]) == 1 then
+    workSlots[7] := "VERIFIED    (Point Lies on Graph of f(x))";
+  else
+    workSlots[7] := cat("Off Graph    (Residual Δy = ", al_fmt(workSlots[6]), ")");
+  end;
+
+  // Difference Quotient [f(x + h) - f(x)] / h
+  workSlots[2] := normal((subst(workSlots[1], x = x + h) - workSlots[1]) / h);
+
+  // Interval AROC, Secant Line, Chord & Midpoint on [a, b]
+  workSlots[21] := ratnormal(utilSlots[2] - utilSlots[1]);
+  workSlots[22] := ratnormal(workSlots[5] - workSlots[4]);
+  workSlots[24] := ratnormal((utilSlots[1] + utilSlots[2]) / 2);
+  workSlots[25] := al_eval_pt(workSlots[1], workSlots[24]);
+  workSlots[26] := simplify(sqrt(ratnormal(workSlots[21]^2 + workSlots[22]^2)));
+  workSlots[27] := {workSlots[24], ratnormal((workSlots[4] + workSlots[5]) / 2)};
+
+  if ts_is0(workSlots[21]) == 0 then
+    workSlots[30] := ratnormal(workSlots[22] / workSlots[21]);
+    workSlots[31] := ratnormal(expand(workSlots[30] * (x - utilSlots[1]) + workSlots[4]));
+    workSlots[32] := al_std_line(workSlots[30], -1, workSlots[30] * utilSlots[1] - workSlots[4]);
+    workSlots[33] := al_pt_slope(utilSlots[1], workSlots[4], workSlots[30]);
+    workSlots[34] := al_atan(workSlots[30]);
+    if ts_is0(workSlots[30]) == 0 then
+      workSlots[35] := {{ratnormal(utilSlots[1] - workSlots[4] / workSlots[30]), 0}, {0, ratnormal(workSlots[4] - workSlots[30] * utilSlots[1])}};
+      workSlots[36] := ratnormal(expand((-1 / workSlots[30]) * (x - workSlots[27][1]) + workSlots[27][2]));
+    else
+      workSlots[35] := {"NONE", {0, workSlots[4]}};
+      workSlots[36] := (x = workSlots[27][1]);
+    end;
+  else
+    workSlots[30] := "Undef (a = b)";
+    workSlots[31] := "Undef (a = b)";
+    workSlots[32] := "Undef (a = b)";
+    workSlots[33] := "Undef (a = b)";
+    workSlots[34] := pi / 2;
+    workSlots[35] := {"NONE", "NONE"};
+    workSlots[36] := "NONE";
+  end;
+
+  // Parallel & Perpendicular Lines (when input is a Linear Function)
+  if isLin == 1 then
+    workSlots[8]  := ratnormal(subst(workSlots[1], x = 1) - subst(workSlots[1], x = 0));
+    workSlots[11] := ratnormal(expand(workSlots[8] * (x - utilSlots[1]) + utilSlots[2]));
+    workSlots[40] := al_std_line(workSlots[8], -1, workSlots[8] * utilSlots[1] - utilSlots[2]);
+    if ts_is0(workSlots[8]) == 0 then
+      workSlots[42] := {{ratnormal(utilSlots[1] - utilSlots[2] / workSlots[8]), 0}, {0, ratnormal(utilSlots[2] - workSlots[8] * utilSlots[1])}};
+      workSlots[13] := ratnormal(-1 / workSlots[8]);
+      workSlots[15] := ratnormal(expand(workSlots[13] * (x - utilSlots[1]) + utilSlots[2]));
+      workSlots[41] := al_std_line(workSlots[13], -1, workSlots[13] * utilSlots[1] - utilSlots[2]);
+      workSlots[43] := {{ratnormal(utilSlots[1] - utilSlots[2] / workSlots[13]), 0}, {0, ratnormal(utilSlots[2] - workSlots[13] * utilSlots[1])}};
+    else
+      workSlots[42] := {"NONE", {0, utilSlots[2]}};
+      workSlots[13] := "Undef";
+      workSlots[15] := (x = utilSlots[1]);
+      workSlots[41] := (x = utilSlots[1]);
+      workSlots[43] := {{utilSlots[1], 0}, "NONE"};
+    end;
+    fullBan := cat("{", al_flat(utilSlots[1]), ",", al_flat(utilSlots[2]), "} & y = ", al_flat(workSlots[1]));
+  else
+    fullBan := cat("[", al_flat(utilSlots[1]), ",", al_flat(utilSlots[2]), "] on ", al_flat(workSlots[1]));
+  end;
+
+  negEx := normal(subst(workSlots[1], x = -x));
+  if ts_is0(negEx - workSlots[1]) == 1 then
+    symStr := "Y-Axis Symmetry    (Even  f(-x) = f(x))";
+  else
+    if ts_is0(negEx + workSlots[1]) == 1 then
+      symStr := "Origin Symmetry    (Odd  f(-x) = -f(x))";
+    else
+      symStr := "No Symmetry    (Neither Even/Odd)";
+    end;
+  end;
+
+  topBan := fullBan;
+  if size(topBan) > 38 then
+    if isLin == 1 then topBan := "PAR / PERP LINE"; else topBan := "AROC & SECANT"; end;
+  end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Input:", cat("@F@", fullBan), "", "Input"));
+  end;
+
+  if isLin == 1 then
+    cardRows := cat(cardRows, ui_row(cat("1. Parallel Thru @S@{", fmt_num(utilSlots[1]), ", ", fmt_num(utilSlots[2]), "}@S@:"), cat("Slope-Int: ", al_fcard(workSlots[11])), cat("@B@@L@@N@Standard: ", al_fcard(workSlots[40]), "@L@@b@@L@@N@@M@m@U@par@U@ = ", al_fmt(workSlots[8]), "  |  ", al_pt_slope(utilSlots[1], utilSlots[2], workSlots[8]), "@L@@b@@L@@N@@M@Model:  y - y@U@1@U@ = m(x - x@U@1@U@)"), "m@U@par@U@ = m"));
+    cardRows := cat(cardRows, ui_row(cat("2. Perp Thru @S@{", fmt_num(utilSlots[1]), ", ", fmt_num(utilSlots[2]), "}@S@:"), cat("Slope-Int: ", al_fcard(workSlots[15])), cat("@B@@L@@N@Standard: ", al_fcard(workSlots[41]), "@L@@b@@L@@N@@M@m@U@perp@U@ = ", al_fmt(workSlots[13]), "@L@@b@@L@@N@@M@Model:  m@U@perp@U@ = -1/m"), "m@U@perp@U@ = -1/m"));
+    cardRows := cat(cardRows, ui_row(cat("3. AROC & Secant on @S@[", fmt_num(utilSlots[1]), ", ", fmt_num(utilSlots[2]), "]@S@:"), cat("AROC: ", al_vcard(workSlots[30])), cat("@B@@L@@N@Secant Line: ", al_fcard(workSlots[31]), "@L@@b@@L@@N@@M@AROC = @Q@", fmt_num(workSlots[22]), "@D@", fmt_num(workSlots[21]), "@Q@"), "AROC"));
+    cardRows := cat(cardRows, ui_row("4. Point-on-Line Check:", workSlots[7], cat("@B@@L@@N@Line Pt: @Y@", ui_fmt_brace({utilSlots[1], workSlots[4]}), ui_pstr({utilSlots[1], workSlots[4]})), "f(x@U@1@U@) vs y@U@1@U@"));
+  else
+    cardRows := cat(cardRows, ui_row(cat("1. Average Rate of Change @S@[", fmt_num(utilSlots[1]), ", ", fmt_num(utilSlots[2]), "]@S@:"), al_vcard(workSlots[30]), cat("@B@@L@@N@@M@AROC = @Q@", fmt_num(workSlots[22]), "@D@", fmt_num(workSlots[21]), "@Q@@L@@b@@L@@N@@M@Model:  AROC = [f(b) - f(a)] / (b - a)"), "AROC"));
+    cardRows := cat(cardRows, ui_row("2. Secant Line Equation:", cat("Slope-Int: ", al_fcard(workSlots[31])), cat("@B@@L@@N@Standard: ", al_fcard(workSlots[32]), "@L@@b@@L@@N@@M@Pt-Slope: ", workSlots[33]), "Secant Line"));
+    cardRows := cat(cardRows, ui_row("3. Difference Quotient:", al_fcard(workSlots[2]), "@B@@L@@N@@M@Model:  [f(x + h) - f(x)] / h  (h ≠ 0)", "Diff Quot"));
+    cardRows := cat(cardRows, ui_row("4. Secant Endpoints @S@{a, f(a)} & {b, f(b)}@S@:", al_pts_card({{utilSlots[1], workSlots[4]}, {utilSlots[2], workSlots[5]}}), cat("@B@@L@@N@@M@Δx = ", fmt_num(workSlots[21]), "  |  Δy = ", fmt_num(workSlots[22])), "Tap -> M1-M9"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. FUNCTION & DIFFERENCE QUOTIENT", "", "", "PRECALCULUS"));
+  cardRows := cat(cardRows, ui_row("Given Function @S@y = f(x)@S@:", al_fcard(workSlots[1]), cat("@B@@L@@N@Y-Intercept: @Y@", ui_fmt_brace({0, al_eval_pt(workSlots[1], 0)})), "Model"));
+  cardRows := cat(cardRows, ui_row("Difference Quotient @S@(h ≠ 0)@S@:", al_fcard(workSlots[2]), "@B@@L@@N@@M@Simplifies [f(x + h) - f(x)] / h", "Diff Quot"));
+  cardRows := cat(cardRows, ui_row("Symmetry Test:", symStr, "", "Parity"));
+
+  cardRows := cat(cardRows, ui_row("#2. INTERCEPTS & INCLINATION", "", "", "AXES"));
+  if isLin == 1 then
+    cardRows := cat(cardRows, ui_row("Parallel Line Intercepts:", cat("Par {X-Int, Y-Int}: @Y@", ui_fmt_brace(workSlots[42])), "", "Parallel"));
+    cardRows := cat(cardRows, ui_row("Perp Line Intercepts:", cat("Perp {X-Int, Y-Int}: @Y@", ui_fmt_brace(workSlots[43])), "", "Perp"));
+  else
+    cardRows := cat(cardRows, ui_row("Secant Line Intercepts:", cat("Sec {X-Int, Y-Int}: @Y@", ui_fmt_brace(workSlots[35])), "", "Secant"));
+    cardRows := cat(cardRows, ui_row("Point-on-Curve Check:", workSlots[7], cat("@B@@L@@N@Curve Pt: @Y@", ui_fmt_brace({utilSlots[1], workSlots[4]}), ui_pstr({utilSlots[1], workSlots[4]})), "f(x@U@1@U@) vs y@U@1@U@"));
+  end;
+  cardRows := cat(cardRows, ui_row("Secant Slope Angle @S@θ = tan⁻¹(m)@S@:", cat("Deg: @V@", al_deg(workSlots[34]), ";;Rad: ", al_vcard(workSlots[34])), "", "Inclination"));
+
+  cardRows := cat(cardRows, ui_row("#3. CHORD, MIDPOINT & BISECTOR", "", "", "INTERVAL"));
+  cardRows := cat(cardRows, ui_row("Interval Endpoints @S@{a, f(a)} & {b, f(b)}@S@:", al_pts_card({{utilSlots[1], workSlots[4]}, {utilSlots[2], workSlots[5]}}), cat("@B@@L@@N@@M@Δx = ", fmt_num(workSlots[21]), "  |  Δy = ", fmt_num(workSlots[22])), "Endpoints"));
+  cardRows := cat(cardRows, ui_row("Secant Chord Length & Midpoint:", cat("Chord d: ", al_vcard(workSlots[26])), cat("@B@@L@@N@Midpoint: @Y@", ui_fmt_brace(workSlots[27]), ui_pstr(workSlots[27]), "@L@@b@@L@@N@@M@Curve Midpoint f(x@U@m@U@) = ", fmt_num(workSlots[25])), "Chord"));
+  cardRows := cat(cardRows, ui_row("Chord Perpendicular Bisector:", al_fcard(workSlots[36]), "@B@@L@@N@@M@Perpendicular to secant through midpoint", "Bisector"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(y); purge(h);
+  approx_mode := 0;
+  return ui_out(cardRows, "PAR / PERP & AROC SUITE", "1:MML", "2:DQ", "3:INTS", "4:CHRD", "al_fml");
+END;
+
+//=============================================================================
+//  4. Mode 3 - 3-Pt Triangle Geometry, Piecewise Linear & Lagrange Fit (al_pts)
+//     Zero Calculus - Precalculus Turning Points & Difference Quotient Only
+//=============================================================================
+al_pts() :=
+BEGIN
+  local argValues, argCount, idxJ, idxK, ptCnt, workSlots;
+  local noteSlots, utilSlots, ptList, cardRows, segRows, olsPack;
+  local fullBan, topBan, tmpDeriv;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y); purge(h); purge(tvar);
+
+  argValues := args;
+  argCount  := size(argValues);
+  workSlots := ui_zeros_list(45);
+  noteSlots := ui_zeros_list(10);
+  utilSlots := ui_zeros_list(34);
+
+  ptList := al_norm_pts(argValues[2]);
+  ptCnt  := size(ptList);
+  if ptCnt < 2 then
+    workSlots := 0; noteSlots := 0; utilSlots := 0;
+    return ui_out("Error: Provide at least 2 coordinate pairs.", "PIECEWISE SUITE", "1:MML", "2:SEGS", "3:POLY", "4:REGR", "al_fml");
+  end;
+
+  workSlots[1] := {};
+  workSlots[2] := {};
+  for idxJ from 1 to ptCnt do
+    workSlots[1] := append(workSlots[1], ptList[idxJ][1]);
+    workSlots[2] := append(workSlots[2], ptList[idxJ][2]);
+  end;
+
+  if argCount >= 3 then utilSlots[31] := ts_ex(argValues[3]); else utilSlots[31] := workSlots[1][1]; end;
+  if argCount >= 4 then utilSlots[32] := ts_ex(argValues[4]); else utilSlots[32] := workSlots[2][1]; end;
+
+  workSlots[3] := {};
+  utilSlots[1] := 1;
+  utilSlots[2] := 1;
+  noteSlots[1] := "VERIFIED    (Passes VLT - Valid Function)";
+  noteSlots[2] := "VERIFIED    (Passes HLT - One-to-One)";
+
+  for idxJ from 1 to ptCnt do
+    workSlots[3] := append(workSlots[3], {workSlots[2][idxJ], workSlots[1][idxJ]});
+    for idxK from 1 to idxJ - 1 do
+      if ts_is0(workSlots[1][idxJ] - workSlots[1][idxK]) == 1 then
+        if ts_is0(workSlots[2][idxJ] - workSlots[2][idxK]) == 0 then
+          utilSlots[1] := 0;
+          noteSlots[1] := cat("FALSE    (Fails VLT at x = ", fmt_num(workSlots[1][idxJ]), ")");
+        end;
+      end;
+      if ts_is0(workSlots[2][idxJ] - workSlots[2][idxK]) == 1 then
+        if ts_is0(workSlots[1][idxJ] - workSlots[1][idxK]) == 0 then
+          utilSlots[2] := 0;
+          noteSlots[2] := cat("Non-Invertible    (Fails HLT at y = ", fmt_num(workSlots[2][idxJ]), ")");
+        end;
+      end;
+    end;
+  end;
+
+  workSlots[4] := al_min_max(workSlots[1]);
+  workSlots[5] := al_min_max(workSlots[2]);
+  if ts_is0(workSlots[1][ptCnt] - workSlots[1][1]) == 0 then
+    workSlots[6] := ratnormal((workSlots[2][ptCnt] - workSlots[2][1]) / (workSlots[1][ptCnt] - workSlots[1][1]));
+  else
+    workSlots[6] := "Undef";
+  end;
+
+  workSlots[7]  := {};
+  workSlots[8]  := {};
+  workSlots[9]  := 0;
+  workSlots[10] := {};
+  workSlots[11] := "Out of Domain";
+  workSlots[12] := "Out of Range";
+  segRows       := "";
+
+  for idxJ from 1 to ptCnt - 1 do
+    utilSlots[3]  := workSlots[1][idxJ];
+    utilSlots[4]  := workSlots[2][idxJ];
+    utilSlots[5]  := workSlots[1][idxJ + 1];
+    utilSlots[6]  := workSlots[2][idxJ + 1];
+    utilSlots[7]  := simplify(sqrt(ratnormal((utilSlots[5] - utilSlots[3])^2 + (utilSlots[6] - utilSlots[4])^2)));
+    workSlots[8]  := append(workSlots[8], utilSlots[7]);
+    workSlots[9]  := simplify(workSlots[9] + utilSlots[7]);
+    workSlots[10] := append(workSlots[10], {ratnormal((utilSlots[3] + utilSlots[5]) / 2), ratnormal((utilSlots[4] + utilSlots[6]) / 2)});
+
+    utilSlots[14] := al_min_max({utilSlots[3], utilSlots[5]});
+    utilSlots[15] := al_min_max({utilSlots[4], utilSlots[6]});
+
+    if ts_is0(utilSlots[5] - utilSlots[3]) == 0 then
+      utilSlots[8]  := ratnormal((utilSlots[6] - utilSlots[4]) / (utilSlots[5] - utilSlots[3]));
+      utilSlots[9]  := ratnormal(expand(utilSlots[8] * (x - utilSlots[3]) + utilSlots[4]));
+      workSlots[7]  := append(workSlots[7], utilSlots[8]);
+      utilSlots[11] := cat("On [", fmt_num(utilSlots[14][1]), "@,@", fmt_num(utilSlots[14][2]), "]:  ", al_pt_slope(utilSlots[3], utilSlots[4], utilSlots[8]));
+      if ts_is0(utilSlots[8]) == 0 then
+        utilSlots[12] := ratnormal(expand((x - utilSlots[4]) / utilSlots[8] + utilSlots[3]));
+        utilSlots[13] := cat("@B@@L@@N@Inv f⁻¹(x): ", al_fcard(utilSlots[12]), "@L@@b@@L@@N@@M@", utilSlots[11]);
+      else
+        utilSlots[13] := cat("@B@@L@@N@@M@Horizontal y = ", fmt_num(utilSlots[4]), "  |  ", utilSlots[11]);
+      end;
+      if ts_sgn(utilSlots[31] - utilSlots[14][1]) >= 0 then
+        if ts_sgn(utilSlots[14][2] - utilSlots[31]) >= 0 then
+          workSlots[11] := ratnormal(utilSlots[8] * (utilSlots[31] - utilSlots[3]) + utilSlots[4]);
+        end;
+      end;
+    else
+      utilSlots[9]  := (x = utilSlots[3]);
+      utilSlots[13] := cat("@B@@L@@N@@M@Vertical Segment x = ", fmt_num(utilSlots[3]));
+    end;
+
+    if ts_sgn(utilSlots[32] - utilSlots[15][1]) >= 0 then
+      if ts_sgn(utilSlots[15][2] - utilSlots[32]) >= 0 then
+        if ts_is0(utilSlots[6] - utilSlots[4]) == 0 then
+          workSlots[12] := ratnormal(utilSlots[3] + ((utilSlots[32] - utilSlots[4]) * (utilSlots[5] - utilSlots[3])) / (utilSlots[6] - utilSlots[4]));
+        else
+          workSlots[12] := utilSlots[3];
+        end;
+      end;
+    end;
+
+    segRows := cat(segRows, ui_row(cat("Segment ", fmt_num(idxJ), " @S@(P@U@", fmt_num(idxJ), "@U@ -> P@U@", fmt_num(idxJ + 1), "@U@)@S@:"), al_fcard(utilSlots[9]), utilSlots[13], cat("Len = ", al_fmt(utilSlots[7]))));
+  end;
+
+  if size(workSlots[7]) > 0 then
+    utilSlots[16] := al_min_max(workSlots[7]);
+    if ts_sgn(utilSlots[16][1]) == 1 then
+      workSlots[13] := "Strictly Increasing (All m > 0)";
+    else
+      if ts_sgn(utilSlots[16][2]) == -1 then
+        workSlots[13] := "Strictly Decreasing (All m < 0)";
+      else
+        workSlots[13] := "Non-Monotonic (Slopes Change Sign)";
+      end;
+    end;
+  else
+    workSlots[13] := "Vertical / Degenerate";
+  end;
+
+  // Lagrange Fitted Polynomial (Precalculus Turning Points & Difference Quotient)
+  if utilSlots[1] == 1 then
+    utilSlots[18] := []; utilSlots[19] := [];
+    for idxJ from 1 to ptCnt do
+      utilSlots[18] := append(utilSlots[18], workSlots[1][idxJ]);
+      utilSlots[19] := append(utilSlots[19], workSlots[2][idxJ]);
+    end;
+    workSlots[14] := normal(expand(lagrange(utilSlots[18], utilSlots[19])));
+    workSlots[17] := degree(workSlots[14], x);
+    workSlots[18] := normal((subst(workSlots[14], x = x + h) - workSlots[14]) / h);
+    tmpDeriv      := normal(diff(workSlots[14], x));
+    if has(numer(tmpDeriv), x) == 1 then
+      utilSlots[20] := ts_r6(ts_ex(solve(numer(tmpDeriv) = 0, x)));
+    else
+      utilSlots[20] := {};
+    end;
+    if size(utilSlots[20]) == 0 then
+      workSlots[21] := "NONE    (Linear / Monotonic)";
+    else
+      workSlots[21] := {};
+      for idxJ from 1 to size(utilSlots[20]) do
+        workSlots[21] := append(workSlots[21], {utilSlots[20][idxJ], al_eval_pt(workSlots[14], utilSlots[20][idxJ])});
+      end;
+      workSlots[21] := al_pts_card(workSlots[21], "Vertex ");
+    end;
+    workSlots[25] := al_eval_pt(workSlots[14], utilSlots[31]);
+  else
+    workSlots[14] := "NONE    (Fails VLT)";
+    workSlots[17] := 0;
+    workSlots[18] := "N/A";
+    workSlots[21] := "N/A";
+    workSlots[25] := "N/A";
+  end;
+
+  // Least-Squares Linear Regression
+  if ts_is0(workSlots[4][2] - workSlots[4][1]) == 0 then
+    olsPack       := al_ols_fit(workSlots[1], workSlots[2]);
+    workSlots[27] := ratnormal(olsPack[6] * x + olsPack[7]);
+    noteSlots[7]  := cat("r = ", al_fmt(ts_r6(evalf(olsPack[8]))), "  |  R^2 = ", al_fmt(olsPack[9]));
+  else
+    workSlots[27] := "NONE    (Vertical X)";
+    noteSlots[7]  := "N/A";
+  end;
+
+  cardRows := "";
+  // Promote 3-Point Triangle Geometry directly to Tab 1 when n == 3
+  if ptCnt == 3 then
+    utilSlots[21] := ratnormal((workSlots[1][2] - workSlots[1][1])^2 + (workSlots[2][2] - workSlots[2][1])^2);
+    utilSlots[22] := ratnormal((workSlots[1][3] - workSlots[1][2])^2 + (workSlots[2][3] - workSlots[2][2])^2);
+    utilSlots[23] := ratnormal((workSlots[1][3] - workSlots[1][1])^2 + (workSlots[2][3] - workSlots[2][1])^2);
+    workSlots[33] := {simplify(sqrt(utilSlots[21])), simplify(sqrt(utilSlots[22])), simplify(sqrt(utilSlots[23]))};
+    workSlots[34] := {utilSlots[21], utilSlots[22], utilSlots[23]};
+    workSlots[35] := simplify(workSlots[33][1] + workSlots[33][2] + workSlots[33][3]);
+    workSlots[36] := ratnormal(abs(workSlots[1][1]*(workSlots[2][2]-workSlots[2][3]) + workSlots[1][2]*(workSlots[2][3]-workSlots[2][1]) + workSlots[1][3]*(workSlots[2][1]-workSlots[2][2])) / 2);
+    workSlots[37] := {ratnormal((workSlots[1][1] + workSlots[1][2] + workSlots[1][3]) / 3), ratnormal((workSlots[2][1] + workSlots[2][2] + workSlots[2][3]) / 3)};
+
+    if ts_is0(workSlots[36]) == 1 then
+      workSlots[38] := "FALSE    (Collinear Points - Area = 0)";
+      workSlots[39] := "All 3 points lie on a single line";
+      noteSlots[8]  := "Collinear";
+    else
+      if ts_is0(utilSlots[21] + utilSlots[22] - utilSlots[23]) == 1 then
+        workSlots[38] := "VERIFIED    (Right Triangle at Vertex B)";
+        workSlots[39] := cat(fmt_num(utilSlots[21]), " + ", fmt_num(utilSlots[22]), " = ", fmt_num(utilSlots[23]), "  (Hyp AC = ", al_fmt(workSlots[33][3]), ")");
+      else
+        if ts_is0(utilSlots[21] + utilSlots[23] - utilSlots[22]) == 1 then
+          workSlots[38] := "VERIFIED    (Right Triangle at Vertex A)";
+          workSlots[39] := cat(fmt_num(utilSlots[21]), " + ", fmt_num(utilSlots[23]), " = ", fmt_num(utilSlots[22]), "  (Hyp BC = ", al_fmt(workSlots[33][2]), ")");
+        else
+          if ts_is0(utilSlots[22] + utilSlots[23] - utilSlots[21]) == 1 then
+            workSlots[38] := "VERIFIED    (Right Triangle at Vertex C)";
+            workSlots[39] := cat(fmt_num(utilSlots[22]), " + ", fmt_num(utilSlots[23]), " = ", fmt_num(utilSlots[21]), "  (Hyp AB = ", al_fmt(workSlots[33][1]), ")");
+          else
+            workSlots[38] := "Oblique Triangle    (a^2 + b^2 ≠ c^2)";
+            workSlots[39] := cat("Squared Sides d^2 = ", ui_fmt_brace(workSlots[34]));
+          end;
+        end;
+      end;
+      if ts_is0(utilSlots[21] - utilSlots[22]) == 1 and ts_is0(utilSlots[22] - utilSlots[23]) == 1 then
+        noteSlots[8] := "Equilateral";
+      else
+        if ts_is0(utilSlots[21] - utilSlots[22]) == 1 or ts_is0(utilSlots[22] - utilSlots[23]) == 1 or ts_is0(utilSlots[21] - utilSlots[23]) == 1 then
+          noteSlots[8] := "Isosceles";
+        else
+          noteSlots[8] := "Scalene";
+        end;
+      end;
+    end;
+
+    fullBan := cat("{", al_flat(workSlots[1][1]), ",", al_flat(workSlots[2][1]), "}, {", al_flat(workSlots[1][2]), ",", al_flat(workSlots[2][2]), "}, {", al_flat(workSlots[1][3]), ",", al_flat(workSlots[2][3]), "}");
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "3-PT TRIANGLE"; end;
+
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Vertices:", al_pts_card(ptList, "Vertex "), "", "Inputs"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Side Lengths @S@{d(A,B), d(B,C), d(A,C)}@S@:", al_vcard(workSlots[33]), cat("@B@@L@@N@@M@Squared d^2 = ", ui_fmt_brace(workSlots[34]), "@L@@b@@L@@N@@M@Model:  d = √((x@U@2@U@ - x@U@1@U@)^2 + (y@U@2@U@ - y@U@1@U@)^2)"), noteSlots[8]));
+    cardRows := cat(cardRows, ui_row("2. Right-Triangle Pythagorean Test:", workSlots[38], cat("@B@@L@@N@@M@", workSlots[39]), noteSlots[8]));
+    cardRows := cat(cardRows, ui_row("3. Exact Area @S@K@S@ & Perimeter @S@P@S@:", cat("Area K: ", al_vcard(workSlots[36]), ";;Perim P: ", al_vcard(workSlots[35])), cat("@B@@L@@N@Centroid G: @Y@", ui_fmt_brace(workSlots[37]), ui_pstr(workSlots[37])), "Area & Perim"));
+    cardRows := cat(cardRows, ui_row(cat("4. Piecewise Eval at @S@x@U@0@U@ = ", fmt_num(utilSlots[31]), "@S@:"), cat("f(x@U@0@U@): ", al_vcard(workSlots[11]), ";;f⁻¹(", fmt_num(utilSlots[32]), "): ", al_vcard(workSlots[12])), cat("@B@@L@D: [", fmt_num(workSlots[4][1]), "@,@", fmt_num(workSlots[4][2]), "];;R: [", fmt_num(workSlots[5][1]), "@,@", fmt_num(workSlots[5][2]), "]"), "Piecewise"));
+  else
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", cat("n = ", fmt_num(ptCnt), " POINTS")));
+    cardRows := cat(cardRows, ui_row(cat("1. Piecewise Eval at @S@x@U@0@U@ = ", fmt_num(utilSlots[31]), "@S@:"), cat("f(", fmt_num(utilSlots[31]), "): ", al_vcard(workSlots[11]), ";;f⁻¹(", fmt_num(utilSlots[32]), "): ", al_vcard(workSlots[12])), "", "Direct Lookup"));
+    cardRows := cat(cardRows, ui_row("2. Piecewise Domain & Range:", cat("D: [", fmt_num(workSlots[4][1]), "@,@", fmt_num(workSlots[4][2]), "]"), cat("@B@@L@@N@R: [", fmt_num(workSlots[5][1]), "@,@", fmt_num(workSlots[5][2]), "]"), "Span Bounds"));
+    cardRows := cat(cardRows, ui_row("3. Segment Slopes & Monotonicity:", al_vcard(workSlots[7]), cat("@B@@L@@N@@M@", workSlots[13], "  |  Overall AROC = ", al_fmt(workSlots[6])), "Slopes"));
+    cardRows := cat(cardRows, ui_row("4. Function VLT & 1-to-1 HLT:", noteSlots[1], cat("@B@@L@@N@", noteSlots[2]), "VLT / HLT"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. DYNAMIC PIECEWISE SEGMENTS", "", "", "BY INTERVAL"));
+  cardRows := cat(cardRows, segRows);
+  cardRows := cat(cardRows, ui_row("Segment Lengths & Total Path:", cat("Lengths: ", al_vcard(workSlots[8])), cat("@B@@L@@N@Total Length: ", al_vcard(workSlots[9])), "Path Length"));
+  cardRows := cat(cardRows, ui_row("Segment Midpoints:", al_pts_card(workSlots[10], "Mid "), "", "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#2. FITTED LAGRANGE POLYNOMIAL", "", "", "EXACT FIT"));
+  cardRows := cat(cardRows, ui_row("Interpolating Polynomial @S@f(x)@S@:", al_fcard(workSlots[14]), cat("@B@@L@@N@Eval f(", fmt_num(utilSlots[31]), "): ", al_vcard(workSlots[25]), "@L@@b@@L@@N@@M@Degree = ", fmt_num(workSlots[17])), "Lagrange Poly"));
+  cardRows := cat(cardRows, ui_row("Turning Points / Vertex:", workSlots[21], "", "Extrema"));
+  cardRows := cat(cardRows, ui_row("Difference Quotient @S@(h ≠ 0)@S@:", al_fcard(workSlots[18]), "@B@@L@@N@@M@Model:  [f(x + h) - f(x)] / h", "Diff Quot"));
+
+  cardRows := cat(cardRows, ui_row("#3. INVERSE POINTS & REGRESSION", "", "", "BEST-FIT LINE"));
+  cardRows := cat(cardRows, ui_row("Input Points @S@{x, y}@S@:", al_pts_card(ptList), "", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Inverse Points @S@{y, x}@S@:", al_pts_card(workSlots[3], "Inv Pt "), "", "Swapped Coords"));
+  cardRows := cat(cardRows, ui_row("Least-Squares Line @S@f@U@lin@U@(x)@S@:", al_fcard(workSlots[27]), cat("@B@@L@@N@@M@", noteSlots[7]), "Linear Fit"));
+
+  workSlots := 0; noteSlots := 0; utilSlots := 0; ptList := 0;
+  purge(x); purge(y); purge(h); purge(tvar);
+  approx_mode := 0;
+  return ui_out(cardRows, "PIECEWISE & TRI SUITE", "1:MML", "2:SEGS", "3:POLY", "4:REGR", "al_fml");
+END;
+
+//=============================================================================
+//  5. Mode 4 - Circle Completing-the-Square & 2-Var Symmetry Suite (al_circle)
+//=============================================================================
+al_circle() :=
+BEGIN
+  local argValues, argCount, eqExpr, workSlots, utilSlots, cardRows;
+  local opHead, diamStr, fullBan, topBan, xPts, yPts;
+  local idxJ;
+
+  approx_mode := 0;
+  purge(x); purge(y);
+
+  argValues := args;
+  argCount  := size(argValues);
+  workSlots := ui_zeros_list(25);
+  utilSlots := ui_zeros_list(10);
+
+  if argCount >= 4 then
+    workSlots[1] := ratnormal(ts_ex(argValues[2]));
+    workSlots[2] := ratnormal(ts_ex(argValues[3]));
+    workSlots[3] := ratnormal(ts_ex(argValues[4]));
+    workSlots[4] := ratnormal(workSlots[3]^2);
+    workSlots[5] := ratnormal(-2 * workSlots[1]);
+    workSlots[6] := ratnormal(-2 * workSlots[2]);
+    workSlots[7] := ratnormal(workSlots[1]^2 + workSlots[2]^2 - workSlots[4]);
+    eqExpr       := x^2 + y^2 + workSlots[5] * x + workSlots[6] * y + workSlots[7];
+    fullBan      := cat("Ctr {", al_flat(workSlots[1]), ",", al_flat(workSlots[2]), "}, r = ", al_flat(workSlots[3]));
+  else
+    eqExpr := ts_ex(argValues[2]);
+    if type(eqExpr) == DOM_SYMBOLIC then
+      opHead := cat("", part(eqExpr, 0));
+      if opHead == "=" or opHead == "==" then
+        eqExpr := normal(expand(left(eqExpr) - right(eqExpr)));
+      else
+        eqExpr := normal(expand(eqExpr));
+      end;
+    else
+      eqExpr := normal(expand(eqExpr));
+    end;
+
+    utilSlots[1] := ratnormal(subst(diff(eqExpr, x, 2), [x = 0, y = 0]) / 2);
+    utilSlots[2] := ratnormal(subst(diff(eqExpr, y, 2), [x = 0, y = 0]) / 2);
+
+    // Non-Circle 2-Variable Relation Intercepts & 3 Symmetry Tests (Full 4-Tab)
+    if ts_is0(utilSlots[1] - utilSlots[2]) == 0 or ts_is0(utilSlots[1]) == 1 or ts_is0(coeff(coeff(eqExpr, x, 1), y, 1)) == 0 then
+      workSlots[10] := ts_r6(ts_ex(solve(subst(eqExpr, y = 0) = 0, x)));
+      workSlots[11] := ts_r6(ts_ex(solve(subst(eqExpr, x = 0) = 0, y)));
+      xPts := {}; yPts := {};
+      if type(workSlots[10]) != DOM_LIST then
+        workSlots[10] := "NONE";
+      else
+        if size(workSlots[10]) == 0 then
+          workSlots[10] := "NONE";
+        else
+          for idxJ from 1 to size(workSlots[10]) do
+            xPts := append(xPts, {workSlots[10][idxJ], 0});
+          end;
+        end;
+      end;
+      if type(workSlots[11]) != DOM_LIST then
+        workSlots[11] := "NONE";
+      else
+        if size(workSlots[11]) == 0 then
+          workSlots[11] := "NONE";
+        else
+          for idxJ from 1 to size(workSlots[11]) do
+            yPts := append(yPts, {0, workSlots[11][idxJ]});
+          end;
+        end;
+      end;
+
+      if ts_is0(normal(expand(subst(eqExpr, y = -y) - eqExpr))) == 1 or ts_is0(normal(expand(subst(eqExpr, y = -y) + eqExpr))) == 1 then
+        workSlots[12] := "VERIFIED    (Symmetric About X-Axis)";
+      else
+        workSlots[12] := "No Symmetry    (Fails y -> -y Test)";
+      end;
+      if ts_is0(normal(expand(subst(eqExpr, x = -x) - eqExpr))) == 1 or ts_is0(normal(expand(subst(eqExpr, x = -x) + eqExpr))) == 1 then
+        workSlots[13] := "Y-Axis Symmetry    (Passes x -> -x Test)";
+      else
+        workSlots[13] := "No Symmetry    (Fails x -> -x Test)";
+      end;
+      if ts_is0(normal(expand(subst(subst(eqExpr, x = -x), y = -y) - eqExpr))) == 1 or ts_is0(normal(expand(subst(subst(eqExpr, x = -x), y = -y) + eqExpr))) == 1 then
+        workSlots[14] := "Origin Symmetry    (Passes (-x, -y) Test)";
+      else
+        workSlots[14] := "No Symmetry    (Fails (-x, -y) Test)";
+      end;
+
+      fullBan := cat(al_flat(eqExpr), " = 0");
+      topBan  := fullBan;
+      if size(topBan) > 38 then topBan := "2-VAR RELATION"; end;
+
+      cardRows := "";
+      cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+      if size(fullBan) > 38 then
+        cardRows := cat(cardRows, ui_row("0. Given Relation:", al_fcard(eqExpr = 0), "", "F(x, y) = 0"));
+      end;
+      cardRows := cat(cardRows, ui_row("1. X & Y Axis Intercepts:", cat("X-Ints (y=0): ", al_vcard(workSlots[10])), cat("@B@@L@@N@Y-Ints (x=0): ", al_vcard(workSlots[11])), "Axes Crossings"));
+      cardRows := cat(cardRows, ui_row("2. X-Axis Symmetry @S@(y -> -y)@S@:", workSlots[12], "", "X-Axis Test"));
+      cardRows := cat(cardRows, ui_row("3. Y-Axis Symmetry @S@(x -> -x)@S@:", workSlots[13], "", "Y-Axis Test"));
+      cardRows := cat(cardRows, ui_row("4. Origin Symmetry @S@(-x, -y)@S@:", workSlots[14], "", "Origin Test"));
+
+      cardRows := cat(cardRows, ui_row("#1. SOLVED EXPLICIT BRANCHES", "", "", "ISOLATE y / x"));
+      cardRows := cat(cardRows, ui_row("Zeroed Relation @S@F(x, y) = 0@S@:", al_fcard(eqExpr = 0), cat("@B@@L@@N@Solved for y: ", al_vcard(ts_ex(solve(eqExpr = 0, y)))), "Explicit y"));
+      cardRows := cat(cardRows, ui_row("Solved for x:", al_vcard(ts_ex(solve(eqExpr = 0, x))), "", "Explicit x"));
+
+      cardRows := cat(cardRows, ui_row("#2. INTERCEPT COORDINATES", "", "", "TAP -> M1-M9"));
+      cardRows := cat(cardRows, ui_row("X-Intercept Points @S@(x, 0)@S@:", al_pts_card(xPts, "X-Int "), "", "y = 0"));
+      cardRows := cat(cardRows, ui_row("Y-Intercept Points @S@(0, y)@S@:", al_pts_card(yPts, "Y-Int "), "", "x = 0"));
+
+      cardRows := cat(cardRows, ui_row("#3. SYMMETRY TEST RULES", "", "", "REFERENCE"));
+      cardRows := cat(cardRows, ui_row("Algebraic Symmetry Tests:", "@M@X-Axis: Replace y with -y -> equivalent eq", "@B@@L@@N@@M@Y-Axis: Replace x with -x -> equivalent eq@L@@b@@L@@N@@M@Origin: Replace (x, y) with (-x, -y)", "3 Tests"));
+
+      workSlots := 0; utilSlots := 0; purge(x); purge(y);
+      return ui_out(cardRows, "2-VAR SYMMETRY SUITE", "1:MML", "2:SOLV", "3:PTS", "4:RULE", "al_fml");
+    end;
+
+    eqExpr       := ratnormal(expand(eqExpr / utilSlots[1]));
+    workSlots[7] := ratnormal(subst(eqExpr, [x = 0, y = 0]));
+    workSlots[5] := ratnormal(subst(diff(eqExpr, x), [x = 0, y = 0]));
+    workSlots[6] := ratnormal(subst(diff(eqExpr, y), [x = 0, y = 0]));
+    workSlots[1] := ratnormal(-workSlots[5] / 2);
+    workSlots[2] := ratnormal(-workSlots[6] / 2);
+    workSlots[4] := ratnormal(workSlots[1]^2 + workSlots[2]^2 - workSlots[7]);
+    if ts_sgn(workSlots[4]) >= 0 then
+      workSlots[3] := simplify(sqrt(workSlots[4]));
+    else
+      workSlots[3] := "NONE    (r^2 < 0 - Imaginary Locus)";
+    end;
+    fullBan := cat(al_flat(eqExpr), " = 0");
+  end;
+
+  utilSlots[3] := ratnormal((workSlots[5] / 2)^2);
+  utilSlots[4] := ratnormal((workSlots[6] / 2)^2);
+  workSlots[8] := cat(al_sq_str("x", workSlots[1]), " + ", al_sq_str("y", workSlots[2]), " = ", fmt_num(workSlots[4]));
+  workSlots[9] := (expand(x^2 + y^2 + workSlots[5] * x + workSlots[6] * y + workSlots[7]) = 0);
+
+  workSlots[10] := ts_r6(ts_ex(solve(subst(eqExpr, y = 0) = 0, x)));
+  workSlots[11] := ts_r6(ts_ex(solve(subst(eqExpr, x = 0) = 0, y)));
+  if type(workSlots[10]) != DOM_LIST then workSlots[10] := "NONE";
+  else if size(workSlots[10]) == 0 then workSlots[10] := "NONE"; end; end;
+  if type(workSlots[11]) != DOM_LIST then workSlots[11] := "NONE";
+  else if size(workSlots[11]) == 0 then workSlots[11] := "NONE"; end; end;
+
+  if ts_is0(workSlots[2]) == 1 then workSlots[12] := "VERIFIED    (k = 0 on X-Axis)"; else workSlots[12] := "No Symmetry    (k ≠ 0)"; end;
+  if ts_is0(workSlots[1]) == 1 then workSlots[13] := "Y-Axis Symmetry    (h = 0)"; else workSlots[13] := "No Symmetry    (h ≠ 0)"; end;
+  if ts_is0(workSlots[1]) == 1 and ts_is0(workSlots[2]) == 1 then workSlots[14] := "Origin Symmetry    (Centered at {0, 0})"; else workSlots[14] := "No Symmetry    ({h, k} ≠ {0, 0})"; end;
+
+  if ts_sgn(workSlots[4]) == 1 then
+    diamStr       := al_fmt(simplify(2 * workSlots[3]));
+    workSlots[15] := {{ratnormal(workSlots[1] - workSlots[3]), workSlots[2]}, {ratnormal(workSlots[1] + workSlots[3]), workSlots[2]}, {workSlots[1], ratnormal(workSlots[2] - workSlots[3])}, {workSlots[1], ratnormal(workSlots[2] + workSlots[3])}};
+    workSlots[17] := cat("D: [", al_fmt(ratnormal(workSlots[1] - workSlots[3])), "@,@", al_fmt(ratnormal(workSlots[1] + workSlots[3])), "]");
+    workSlots[16] := cat("R: [", al_fmt(ratnormal(workSlots[2] - workSlots[3])), "@,@", al_fmt(ratnormal(workSlots[2] + workSlots[3])), "]");
+    workSlots[18] := {simplify(2 * pi * workSlots[3]), simplify(pi * workSlots[4])};
+  else
+    if ts_is0(workSlots[4]) == 1 then diamStr := "0"; else diamStr := "NONE"; end;
+    workSlots[15] := {};
+    workSlots[17] := "Degenerate / Imaginary";
+    workSlots[16] := "Degenerate / Imaginary";
+    workSlots[18] := {0, 0};
+  end;
+
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "CIRCLE EQUATION"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Circle:", al_fcard(workSlots[9]), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Standard Form of Circle:", cat("@F@", workSlots[8], ui_cstr((x - workSlots[1])^2 + (y - workSlots[2])^2 = workSlots[4])), "@B@@L@@N@@M@Model:  (x - h)^2 + (y - k)^2 = r^2", "Standard Form"));
+  cardRows := cat(cardRows, ui_row("2. Center @S@(h, k)@S@ & Radius @S@r@S@:", cat("Center: @Y@", ui_fmt_brace({workSlots[1], workSlots[2]}), ui_pstr({workSlots[1], workSlots[2]}), ";;Radius r: ", al_vcard(workSlots[3])), cat("@B@@L@@N@@M@r^2 = ", fmt_num(workSlots[4]), "  |  Diameter d = ", diamStr), "Center & r"));
+  cardRows := cat(cardRows, ui_row("3. X & Y Intercepts:", cat("X-Ints (y=0): ", al_vcard(workSlots[10])), cat("@B@@L@@N@Y-Ints (x=0): ", al_vcard(workSlots[11])), "Axes Crossings"));
+  cardRows := cat(cardRows, ui_row("4. General Form @S@x^2 + y^2 + ax + by + c = 0@S@:", al_fcard(workSlots[9]), cat("@B@@L@@N@@M@Coeffs {a, b, c} = ", ui_fmt_brace({workSlots[5], workSlots[6], workSlots[7]})), "General Form"));
+
+  cardRows := cat(cardRows, ui_row("#1. COMPLETING THE SQUARE STEPS", "", "", "STEP-BY-STEP"));
+  cardRows := cat(cardRows, ui_row("Step 1 @S@(Group x & y, Move c)@S@:", cat("@F@(x^2 + (", fmt_num(workSlots[5]), ")x) + (y^2 + (", fmt_num(workSlots[6]), ")y) = ", fmt_num(-workSlots[7])), "@B@@L@@N@@M@Divide through by leading coefficient if ≠ 1", "Group Terms"));
+  cardRows := cat(cardRows, ui_row("Step 2 @S@(Add (a/2)^2 & (b/2)^2)@S@:", cat("Add to Both Sides: ", al_vcard({utilSlots[3], utilSlots[4]})), cat("@B@@L@@N@@M@RHS = ", fmt_num(-workSlots[7]), " + ", fmt_num(utilSlots[3]), " + ", fmt_num(utilSlots[4]), " = ", fmt_num(workSlots[4])), "Half-Coeff Sq"));
+
+  cardRows := cat(cardRows, ui_row("#2. 4 CARDINAL GRAPHING POINTS", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Left, Right, Bottom & Top @S@(h±r, k±r)@S@:", al_pts_card(workSlots[15]), "@B@@L@@N@@M@Plot Center {h, k} and step ±r horizontally & vertically", "4 Graph Pts"));
+
+  cardRows := cat(cardRows, ui_row("#3. DOMAIN, AREA & SYMMETRY", "", "", "PROPERTIES"));
+  cardRows := cat(cardRows, ui_row("Domain & Range:", workSlots[17], cat("@B@@L@@N@", workSlots[16]), "Circle Bounds"));
+  cardRows := cat(cardRows, ui_row("Circumference @S@2πr@S@ & Area @S@πr^2@S@:", cat("Circumference: ", al_vcard(workSlots[18][1]), ";;Area: ", al_vcard(workSlots[18][2])), "", "2πr & πr^2"));
+  cardRows := cat(cardRows, ui_row("Symmetry Tests:", cat("X-Axis: ", workSlots[12]), cat("@B@@L@@N@Y-Axis: ", workSlots[13], "@L@@b@@L@@N@Origin: ", workSlots[14]), "Symmetry"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(y);
+  approx_mode := 0;
+  return ui_out(cardRows, "CIRCLE SUITE", "1:MML", "2:STEPS", "3:4PTS", "4:AREA", "al_fml");
+END;
+
+//=============================================================================
+//  6. Mode 5 - Full 4-Tab System of 2 Linear Equations Suite (al_sys2)
+//=============================================================================
+al_sys2() :=
+BEGIN
+  local argValues, fnOne, fnTwo, mOne, bOne, mTwo;
+  local bTwo, stdOne, stdTwo, aOne, cOne, aTwo;
+  local cTwo, yCOne, yCTwo, detD, detX, detY;
+  local xSol, ySol, cardRows, relStr, angRad, xInt1;
+  local xInt2, fullBan, topBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y);
+  argValues := args;
+
+  fnOne := al_parse_fn(argValues[2]);
+  fnTwo := al_parse_fn(argValues[3]);
+
+  bOne := ratnormal(subst(fnOne, x = 0));
+  mOne := ratnormal(subst(fnOne, x = 1) - bOne);
+  bTwo := ratnormal(subst(fnTwo, x = 0));
+  mTwo := ratnormal(subst(fnTwo, x = 1) - bTwo);
+
+  stdOne := al_std_line(-mOne, 1, bOne);
+  stdTwo := al_std_line(-mTwo, 1, bTwo);
+  aOne   := ratnormal(subst(left(stdOne), [x = 1, y = 0]));
+  yCOne  := ratnormal(subst(left(stdOne), [x = 0, y = 1]));
+  cOne   := ratnormal(right(stdOne));
+  aTwo   := ratnormal(subst(left(stdTwo), [x = 1, y = 0]));
+  yCTwo  := ratnormal(subst(left(stdTwo), [x = 0, y = 1]));
+  cTwo   := ratnormal(right(stdTwo));
+
+  detD := ratnormal(aOne * yCTwo - aTwo * yCOne);
+  detX := ratnormal(cOne * yCTwo - cTwo * yCOne);
+  detY := ratnormal(aOne * cTwo - aTwo * cOne);
+
+  if ts_is0(mOne) == 0 then xInt1 := {ratnormal(-bOne / mOne), 0}; else xInt1 := "NONE"; end;
+  if ts_is0(mTwo) == 0 then xInt2 := {ratnormal(-bTwo / mTwo), 0}; else xInt2 := "NONE"; end;
+
+  if ts_is0(detD) == 0 then
+    xSol := ratnormal(detX / detD);
+    ySol := ratnormal(detY / detD);
+    if ts_is0(mOne * mTwo + 1) == 1 then
+      relStr := "Perpendicular    (m@U@1@U@ · m@U@2@U@ = -1)";
+      angRad := pi / 2;
+    else
+      relStr := "Intersecting    (m@U@1@U@ ≠ m@U@2@U@)";
+      angRad := al_atan(abs(ratnormal((mTwo - mOne) / (1 + mOne * mTwo))));
+    end;
+  else
+    angRad := 0;
+    if ts_is0(detX) == 1 and ts_is0(detY) == 1 then
+      relStr := "Coincident    (Same Line, Infinite Solutions)";
+    else
+      relStr := "Parallel Distinct    (m@U@1@U@ = m@U@2@U@, b@U@1@U@ ≠ b@U@2@U@)";
+    end;
+  end;
+
+  fullBan := cat(al_flat(stdOne), "  |  ", al_flat(stdTwo));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "2-LINE SYSTEM"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given System:", cat("Eq 1: ", al_fcard(stdOne)), cat("@B@@L@@N@Eq 2: ", al_fcard(stdTwo)), "System"));
+  end;
+  if ts_is0(detD) == 0 then
+    cardRows := cat(cardRows, ui_row("1. Unique Intersection @S@(x, y)@S@:", al_pts_card({{xSol, ySol}}), cat("@B@@L@x = @V@", fmt_num(xSol), ";;y = @V@", fmt_num(ySol), "@L@@b@@L@@N@@M@Model:  A@U@1@U@x + B@U@1@U@y = C@U@1@U@  |  A@U@2@U@x + B@U@2@U@y = C@U@2@U@"), "Consistent"));
+  else
+    if ts_is0(detX) == 1 and ts_is0(detY) == 1 then
+      cardRows := cat(cardRows, ui_row("1. System Verdict:", "VERIFIED    (Infinite Solutions - Coincident Lines)", cat("@B@@L@@N@Solution Set: @F@{(x, y) | y = ", al_fmt(fnOne), "}"), "Dependent"));
+    else
+      cardRows := cat(cardRows, ui_row("1. System Verdict:", "NONE    (No Solution - Parallel Distinct Lines)", "@B@@L@@N@@M@Equal Slopes m@U@1@U@ = m@U@2@U@ with Different Y-Intercepts", "Inconsistent"));
+    end;
+  end;
+  cardRows := cat(cardRows, ui_row("2. Slope-Intercept Forms:", cat("Line 1: @F@y = ", al_fmt(fnOne), ui_cstr(y = fnOne)), cat("@B@@L@@N@Line 2: @F@y = ", al_fmt(fnTwo), ui_cstr(y = fnTwo)), "y = mx + b"));
+
+  cardRows := cat(cardRows, ui_row("#1. SLOPES, ANGLE & INTERCEPTS", "", "", "GEOMETRY"));
+  cardRows := cat(cardRows, ui_row("Line Slopes & Relationship:", cat("m@U@1@U@: ", al_vcard(mOne), ";;m@U@2@U@: ", al_vcard(mTwo)), cat("@B@@L@@N@", relStr, "@L@@b@@L@@N@@M@Acute Angle θ = ", al_fmt(angRad), " (", al_deg(angRad), ")"), "m@U@1@U@ vs m@U@2@U@"));
+  if type(xInt1) == DOM_LIST then
+    cardRows := cat(cardRows, ui_row("Line 1 Intercepts:", cat("X-Int: @Y@", ui_fmt_brace(xInt1), ";;Y-Int: @Y@", ui_fmt_brace({0, bOne})), "", "Line 1"));
+  else
+    cardRows := cat(cardRows, ui_row("Line 1 Intercepts:", cat("X-Int: NONE;;Y-Int: @Y@", ui_fmt_brace({0, bOne})), "", "Line 1"));
+  end;
+  if type(xInt2) == DOM_LIST then
+    cardRows := cat(cardRows, ui_row("Line 2 Intercepts:", cat("X-Int: @Y@", ui_fmt_brace(xInt2), ";;Y-Int: @Y@", ui_fmt_brace({0, bTwo})), "", "Line 2"));
+  else
+    cardRows := cat(cardRows, ui_row("Line 2 Intercepts:", cat("X-Int: NONE;;Y-Int: @Y@", ui_fmt_brace({0, bTwo})), "", "Line 2"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. STANDARD FORM & CRAMER", "", "", "DETERMINANTS"));
+  cardRows := cat(cardRows, ui_row("Canonical Standard Forms:", cat("Eq 1: ", al_fcard(stdOne)), cat("@B@@L@@N@Eq 2: ", al_fcard(stdTwo)), "Ax + By = C"));
+  cardRows := cat(cardRows, ui_row("Cramer Determinants @S@{D, D@U@x@U@, D@U@y@U@}@S@:", cat("D: ", al_vcard(detD), ";;D@U@x@U@: ", al_vcard(detX), ";;D@U@y@U@: ", al_vcard(detY)), "@B@@L@@N@@M@x = @Q@D@U@x@U@@D@D@Q@  |  y = @Q@D@U@y@U@@D@D@Q@", "Cramer Rule"));
+
+  cardRows := cat(cardRows, ui_row("#3. SUBSTITUTION VERIFICATION", "", "", "CHECK"));
+  if ts_is0(detD) == 0 then
+    cardRows := cat(cardRows, ui_row("Plug Into Both Lines:", cat("Eq 1: @V@", fmt_num(ratnormal(aOne * xSol + yCOne * ySol)), " = ", fmt_num(cOne), ";;Eq 2: @V@", fmt_num(ratnormal(aTwo * xSol + yCTwo * ySol)), " = ", fmt_num(cTwo)), "@B@@L@@N@VERIFIED    (Both Equations Satisfied)", "LHS = RHS"));
+  else
+    cardRows := cat(cardRows, ui_row("System Consistency Check:", relStr, "", "D = 0"));
+  end;
+
+  purge(x); purge(y);
+  approx_mode := 0;
+  return ui_out(cardRows, "2-LINE SYSTEM SUITE", "1:MML", "2:SLOP", "3:CRAM", "4:VERF", "al_fml");
+END;
+
+//=============================================================================
+//  7. Master Entry Point (a1Solve_Line)
+//=============================================================================
+a1Solve_Line() :=
+BEGIN
+  local argValues, argCount, eqEx, sConst, aCoef, bCoef;
+  local fnIn, cardRows, tagStr, opHead, isSys2;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML LINES, PARABOLAS & PAR/PERP", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Two Points / Vertex Parab:", "@F@a1Solve_Line(1, 2, 5, 10)", "@B@@L@@N@@M@Or ({1, 2}, {5, 10}) -> y=mx+b, Ax+By=C, d, M & Parab!", "2-Pt Line"));
+    cardRows := cat(cardRows, ui_row("2. Point + Slope m:", "@F@a1Solve_Line(-2, 5, 3)", "@B@@L@@N@@M@Or ({-2, 5}, 3) -> Slope-Intercept, Standard & Ints!", "Point-Slope"));
+    cardRows := cat(cardRows, ui_row("3. Line Equation:", "@F@a1Solve_Line('2*x + 8*y = 8')", "@B@@L@@N@@M@Solves y = mx + b, Slope m, Perp -1/m & Intercepts!", "Ax + By = C"));
+    cardRows := cat(cardRows, ui_row("4. Parallel / Perp & AROC:", "@F@a1Solve_Line(-4, 3, '2*x + 4*y = 8')", "@B@@L@@N@@M@Parallel, Perp thru (-4, 3) + AROC, Secant & Diff Quot!", "Par/Perp/AROC"));
+
+    cardRows := cat(cardRows, ui_row("#1. TRIANGLES, PIECEWISE & CIRCLES", "", "", "GEOMETRY"));
+    cardRows := cat(cardRows, ui_row("5. 3-Pt Right-Tri & Area:", "@F@a1Solve_Line({{-2,1}, {2,3}, {3,1}})", "@B@@L@@N@@M@Sides, Pythagorean Right-Tri Check, Area & Perimeter!", "3-Pt Tri"));
+    cardRows := cat(cardRows, ui_row("6. Piecewise & Lagrange:", "@F@a1Solve_Line({{-5,-5},{-3,0},{0,2},{2,4}}, 2, 0)", "@B@@L@@N@@M@Eval f(x@U@0@U@), f⁻¹(y@U@0@U@), Domain/Range, Segments & Poly!", "Piecewise"));
+    cardRows := cat(cardRows, ui_row("7. Circle & Completing Sq:", "@F@a1Solve_Line('x^2+y^2+2*x+6*y+8=0')", "@B@@L@@N@@M@Or (h, k, r, 'c') -> Standard Form, {h, k}, r & 4 Pts!", "Circle"));
+    cardRows := cat(cardRows, ui_row("8. 2-Var Symmetry & 2-Line:", "@F@a1Solve_Line('2*x+3*y=7', 'x-y=1')", "@B@@L@@N@@M@Or a1Solve_Line('x = y^2') for X/Y/Origin Symmetry!", "Sys & Sym"));
+
+    cardRows := cat(cardRows, ui_row("#2. INPUT CONVENTIONS", "", "", "SYNTAX"));
+    cardRows := cat(cardRows, ui_row("{} Lists or [] Brackets:", "@V@Both {{x1, y1}, {x2, y2}} and [[x1, y1], [x2, y2]] work!", "", "Flexible Input"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Pink / Yellow:", "@F@Pink = Copy CAS Formula  |  Yellow = Save M1-M9 Pts", "", "Touch Actions"));
+    return ui_out(cardRows, "LINES & CONICS HELP", "1:LINES", "2:GEOM", "3:CONV", "4:TIPS", "al_fml");
+  end;
+
+  tagStr := cat("", argValues[2]);
+  if tagStr == "test" or tagStr == "TEST" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "LINES SUITE", "1:MML;;2:PARB;;3:VEC;;4:CIRC", "al_fml");
+  end;
+
+  // Mode 4A - Circle from (h, k, r, c) or ({h, k}, r, c)
+  if argCount == 5 then
+    if inString(cat("", argValues[5]), "c") > 0 or inString(cat("", argValues[5]), "C") > 0 then
+      return al_circle(argValues[2], argValues[3], argValues[4]);
+    end;
+  end;
+  if argCount == 4 then
+    if type(argValues[2]) == DOM_LIST then
+      if size(argValues[2]) == 2 then
+        if inString(cat("", argValues[4]), "c") > 0 or inString(cat("", argValues[4]), "C") > 0 then
+          return al_circle(argValues[2][1], argValues[2][2], argValues[3]);
+        end;
+      end;
+    end;
+  end;
+
+  // Mode 3A - 3 Separate Point Lists ({x1,y1}, {x2,y2}, {x3,y3})
+  if argCount == 4 then
+    if type(argValues[2]) == DOM_LIST then
+      if type(argValues[3]) == DOM_LIST then
+        if type(argValues[4]) == DOM_LIST then
+          return al_pts({argValues[2], argValues[3], argValues[4]});
+        end;
+      end;
+    end;
+  end;
+
+  // Mode 1A / Mode 2 / Mode 1B with {x1, y1} 2-element point as first argument
+  if argCount == 3 then
+    if type(argValues[2]) == DOM_LIST then
+      if size(argValues[2]) == 2 then
+        if type(argValues[2][1]) != DOM_LIST then
+          if type(argValues[3]) == DOM_LIST then
+            if size(argValues[3]) == 2 then
+              return al_2pts(argValues[2][1], argValues[2][2], argValues[3][1], argValues[3][2]);
+            end;
+          end;
+          fnIn := al_parse_fn(argValues[3]);
+          if has(fnIn, x) == 0 then
+            return al_2pts(argValues[2][1], argValues[2][2], ratnormal(ts_ex(argValues[2][1]) + 1), ratnormal(ts_ex(argValues[2][2]) + fnIn));
+          end;
+          return al_1pt(argValues[2][1], argValues[2][2], fnIn);
+        end;
+      end;
+    end;
+  end;
+
+  if type(argValues[2]) == DOM_LIST then
+    if argCount == 2 then return al_pts(argValues[2]); end;
+    if argCount == 3 then return al_pts(argValues[2], argValues[3]); end;
+    return al_pts(argValues[2], argValues[3], argValues[4]);
+  end;
+
+  // Mode 5 - System of 2 Linear Equations
+  if argCount == 3 then
+    isSys2 := 0;
+    if type(argValues[2]) == DOM_STRING or type(argValues[2]) == DOM_SYMBOLIC then
+      if type(argValues[3]) == DOM_STRING or type(argValues[3]) == DOM_SYMBOLIC then
+        isSys2 := 1;
+      end;
+    end;
+    if isSys2 == 1 then
+      return al_sys2(argValues[2], argValues[3]);
+    end;
+  end;
+
+  // Mode 1C or Mode 4B - Single-Argument Equation (Ax+By=C, Circle, or x=y^2)
+  if argCount == 2 then
+    eqEx := argValues[2];
+    if type(eqEx) == DOM_STRING then eqEx := expr(ts_norm_str(eqEx)); end;
+    if type(eqEx) == DOM_SYMBOLIC then
+      opHead := cat("", part(eqEx, 0));
+      if opHead == "quote" or opHead == "QUOTE" then
+        eqEx := expr(ts_norm_str(cat("", part(eqEx, 1))));
+      end;
+    end;
+    if type(eqEx) == DOM_SYMBOLIC then
+      opHead := cat("", part(eqEx, 0));
+      if opHead == "=" or opHead == "==" then
+        eqEx := normal(expand(left(eqEx) - right(eqEx)));
+      else
+        if inString(cat("", eqEx), "y") == 0 then
+          eqEx := y - eqEx;
+        else
+          eqEx := normal(expand(eqEx));
+        end;
+      end;
+    else
+      eqEx := y - eqEx;
+    end;
+
+    if degree(eqEx, x) > 1 or degree(eqEx, y) > 1 or ts_is0(coeff(coeff(eqEx, x, 1), y, 1)) == 0 then
+      return al_circle(eqEx);
+    end;
+
+    sConst := ratnormal(subst(eqEx, [x = 0, y = 0]));
+    aCoef  := ratnormal(subst(eqEx, [x = 1, y = 0]) - sConst);
+    bCoef  := ratnormal(subst(eqEx, [x = 0, y = 1]) - sConst);
+    if ts_is0(bCoef) == 0 then
+      if ts_is0(aCoef) == 0 then
+        if ts_is0(sConst) == 0 then
+          return al_2pts(0, ratnormal(-sConst / bCoef), ratnormal(-sConst / aCoef), 0);
+        end;
+      end;
+      return al_2pts(0, ratnormal(-sConst / bCoef), 1, ratnormal((-sConst - aCoef) / bCoef));
+    end;
+    if ts_is0(aCoef) == 0 then
+      return al_2pts(ratnormal(-sConst / aCoef), 0, ratnormal(-sConst / aCoef), 1);
+    end;
+  end;
+
+  if argCount >= 5 then
+    return al_2pts(argValues[2], argValues[3], argValues[4], argValues[5]);
+  end;
+
+  if argCount == 3 then
+    return al_1pt(argValues[2], argValues[3]);
+  end;
+
+  fnIn := al_parse_fn(argValues[4]);
+  if has(fnIn, x) == 0 then
+    return al_2pts(argValues[2], argValues[3], ratnormal(ts_ex(argValues[2]) + 1), ratnormal(ts_ex(argValues[3]) + fnIn));
+  end;
+  return al_1pt(argValues[2], argValues[3], fnIn);
+END;
+
+// Native CAS 10-Command Benchmark Runner - Run al_bench() in CAS View
+al_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Line();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line(1, 2, 5, 10);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Two_Points  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line(-2, 5, 3);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Pt_And_Slope", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line("2*x + 8*y = 8");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Std_Line_Eq ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line(-4, 3, "2*x + 4*y = 8");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Par_Perp_Eq ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line(1, 3, "x^2 - 2*x + 3");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_AROC_Secant ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line({{-2, 1}, {2, 3}, {3, 1}});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Tri_3Pts_MML", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line({{-5, -5}, {-3, 0}, {0, 2}, {2, 4}}, 2, 0);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Piecewise_4P", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line("x^2 + y^2 + 2*x + 6*y + 8 = 0");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Circle_Comp ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Line("2*x + 3*y = 7", "x - y = 1");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Sys_2Lines  ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all 10 Line & Geometry modes
+al_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_al_Help");
+  dummyRes := a1Solve_Line();
+
+  uishot_set("02_al_TwoPts");
+  dummyRes := a1Solve_Line(1, 2, 5, 10);
+
+  uishot_set("03_al_PtSlope");
+  dummyRes := a1Solve_Line(-2, 5, 3);
+
+  uishot_set("04_al_LineEq");
+  dummyRes := a1Solve_Line("2*x + 8*y = 8");
+
+  uishot_set("05_al_ParPerp");
+  dummyRes := a1Solve_Line(-4, 3, "2*x + 4*y = 8");
+
+  uishot_set("06_al_AROC");
+  dummyRes := a1Solve_Line(1, 3, "x^2 - 2*x + 3");
+
+  uishot_set("07_al_Tri3Pts");
+  dummyRes := a1Solve_Line({{-2, 1}, {2, 3}, {3, 1}});
+
+  uishot_set("08_al_Piecewise");
+  dummyRes := a1Solve_Line({{-5, -5}, {-3, 0}, {0, 2}, {2, 4}}, 2, 0);
+
+  uishot_set("09_al_Circle");
+  dummyRes := a1Solve_Line("x^2 + y^2 + 2*x + 6*y + 8 = 0");
+
+  uishot_set("10_al_Sys2Lines");
+  dummyRes := a1Solve_Line("2*x + 3*y = 7", "x - y = 1");
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

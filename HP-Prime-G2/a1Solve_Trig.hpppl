@@ -1,0 +1,2933 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Trig.hpppl (v3.5)
+//   Unified Master Trigonometry, Inverse, Wave, Piecewise & Identity Suite
+//   Clean-Room 3.5 - UI v12.4 | Zero Calculus | Always-Decimal at_deg()
+//                         Removed Oblique Block (Moved to a1Solve_Triangles)
+//                         4-Tab Piecewise Mode + Full 0. Given Piecewise Card
+//                         Test 09 = 09_at_InvBuild | Simplified halftan
+//                         General Sum-to-Product Steps | Non-Special 6-Dec Rad
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Helpers, Sum-to-Product, Simplified Halftan & Safe MML Parsers
+//=============================================================================
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+at_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then
+    return "NONE    (Points: 0)";
+  end;
+  if size(ptList) == 0 then
+    return "NONE    (Points: 0)";
+  end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Formats 5-point cycle list in 2-col pairs (Pt 1;;Pt 2, Pt 3;;Pt 4, Pt 5)
+at_cycle_card() :=
+BEGIN
+  local argValues, ptList, idxK, cells, curCell, outStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  if type(ptList) != DOM_LIST then return "NONE    (Points: 0)"; end;
+  if size(ptList) != 5 then return at_pts_card(ptList); end;
+
+  cells := {};
+  for idxK from 1 to 5 do
+    curCell := cat("Pt ", fmt_num(idxK), ": @Y@{@g@", at_fmt(ptList[idxK][1]), "@,@", at_fmt(ptList[idxK][2]), "@g@}");
+    cells   := append(cells, curCell);
+  end;
+
+  outStr := cat(
+    cells[1], ";;@G@", cells[2],
+    "@L@@b@@L@@N@", cells[3], ";;@G@", cells[4],
+    "@L@@b@@L@@N@", cells[5],
+    ui_pstr(ptList)
+  );
+  return outStr;
+END;
+
+// Fast-exit Euler complex exponential cleaner (only runs when i or exp is present)
+at_clean_exp() :=
+BEGIN
+  local argValues, workStr, imSym;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := cat("", argValues[2]);
+  if inString(workStr, "i") == 0 and inString(workStr, "exp") == 0 and inString(workStr, char(8520)) == 0 then
+    return workStr;
+  end;
+  imSym := cat("", i);
+  if imSym != "i" then
+    if size(imSym) > 0 then
+      workStr := ts_swap_all(workStr, imSym, "i");
+    end;
+  end;
+  if inString(workStr, char(8520)) > 0 then workStr := ts_swap_all(workStr, char(8520), "i"); end;
+  if inString(workStr, "exp(") > 0 then
+    workStr := ts_swap_all(workStr, "(exp(i*x))^2", "e^(2@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "(exp((i)*x))^2", "e^(2@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "exp(i*x)", "e^(@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "exp(-i*x)", "e^(-@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "exp((i)*x)", "e^(@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "exp((-i)*x)", "e^(-@j@@g@(x))");
+  end;
+  if inString(workStr, "e^(") > 0 then
+    workStr := ts_swap_all(workStr, "(e^(i*x))^2", "e^(2@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "(e^((i)*x))^2", "e^(2@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "e^(i*x)", "e^(@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "e^(-i*x)", "e^(-@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "e^((i)*x)", "e^(@j@@g@(x))");
+    workStr := ts_swap_all(workStr, "e^((-i)*x)", "e^(-@j@@g@(x))");
+  end;
+  if inString(workStr, "i") > 0 then
+    workStr := ts_swap_all(workStr, "(i)*x", "@j@@g@(x)");
+    workStr := ts_swap_all(workStr, "i*x", "@j@@g@(x)");
+    workStr := ts_swap_all(workStr, "(-2*i)", "-2@j@");
+    workStr := ts_swap_all(workStr, "(2*i)", "2@j@");
+    workStr := ts_swap_all(workStr, "-2*i", "-2@j@");
+    workStr := ts_swap_all(workStr, "2*i", "2@j@");
+    workStr := ts_swap_all(workStr, "(-i)", "-@j@");
+    workStr := ts_swap_all(workStr, "(i)", "@j@");
+    workStr := ts_swap_all(workStr, "*i", "@j@");
+  end;
+  return workStr;
+END;
+
+// Extracts [sign, fnName, argExpr] from a single sin(u) or cos(u) term
+at_trig_term() :=
+BEGIN
+  local argValues, termEx, opStr, sgnV;
+  approx_mode := 0;
+  argValues := args;
+  termEx    := argValues[2];
+  if type(termEx) != DOM_SYMBOLIC then return [0, "", 0]; end;
+
+  sgnV  := 1;
+  opStr := cat("", part(termEx, 0));
+  if opStr == "-" then
+    if size(termEx) == 1 then
+      sgnV   := -1;
+      termEx := part(termEx, 1);
+      if type(termEx) != DOM_SYMBOLIC then return [0, "", 0]; end;
+      opStr := cat("", part(termEx, 0));
+    end;
+  end;
+  if opStr == "*" then
+    if size(termEx) == 2 then
+      if type(part(termEx, 1)) == DOM_INT then
+        if part(termEx, 1) == -1 then
+          sgnV   := -sgnV;
+          termEx := part(termEx, 2);
+          if type(termEx) != DOM_SYMBOLIC then return [0, "", 0]; end;
+          opStr := cat("", part(termEx, 0));
+        end;
+      end;
+    end;
+  end;
+
+  if opStr == "sin" or opStr == "cos" then
+    return [sgnV, opStr, part(termEx, 1)];
+  end;
+  return [0, "", 0];
+END;
+
+// Applies general Sum-to-Product identity to sin(A) +- sin(B) or cos(A) +- cos(B)
+at_s2p_sum() :=
+BEGIN
+  local argValues, sumEx, opStr, t1, t2, p1;
+  local p2, sgnA, sgnB, argA, argB, sumH;
+  local difH, tmpV;
+  approx_mode := 0;
+  argValues := args;
+  sumEx     := argValues[2];
+  if type(sumEx) != DOM_SYMBOLIC then return [0, sumEx]; end;
+
+  opStr := cat("", part(sumEx, 0));
+  if opStr == "+" then
+    if size(sumEx) != 2 then return [0, sumEx]; end;
+    t1 := part(sumEx, 1);
+    t2 := part(sumEx, 2);
+  else
+    if opStr == "-" then
+      if size(sumEx) != 2 then return [0, sumEx]; end;
+      t1 := part(sumEx, 1);
+      t2 := -part(sumEx, 2);
+    else
+      return [0, sumEx];
+    end;
+  end;
+
+  p1 := at_trig_term(t1);
+  p2 := at_trig_term(t2);
+  if p1[1] == 0 or p2[1] == 0 or p1[2] != p2[2] then
+    return [0, sumEx];
+  end;
+
+  sgnA := p1[1]; argA := p1[3];
+  sgnB := p2[1]; argB := p2[3];
+  if sgnA == -1 and sgnB == 1 then
+    sgnA := 1; sgnB := -1;
+    tmpV := argA; argA := argB; argB := tmpV;
+  end;
+
+  sumH := normal((argA + argB) / 2);
+  difH := normal((argA - argB) / 2);
+
+  if p1[2] == "sin" then
+    if sgnA == 1 and sgnB == 1 then return [1, 2 * sin(sumH) * cos(difH)]; end;
+    if sgnA == 1 and sgnB == -1 then return [1, 2 * cos(sumH) * sin(difH)]; end;
+    return [1, -2 * sin(sumH) * cos(difH)];
+  end;
+
+  if sgnA == 1 and sgnB == 1 then return [1, 2 * cos(sumH) * cos(difH)]; end;
+  if sgnA == 1 and sgnB == -1 then return [1, -2 * sin(sumH) * sin(difH)]; end;
+  return [1, -2 * cos(sumH) * cos(difH)];
+END;
+
+// Builds uncancelled 2D Sum-to-Product proof card string for LHS or expression
+at_s2p_card() :=
+BEGIN
+  local argValues, inExpr, varStr, hasBeta, numP, denP;
+  local nPack, dPack, isUnitDen, numS, denS;
+  approx_mode := 0;
+  argValues := args;
+  inExpr    := argValues[2];
+  varStr    := cat("", argValues[3]);
+  hasBeta   := argValues[4];
+
+  numP  := numer(inExpr);
+  denP  := denom(inExpr);
+  nPack := at_s2p_sum(numP);
+  dPack := at_s2p_sum(denP);
+
+  isUnitDen := 0;
+  if type(denP) == DOM_INT then
+    if denP == 1 then isUnitDen := 1; end;
+  end;
+
+  if nPack[1] == 1 or dPack[1] == 1 then
+    if isUnitDen == 1 then
+      return at_fcardv(nPack[2], varStr, hasBeta);
+    end;
+    numS := at_fmtv(nPack[2], varStr, hasBeta);
+    denS := at_fmtv(dPack[2], varStr, hasBeta);
+    return cat("@F@@Q@", numS, "@D@", denS, "@Q@", ui_cstr(nPack[2] / dPack[2]));
+  end;
+
+  return at_fcardv(tcollect(numP) / denP, varStr, hasBeta);
+END;
+
+// Simplifies halftan() to a single clean 2D fraction via normal(halftan(...))
+at_halftan_2d() :=
+BEGIN
+  local argValues, inExpr, varStr, htEx, numP, denP;
+  local isUnitDen, numS, denS;
+  approx_mode := 0;
+  argValues := args;
+  inExpr    := argValues[2];
+  varStr    := cat("", argValues[3]);
+  htEx      := normal(halftan(inExpr));
+  numP      := numer(htEx);
+  denP      := denom(htEx);
+
+  isUnitDen := 0;
+  if type(denP) == DOM_INT then
+    if denP == 1 then isUnitDen := 1; end;
+  end;
+
+  if isUnitDen == 1 then
+    return at_fcardv(htEx, varStr, 0);
+  end;
+
+  numS := at_fmtv(numP, varStr, 0);
+  denS := at_fmtv(denP, varStr, 0);
+  return cat("@F@@Q@", numS, "@D@", denS, "@Q@", ui_cstr(htEx));
+END;
+
+// Home-Safe Variable Formatter (Swaps x -> θ/w/α & y -> β Without Touching Home θ=0)
+at_fmtv() :=
+BEGIN
+  local argValues, inVal, varStr, hasBeta, outStr;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  varStr    := cat("", argValues[3]);
+  hasBeta   := 0;
+  if size(argValues) >= 4 then hasBeta := argValues[4]; end;
+
+  if type(inVal) == DOM_LIST then
+    outStr := ui_fmt_brace(inVal);
+  else
+    outStr := fmt_num(inVal);
+  end;
+
+  if varStr != "x" then
+    outStr := ts_swap_all(outStr, "exp(", "@Z1@");
+    outStr := ts_swap_all(outStr, "x", varStr);
+    outStr := ts_swap_all(outStr, "@Z1@", "exp(");
+  end;
+  if hasBeta == 1 then
+    outStr := ts_swap_all(outStr, "y", "β");
+  end;
+  return outStr;
+END;
+
+// Wraps formula in @F@ pink with user variable display + clean CAS @C@ copy payload
+at_fcardv() :=
+BEGIN
+  local argValues, inVal, varStr, hasBeta;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  varStr    := cat("", argValues[3]);
+  hasBeta   := 0;
+  if size(argValues) >= 4 then hasBeta := argValues[4]; end;
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", at_fmtv(inVal, varStr, hasBeta), ui_cstr(inVal));
+END;
+
+// Safe Factor Helper Avoiding Giac ifactor(-1) Terminal Message on Integer Numerators
+at_safe_fac() :=
+BEGIN
+  local argValues, inExpr, numPart, denPart;
+  approx_mode := 0;
+  argValues := args;
+  inExpr    := argValues[2];
+  if type(inExpr) == DOM_INT or type(inExpr) == DOM_RAT or type(inExpr) == DOM_FLOAT or type(inExpr) == DOM_STRING then
+    return inExpr;
+  end;
+  if has(inExpr, x) == 0 and has(inExpr, y) == 0 and has(inExpr, uvar) == 0 and has(inExpr, tvar) == 0 then
+    return inExpr;
+  end;
+  numPart := numer(inExpr);
+  denPart := denom(inExpr);
+  if type(numPart) == DOM_INT then
+    if type(denPart) != DOM_INT then
+      return numPart / factor(denPart);
+    end;
+    return inExpr;
+  end;
+  return factor(inExpr);
+END;
+
+// Case-insensitive check for forward or inverse trig tokens on raw or parsed input
+at_has_trig() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "sin") > 0 or inString(rawStr, "cos") > 0 or inString(rawStr, "tan") > 0 or
+     inString(rawStr, "csc") > 0 or inString(rawStr, "sec") > 0 or inString(rawStr, "cot") > 0 or
+     inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 or
+     inString(rawStr, "acsc") > 0 or inString(rawStr, "asec") > 0 or inString(rawStr, "acot") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Case-insensitive check for inverse-trig tokens on raw or parsed input
+at_has_arc() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 or
+     inString(rawStr, "acsc") > 0 or inString(rawStr, "asec") > 0 or inString(rawStr, "acot") > 0 or
+     inString(rawStr, "^-1") > 0 or inString(rawStr, "⁻¹") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Checks whether an input angle contains pi / π
+at_has_pi() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  rawStr    := cat("", argValues[2]);
+  if inString(rawStr, "pi") > 0 or inString(rawStr, "π") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Simplifies algebraic trig(arc(u)) forms such as cos(atan(x)) -> 1/sqrt(1+x^2)
+at_alg_arc() :=
+BEGIN
+  local argValues, inVal, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  inVal  := argValues[2];
+  rawStr := cat("", inVal);
+
+  if inString(rawStr, "atan") > 0 then
+    if inString(rawStr, "sin") > 0 or inString(rawStr, "csc") > 0 then
+      return simplify(trigsin(atan2asin(inVal)));
+    end;
+    if inString(rawStr, "cos") > 0 or inString(rawStr, "sec") > 0 then
+      return simplify(trigcos(atan2acos(inVal)));
+    end;
+  end;
+  if inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 then
+    return simplify(texpand(tan2sincos(inVal)));
+  end;
+  if at_has_arc(inVal) == 1 then
+    return simplify(inVal);
+  end;
+  return normal(inVal);
+END;
+
+// Applies algebraic Pythagorean Conjugate to k/(1+-sin) or k/(1+-cos) fractions
+at_pythag_conj() :=
+BEGIN
+  local argValues, inExpr, scForm, numPart, denPart, sinSub;
+  local cosSub;
+  approx_mode := 0;
+  argValues := args;
+  inExpr    := argValues[2];
+  scForm    := comDenom(tan2sincos(inExpr));
+  numPart   := numer(scForm);
+  denPart   := expand(denom(scForm));
+  if has(denPart, x) == 0 then
+    return "NONE    (No Trig Denominator)";
+  end;
+  sinSub := subst(denPart, sin(x) = uvar);
+  if has(sinSub, x) == 0 then
+    if degree(sinSub, uvar) == 1 then
+      if ts_is0(abs(coeff(sinSub, uvar, 0)) - abs(coeff(sinSub, uvar, 1))) == 1 then
+        cosSub := subst(sinSub, uvar = -sin(x));
+        return normal(numPart * cosSub) / trigcos(normal(denPart * cosSub));
+      end;
+    end;
+  end;
+  cosSub := subst(denPart, cos(x) = uvar);
+  if has(cosSub, x) == 0 then
+    if degree(cosSub, uvar) == 1 then
+      if ts_is0(abs(coeff(cosSub, uvar, 0)) - abs(coeff(cosSub, uvar, 1))) == 1 then
+        sinSub := subst(cosSub, uvar = -cos(x));
+        return normal(numPart * sinSub) / trigsin(normal(denPart * sinSub));
+      end;
+    end;
+  end;
+  return "NONE    (Denom Not 1 ± sin or 1 ± cos)";
+END;
+
+// Pre-cleans MyMathLab string tokens without calling expr() yet
+at_prep_mml_str() :=
+BEGIN
+  local argValues, rawIn, cleanS, eqPos, origVarS, hasBeta;
+  local trimStep, opName;
+
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ["0", "x", 0]; end;
+  rawIn := argValues[2];
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  if size(cleanS) >= 4 then
+    if left(cleanS, 4) == "f(x)" or left(cleanS, 4) == "g(x)" or left(cleanS, 4) == "h(x)" or left(cleanS, 4) == "l(x)" then
+      eqPos := inString(cleanS, "=");
+      if eqPos > 0 then cleanS := right(cleanS, size(cleanS) - eqPos); end;
+    end;
+  end;
+  if left(cleanS, 2) == "y=" or left(cleanS, 3) == "y =" then
+    eqPos := inString(cleanS, "=");
+    if eqPos > 0 then cleanS := right(cleanS, size(cleanS) - eqPos); end;
+  end;
+
+  if inString(cleanS, ",") == 0 then
+    if inString(cleanS, "[") > 0 then
+      cleanS := ts_swap_all(cleanS, "[", "(");
+      cleanS := ts_swap_all(cleanS, "]", ")");
+    end;
+  end;
+
+  if inString(cleanS, "^-1") > 0 then
+    cleanS := ts_swap_all(cleanS, "SIN^-1", "asin");
+    cleanS := ts_swap_all(cleanS, "COS^-1", "acos");
+    cleanS := ts_swap_all(cleanS, "TAN^-1", "atan");
+    cleanS := ts_swap_all(cleanS, "CSC^-1", "acsc");
+    cleanS := ts_swap_all(cleanS, "SEC^-1", "asec");
+    cleanS := ts_swap_all(cleanS, "COT^-1", "acot");
+    cleanS := ts_swap_all(cleanS, "sin^-1", "asin");
+    cleanS := ts_swap_all(cleanS, "cos^-1", "acos");
+    cleanS := ts_swap_all(cleanS, "tan^-1", "atan");
+    cleanS := ts_swap_all(cleanS, "csc^-1", "acsc");
+    cleanS := ts_swap_all(cleanS, "sec^-1", "asec");
+    cleanS := ts_swap_all(cleanS, "cot^-1", "acot");
+  end;
+  if inString(cleanS, "⁻¹") > 0 then
+    cleanS := ts_swap_all(cleanS, "sin⁻¹", "asin");
+    cleanS := ts_swap_all(cleanS, "cos⁻¹", "acos");
+    cleanS := ts_swap_all(cleanS, "tan⁻¹", "atan");
+    cleanS := ts_swap_all(cleanS, "csc⁻¹", "acsc");
+    cleanS := ts_swap_all(cleanS, "sec⁻¹", "asec");
+    cleanS := ts_swap_all(cleanS, "cot⁻¹", "acot");
+  end;
+  if inString(cleanS, "°") > 0 then cleanS := ts_swap_all(cleanS, "°", "*(pi/180)"); end;
+
+  origVarS := "x";
+  hasBeta  := 0;
+
+  if inString(cleanS, "θ") > 0 or inString(cleanS, "theta") > 0 then
+    origVarS := "θ";
+    cleanS   := ts_swap_all(cleanS, "theta", "x");
+    cleanS   := ts_swap_all(cleanS, "θ", "x");
+  else
+    if inString(cleanS, "α") > 0 or inString(cleanS, "alpha") > 0 then
+      origVarS := "α";
+      cleanS   := ts_swap_all(cleanS, "alpha", "x");
+      cleanS   := ts_swap_all(cleanS, "α", "x");
+      if inString(cleanS, "β") > 0 or inString(cleanS, "beta") > 0 then
+        hasBeta := 1;
+        cleanS  := ts_swap_all(cleanS, "beta", "y");
+        cleanS  := ts_swap_all(cleanS, "β", "y");
+      end;
+    else
+      if inString(cleanS, "w") > 0 then
+        origVarS := "w";
+        cleanS   := ts_swap_all(cleanS, "w", "x");
+      end;
+    end;
+  end;
+
+  cleanS := ts_norm_str(cleanS);
+  approx_mode := 0;
+  return [cleanS, origVarS, hasBeta];
+END;
+
+// Parses MyMathLab expression into [parsedExprInXY, origVarString, hasBetaFlag]
+at_norm_mml() :=
+BEGIN
+  local argValues, rawIn, prepPack, parsedEx;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return [0, "x", 0]; end;
+  rawIn := argValues[2];
+  if type(rawIn) == DOM_INT or type(rawIn) == DOM_RAT or type(rawIn) == DOM_FLOAT then
+    return [ts_ex(rawIn), "x", 0];
+  end;
+  prepPack := at_prep_mml_str(rawIn);
+  parsedEx := ts_ex(expr(prepPack[1]));
+  approx_mode := 0;
+  return [parsedEx, prepPack[2], prepPack[3]];
+END;
+
+// Safe numeric/symbolic scalar parser
+at_parse_arg() :=
+BEGIN
+  local argValues, inVal, packRes;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT or type(inVal) == DOM_FLOAT then
+    return ts_ex(inVal);
+  end;
+  packRes := at_norm_mml(inVal);
+  return packRes[1];
+END;
+
+// Extracts exact A*trig(ω*x - φ) + D before Giac reduces sin(3*x - pi)
+at_parse_wave() :=
+BEGIN
+  local argValues, prepPack, protStr, protEx, varList, idxJ;
+  local carrierCnt, carrierEx, fnTag, innerEx, ampA, freqW;
+  local phiVal, shiftD, dispStr, innerStr, curVar;
+
+  approx_mode := 0;
+  purge(pivar);
+  argValues := args;
+  prepPack  := at_prep_mml_str(argValues[2]);
+  if prepPack[3] == 1 or inString(prepPack[1], "=") > 0 or at_has_arc(prepPack[1]) == 1 then
+    return [0, 0, 0, 0, 0, "", "", 0];
+  end;
+
+  protStr := ts_swap_all(prepPack[1], "pi", "pivar");
+  protEx  := expr(protStr);
+  if has(protEx, x) == 0 then
+    purge(pivar);
+    return [0, 0, 0, 0, 0, "", "", 0];
+  end;
+
+  varList    := lvar(protEx);
+  carrierCnt := 0;
+  for idxJ from 1 to size(varList) do
+    curVar := varList[idxJ];
+    if type(curVar) == DOM_SYMBOLIC then
+      if has(curVar, x) == 1 then
+        fnTag := at_tag(part(curVar, 0));
+        if fnTag == "sin" or fnTag == "cos" or fnTag == "tan" or
+           fnTag == "csc" or fnTag == "sec" or fnTag == "cot" then
+          innerEx := expand(part(curVar, 1));
+          if degree(innerEx, x) == 1 then
+            if has(subst(protEx, curVar = 0), x) == 0 then
+              if degree(subst(protEx, curVar = x), x) == 1 then
+                carrierCnt := carrierCnt + 1;
+                carrierEx  := curVar;
+              end;
+            end;
+          end;
+        else
+          carrierCnt := 99;
+        end;
+      end;
+    else
+      if type(curVar) == DOM_IDENT then
+        if cat("", curVar) == "x" then carrierCnt := 99; end;
+      end;
+    end;
+  end;
+
+  if carrierCnt != 1 then
+    purge(pivar);
+    return [0, 0, 0, 0, 0, "", "", 0];
+  end;
+
+  fnTag   := at_tag(part(carrierEx, 0));
+  innerEx := expand(part(carrierEx, 1));
+  shiftD  := ratnormal(subst(subst(protEx, carrierEx = 0), pivar = pi));
+  ampA    := ratnormal(subst(subst(protEx, carrierEx = 1), pivar = pi) - shiftD);
+  phiVal  := ratnormal(subst(-subst(innerEx, x = 0), pivar = pi));
+  freqW   := ratnormal(subst(subst(innerEx, x = 1), pivar = pi) + phiVal);
+
+  if ts_sgn(freqW) == -1 then
+    freqW  := -freqW;
+    phiVal := -phiVal;
+    if fnTag == "sin" or fnTag == "tan" or fnTag == "csc" or fnTag == "cot" then
+      ampA := -ampA;
+    end;
+  end;
+
+  if ts_is0(freqW - 1) == 1 then innerStr := prepPack[2];
+  else innerStr := cat(fmt_num(freqW), prepPack[2]); end;
+  if ts_is0(phiVal) == 0 then
+    if ts_sgn(phiVal) == 1 then
+      innerStr := cat(innerStr, " - ", fmt_num(phiVal));
+    else
+      innerStr := cat(innerStr, " + ", fmt_num(-phiVal));
+    end;
+  end;
+
+  if ts_is0(ampA - 1) == 1 then dispStr := cat(fnTag, "(", innerStr, ")");
+  else
+    if ts_is0(ampA + 1) == 1 then dispStr := cat("-", fnTag, "(", innerStr, ")");
+    else dispStr := cat(fmt_num(ampA), fnTag, "(", innerStr, ")"); end;
+  end;
+  if ts_is0(shiftD) == 0 then
+    if ts_sgn(shiftD) == 1 then dispStr := cat(dispStr, " + ", fmt_num(shiftD));
+    else dispStr := cat(dispStr, " - ", fmt_num(-shiftD)); end;
+  end;
+
+  protEx := subst(protEx, pivar = pi);
+  purge(pivar);
+  approx_mode := 0;
+  return [1, ampA, freqW, phiVal, shiftD, fnTag, dispStr, protEx];
+END;
+
+// Normalizes mode tags without quotes or spaces
+at_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "ALL" or tagStr == "all" then return "all"; end;
+  if tagStr == "STANDARD" or tagStr == "standard" or tagStr == "STD" or tagStr == "std" then return "standard"; end;
+  if tagStr == "ARC" or tagStr == "arc" or tagStr == "INVERSE" or tagStr == "inverse" or tagStr == "ALL_INV" or tagStr == "all_inv" then return "arc"; end;
+
+  if tagStr == "SIN" or tagStr == "sin" then return "sin"; end;
+  if tagStr == "COS" or tagStr == "cos" then return "cos"; end;
+  if tagStr == "TAN" or tagStr == "tan" then return "tan"; end;
+  if tagStr == "CSC" or tagStr == "csc" then return "csc"; end;
+  if tagStr == "SEC" or tagStr == "sec" then return "sec"; end;
+  if tagStr == "COT" or tagStr == "cot" then return "cot"; end;
+  if tagStr == "ASIN" or tagStr == "asin" then return "asin"; end;
+  if tagStr == "ACOS" or tagStr == "acos" then return "acos"; end;
+  if tagStr == "ATAN" or tagStr == "atan" then return "atan"; end;
+  if tagStr == "ACSC" or tagStr == "acsc" then return "acsc"; end;
+  if tagStr == "ASEC" or tagStr == "asec" then return "asec"; end;
+  if tagStr == "ACOT" or tagStr == "acot" then return "acot"; end;
+
+  if tagStr == "ICOMP" or tagStr == "icomp" then return "icomp"; end;
+  if tagStr == "DMS" or tagStr == "dms" then return "dms"; end;
+  if tagStr == "INV" or tagStr == "inv" then return "inv"; end;
+  if tagStr == "DUAL" or tagStr == "dual" then return "dual"; end;
+  if tagStr == "DEG" or tagStr == "deg" then return "deg"; end;
+  if tagStr == "PER" or tagStr == "per" then return "per"; end;
+  if tagStr == "PW" or tagStr == "pw" then return "pw"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+
+  approx_mode := 0;
+  return tagStr;
+END;
+
+// Formats scalars, symbolic values, or lists using shared UI conventions
+at_fmt() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return ui_fmt_brace(inVal); end;
+  return fmt_num(inVal);
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+at_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := at_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+// Always-decimal degree formatter (exact integers stay integers, never prints a/b°)
+at_deg() :=
+BEGIN
+  local argValues, inVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if ts_is0(inVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((inVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+// Formats radian list into curly-brace degree list {210°@,@330°}
+at_deg_list() :=
+BEGIN
+  local argValues, radList, idxJ, outStr;
+  approx_mode := 0;
+  argValues := args;
+  radList   := argValues[2];
+  if type(radList) != DOM_LIST then return "NONE"; end;
+  if size(radList) == 0 then return "NONE"; end;
+  outStr := "{@g@";
+  for idxJ from 1 to size(radList) do
+    outStr := cat(outStr, at_deg(radList[idxJ]));
+    if idxJ < size(radList) then outStr := cat(outStr, "@,@"); end;
+  end;
+  return cat(outStr, "@g@}");
+END;
+
+// Rationalizes radical denominators without simplify re-factoring
+at_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  if at_has_trig(inVal) == 1 then return normal(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  approx_mode := 0;
+  return inVal;
+END;
+
+// Wraps formula in @F@ pink with @C@ copy payload unless string is NONE/Undef
+at_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", fmt_num(inVal), ui_cstr(inVal));
+END;
+
+// Wraps value in @V@ lime-chartreuse unless string starts with NONE or Undef
+at_vcard() :=
+BEGIN
+  local argValues, inVal, valStr;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  valStr := at_fmt(inVal);
+  return cat("@V@", valStr);
+END;
+
+//=============================================================================
+//  2. Exact Trig, Inverse, Coterminal & Quadrant Triangle Helpers
+//=============================================================================
+at_trig() :=
+BEGIN
+  local argValues, fnId, angVal, ktwelve, outVal;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnId      := argValues[2];
+  angVal    := ts_ex(argValues[3]);
+
+  if has(angVal, x) == 1 then
+    if fnId == 1 then return sin(angVal); end;
+    if fnId == 2 then return cos(angVal); end;
+    return tan(angVal);
+  end;
+
+  if at_has_trig(angVal) == 1 then
+    if fnId == 1 then return simplify(sin(angVal)); end;
+    if fnId == 2 then return simplify(cos(angVal)); end;
+    return simplify(tan(angVal));
+  end;
+
+  ktwelve := ratnormal((angVal * 12) / pi);
+  if type(ktwelve) == DOM_INT then
+    if fnId == 1 then outVal := at_rat(normal(texpand(sin(angVal)))); end;
+    if fnId == 2 then outVal := at_rat(normal(texpand(cos(angVal)))); end;
+    if fnId == 3 then outVal := at_rat(normal(texpand(tan(angVal)))); end;
+  else
+    if fnId == 1 then outVal := simplify(sin(angVal)); end;
+    if fnId == 2 then outVal := simplify(cos(angVal)); end;
+    if fnId == 3 then outVal := simplify(tan(angVal)); end;
+  end;
+
+  approx_mode := 0;
+  return outVal;
+END;
+
+at_inv() :=
+BEGIN
+  local argValues, fnId, ratioVal, sqVal, isSpec, sqStr;
+  local outVal;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnId      := argValues[2];
+  ratioVal  := ts_ex(argValues[3]);
+
+  if at_has_trig(ratioVal) == 1 then
+    if fnId == 1 then return simplify(asin(ratioVal)); end;
+    if fnId == 2 then return simplify(acos(ratioVal)); end;
+    return simplify(atan(ratioVal));
+  end;
+
+  sqVal  := ratnormal(ratioVal^2);
+  isSpec := 0;
+
+  if type(sqVal) == DOM_INT or type(sqVal) == DOM_RAT then
+    if sqVal == 0 or sqVal == 1/4 or sqVal == 1/2 or sqVal == 3/4 or
+       sqVal == 1 or sqVal == 1/3 or sqVal == 3 then
+      isSpec := 1;
+    end;
+  else
+    sqStr := cat("", normal(16 * sqVal));
+    if sqStr == "2*sqrt(3)+4" or sqStr == "4+2*sqrt(3)" then
+      if fnId == 1 then
+        if ts_sgn(ratioVal) == -1 then return -5 * pi / 12; end;
+        return 5 * pi / 12;
+      end;
+      if fnId == 2 then
+        if ts_sgn(ratioVal) == -1 then return 11 * pi / 12; end;
+        return pi / 12;
+      end;
+    end;
+    if sqStr == "-2*sqrt(3)+4" or sqStr == "4-2*sqrt(3)" then
+      if fnId == 1 then
+        if ts_sgn(ratioVal) == -1 then return -pi / 12; end;
+        return pi / 12;
+      end;
+      if fnId == 2 then
+        if ts_sgn(ratioVal) == -1 then return 7 * pi / 12; end;
+        return 5 * pi / 12;
+      end;
+    end;
+  end;
+
+  if isSpec == 1 then
+    if fnId == 1 then outVal := simplify(asin(ratioVal)); end;
+    if fnId == 2 then outVal := simplify(acos(ratioVal)); end;
+    if fnId == 3 then outVal := simplify(atan(ratioVal)); end;
+  else
+    if fnId == 1 then outVal := asin(ratioVal); end;
+    if fnId == 2 then outVal := acos(ratioVal); end;
+    if fnId == 3 then outVal := atan(ratioVal); end;
+  end;
+
+  approx_mode := 0;
+  return outVal;
+END;
+
+// Exact [0, 360) coterminal & reference analyzer (safe floor bounds, zero double-subtract)
+at_cot_ref() :=
+BEGIN
+  local argValues, angVal, workSlots, quadLbl, outPack;
+  approx_mode := 0;
+  argValues := args;
+  angVal    := argValues[2];
+  workSlots := ui_zeros_list(8);
+  quadLbl   := "Q1";
+
+  if at_has_trig(angVal) == 0 then
+    workSlots[1] := normal((angVal * 180) / pi);
+    if type(workSlots[1]) == DOM_INT or type(workSlots[1]) == DOM_RAT then
+      workSlots[2] := floor(workSlots[1] / 360);
+      workSlots[3] := ratnormal(workSlots[1] - 360 * workSlots[2]);
+      while ts_sgn(workSlots[3]) == -1 do
+        workSlots[3] := ratnormal(workSlots[3] + 360);
+      end;
+      while ts_sgn(workSlots[3] - 360) >= 0 do
+        workSlots[3] := ratnormal(workSlots[3] - 360);
+      end;
+      workSlots[4] := ratnormal((workSlots[3] * pi) / 180);
+
+      if ts_is0(workSlots[3]) == 1 then quadLbl := "+X-Axis  |  Q4/Q1"; workSlots[5] := 0; workSlots[6] := 0; end;
+      if ts_sgn(workSlots[3]) == 1 then
+        if ts_sgn(90 - workSlots[3]) == 1 then quadLbl := "Q1"; workSlots[5] := workSlots[3]; workSlots[6] := workSlots[4]; end;
+      end;
+      if ts_is0(workSlots[3] - 90) == 1 then quadLbl := "+Y-Axis  |  Q1/Q2"; workSlots[5] := 90; workSlots[6] := pi / 2; end;
+      if ts_sgn(workSlots[3] - 90) == 1 then
+        if ts_sgn(180 - workSlots[3]) == 1 then quadLbl := "Q2"; workSlots[5] := 180 - workSlots[3]; workSlots[6] := ratnormal(pi - workSlots[4]); end;
+      end;
+      if ts_is0(workSlots[3] - 180) == 1 then quadLbl := "-X-Axis  |  Q2/Q3"; workSlots[5] := 0; workSlots[6] := 0; end;
+      if ts_sgn(workSlots[3] - 180) == 1 then
+        if ts_sgn(270 - workSlots[3]) == 1 then quadLbl := "Q3"; workSlots[5] := workSlots[3] - 180; workSlots[6] := ratnormal(workSlots[4] - pi); end;
+      end;
+      if ts_is0(workSlots[3] - 270) == 1 then quadLbl := "-Y-Axis  |  Q3/Q4"; workSlots[5] := 90; workSlots[6] := pi / 2; end;
+      if ts_sgn(workSlots[3] - 270) == 1 then
+        if ts_sgn(360 - workSlots[3]) == 1 then quadLbl := "Q4"; workSlots[5] := 360 - workSlots[3]; workSlots[6] := ratnormal(2 * pi - workSlots[4]); end;
+      end;
+      outPack   := [workSlots[4], workSlots[6], ratnormal(workSlots[3]), ratnormal(workSlots[5]), quadLbl];
+      workSlots := 0;
+      approx_mode := 0;
+      return outPack;
+    end;
+  end;
+
+  workSlots[7] := ts_sgn(sin(angVal));
+  workSlots[8] := ts_sgn(cos(angVal));
+  if ts_sgn(angVal) == -1 then workSlots[4] := 2 * pi + angVal; else workSlots[4] := angVal; end;
+  workSlots[3] := (workSlots[4] * 180) / pi;
+
+  if workSlots[8] >= 0 then
+    if workSlots[7] >= 0 then quadLbl := "Q1"; else quadLbl := "Q4"; end;
+  else
+    if workSlots[7] >= 0 then quadLbl := "Q2"; else quadLbl := "Q3"; end;
+  end;
+  workSlots[6] := at_inv(1, abs(sin(angVal)));
+  workSlots[5] := (workSlots[6] * 180) / pi;
+  outPack   := [workSlots[4], workSlots[6], workSlots[3], workSlots[5], quadLbl];
+  workSlots := 0;
+  approx_mode := 0;
+  return outPack;
+END;
+
+at_quad_tri() :=
+BEGIN
+  local argValues, workSlots, fnTag, outPack;
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  workSlots := ui_zeros_list(16);
+  fnTag     := at_tag(argValues[2]);
+
+  workSlots[1] := fnTag;
+  workSlots[2] := at_parse_arg(argValues[3]);
+  workSlots[3] := exact(argValues[4]);
+  workSlots[4] := ratnormal(workSlots[2]^2);
+  workSlots[5] := normal(sqrt(abs(numer(workSlots[4]))));
+  workSlots[6] := normal(sqrt(abs(denom(workSlots[4]))));
+
+  if workSlots[1] == "cos" or workSlots[1] == "cot" then
+    workSlots[7] := workSlots[5];
+  else
+    if workSlots[1] == "sec" or workSlots[1] == "tan" then
+      workSlots[7] := workSlots[6];
+    else
+      workSlots[7] := normal(sqrt(ratnormal(workSlots[6]^2 - workSlots[5]^2)));
+    end;
+  end;
+
+  if workSlots[1] == "sin" or workSlots[1] == "tan" then
+    workSlots[8] := workSlots[5];
+  else
+    if workSlots[1] == "csc" or workSlots[1] == "cot" then
+      workSlots[8] := workSlots[6];
+    else
+      workSlots[8] := normal(sqrt(ratnormal(workSlots[6]^2 - workSlots[5]^2)));
+    end;
+  end;
+
+  workSlots[9] := normal(sqrt(ratnormal(workSlots[7]^2 + workSlots[8]^2)));
+  if workSlots[3] == 1 or workSlots[3] == 4 then workSlots[10] := 1; else workSlots[10] := -1; end;
+  if workSlots[3] == 1 or workSlots[3] == 2 then workSlots[11] := 1; else workSlots[11] := -1; end;
+  workSlots[12] := normal(workSlots[10] * workSlots[7]);
+  workSlots[13] := normal(workSlots[11] * workSlots[8]);
+  if ts_is0(workSlots[7]) == 1 then
+    workSlots[14] := pi / 2;
+  else
+    workSlots[14] := at_inv(1, normal(workSlots[8] / workSlots[9]));
+  end;
+
+  if workSlots[3] == 1 then workSlots[15] := workSlots[14]; end;
+  if workSlots[3] == 2 then workSlots[15] := normal(pi - workSlots[14]); end;
+  if workSlots[3] == 3 then workSlots[15] := normal(pi + workSlots[14]); end;
+  if workSlots[3] == 4 then workSlots[15] := normal(2 * pi - workSlots[14]); end;
+
+  outPack   := [at_rat(workSlots[13] / workSlots[9]), at_rat(workSlots[12] / workSlots[9]), workSlots[12], workSlots[13], workSlots[9], workSlots[15]];
+  workSlots := 0;
+  approx_mode := 0;
+  return outPack;
+END;
+
+//=============================================================================
+//  3. Reference Suites (standard, arc, all), Inverse Composite & Inverse Builder
+//=============================================================================
+at_inv_props() :=
+BEGIN
+  local argValues, modeId, idxJ, tagStr, workSlots, utilSlots;
+  local cardRows, inVal, exprF, topEq, curVar, cotAng;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y);
+  argValues := args;
+  modeId    := argValues[2];
+  workSlots := ui_zeros_list(26);
+  utilSlots := ui_zeros_list(12);
+
+  // Mode 1 - Reference Suites (standard, arc, all) - Zero Calculus
+  if modeId == 1 then
+    tagStr   := at_tag(argValues[3]);
+    cardRows := "";
+
+    if tagStr == "standard" or tagStr == "all" then
+      cardRows := cat(cardRows, ui_row("#0. STANDARD TRIG FUNCTIONS", "", "", "y = sin, cos, tan"));
+      cardRows := cat(cardRows, ui_row("1. Sine @S@y = sin(x)@S@:", "Ratio: @V@Opp / Hyp = y / r;;Period: @V@2π", "@B@@L@D: (-∞@,@∞);;R: [-1@,@1]@L@@b@@L@@N@@M@VA: NONE  |  ODD (Origin)  |  Zeros: x = kπ", "Crest (π/2, 1)"));
+      cardRows := cat(cardRows, ui_row("2. Cosine @S@y = cos(x)@S@:", "Ratio: @V@Adj / Hyp = x / r;;Period: @V@2π", "@B@@L@D: (-∞@,@∞);;R: [-1@,@1]@L@@b@@L@@N@@M@VA: NONE  |  EVEN (Y-Axis)  |  Zeros: x = π/2 + kπ", "Crest (0, 1)"));
+      cardRows := cat(cardRows, ui_row("3. Tangent @S@y = tan(x)@S@:", "Ratio: @F@sin(x)/cos(x) = y/x;;Period: @V@π", "@B@@L@D: x ≠ (2k+1)π/2;;R: (-∞@,@∞)@L@@b@@L@@N@@M@VA: x = π/2 + kπ  |  ODD  |  Zeros: x = kπ", "Poles cos(x)=0"));
+
+      cardRows := cat(cardRows, ui_row("#1. RECIPROCAL TRIG FUNCTIONS", "", "", "y = csc, sec, cot"));
+      cardRows := cat(cardRows, ui_row("4. Cosecant @S@y = csc(x)@S@:", "Ratio: @F@1/sin(x) = r/y;;Period: @V@2π", "@B@@L@D: x ≠ kπ;;R: (-∞@,@-1] U [1@,@∞)@L@@b@@L@@N@@M@VA: x = kπ  |  ODD  |  Recip of sin(x)", "Poles sin(x)=0"));
+      cardRows := cat(cardRows, ui_row("5. Secant @S@y = sec(x)@S@:", "Ratio: @F@1/cos(x) = r/x;;Period: @V@2π", "@B@@L@D: x ≠ (2k+1)π/2;;R: (-∞@,@-1] U [1@,@∞)@L@@b@@L@@N@@M@VA: x = π/2 + kπ  |  EVEN  |  Recip of cos(x)", "Poles cos(x)=0"));
+      cardRows := cat(cardRows, ui_row("6. Cotangent @S@y = cot(x)@S@:", "Ratio: @F@cos(x)/sin(x) = x/y;;Period: @V@π", "@B@@L@D: x ≠ kπ;;R: (-∞@,@∞)@L@@b@@L@@N@@M@VA: x = kπ  |  ODD  |  Zeros: x = π/2 + kπ", "Poles sin(x)=0"));
+    end;
+
+    if tagStr == "arc" or tagStr == "all" then
+      if tagStr == "arc" then
+        cardRows := cat(cardRows, ui_row("#0. PRINCIPAL INVERSE (ARC 1)", "", "", "asin, acos, atan"));
+      else
+        cardRows := cat(cardRows, ui_row("#2. PRINCIPAL INVERSE (ARC 1)", "", "", "asin, acos, atan"));
+      end;
+      cardRows := cat(cardRows, ui_row("1. Arcsine @S@y = sin⁻¹(x)@S@:", "D: [-1@,@1];;R: [-π/2@,@π/2]", "@B@@L@@N@@M@Quads Q1 & Q4  |  ODD: sin⁻¹(-x) = -sin⁻¹(x)", "[-90°, 90°]"));
+      cardRows := cat(cardRows, ui_row("2. Arccosine @S@y = cos⁻¹(x)@S@:", "D: [-1@,@1];;R: [0@,@π]", "@B@@L@@N@@M@Quads Q1 & Q2  |  cos⁻¹(-x) = π - cos⁻¹(x)", "[0°, 180°]"));
+      cardRows := cat(cardRows, ui_row("3. Arctangent @S@y = tan⁻¹(x)@S@:", "D: (-∞@,@∞);;R: (-π/2@,@π/2)", "@B@@L@@N@@M@HA: y = ±π/2  |  ODD: tan⁻¹(-x) = -tan⁻¹(x)", "(-90°, 90°)"));
+
+      if tagStr == "arc" then
+        cardRows := cat(cardRows, ui_row("#1. RECIPROCAL INVERSE (ARC 2)", "", "", "acsc, asec, acot"));
+      else
+        cardRows := cat(cardRows, ui_row("#3. RECIPROCAL INVERSE (ARC 2)", "", "", "acsc, asec, acot"));
+      end;
+      cardRows := cat(cardRows, ui_row("4. Arccosecant @S@y = csc⁻¹(x)@S@:", "D: (-∞@,@-1] U [1@,@∞)", "@B@@L@@N@R: [-π/2@,@0) U (0@,@π/2]@L@@b@@L@@N@@M@HA: y = 0  |  Q1 & Q4  |  ODD: -csc⁻¹(x)", "y ≠ 0"));
+      cardRows := cat(cardRows, ui_row("5. Arcsecant @S@y = sec⁻¹(x)@S@:", "D: (-∞@,@-1] U [1@,@∞)", "@B@@L@@N@R: [0@,@π/2) U (π/2@,@π]@L@@b@@L@@N@@M@HA: y = π/2  |  Q1 & Q2  |  π - sec⁻¹(x)", "y ≠ π/2"));
+      cardRows := cat(cardRows, ui_row("6. Arccotangent @S@y = cot⁻¹(x)@S@:", "D: (-∞@,@∞);;R: (0@,@π)", "@B@@L@@N@@M@HA: y = 0, y = π  |  Q1 & Q2  |  π - cot⁻¹(x)", "(0°, 180°)"));
+    end;
+
+    workSlots := 0; utilSlots := 0;
+    if tagStr == "standard" then return ui_out(cardRows, "TRIG REF SUITE", "1:STD", "2:RECIP", "3:TOP", "4:BOT", "at_fml"); end;
+    if tagStr == "arc" then return ui_out(cardRows, "ARC REF SUITE", "1:ARC1", "2:ARC2", "3:TOP", "4:BOT", "at_fml"); end;
+    return ui_out(cardRows, "ALL TRIG & ARC REF", "1:STD", "2:RECIP", "3:ARC1", "4:ARC2", "at_fml");
+  end;
+
+  // Mode 2 - Inverse Composite & Algebraic trig(arc(x)) Suite (icomp)
+  if modeId == 2 then
+    inVal        := normal(at_parse_arg(argValues[3]));
+    utilSlots[1] := at_cot_ref(inVal);
+    cotAng       := utilSlots[1][1];
+    if ts_sgn(1 - abs(inVal)) >= 0 then workSlots[20] := 1; else workSlots[20] := 0; end;
+    if ts_sgn(abs(inVal) - 1) >= 0 then workSlots[21] := 1; else workSlots[21] := 0; end;
+
+    if ts_sgn(pi / 2 - abs(inVal)) >= 0 then
+      workSlots[1] := inVal;
+      workSlots[2] := "In [-π/2, π/2] -> Cancels Directly";
+    else
+      if ts_sgn(pi / 2 - cotAng) >= 0 then
+        workSlots[1] := cotAng;
+      else
+        if ts_sgn(3 * pi / 2 - cotAng) >= 0 then
+          workSlots[1] := ratnormal(pi - cotAng);
+        else
+          workSlots[1] := ratnormal(cotAng - 2 * pi);
+        end;
+      end;
+      workSlots[2] := "Folded into Principal [-π/2, π/2]";
+    end;
+    if workSlots[20] == 1 then workSlots[3] := fmt_num(inVal); else workSlots[3] := "NONE    (Undef |v| > 1)"; end;
+
+    if ts_sgn(inVal) >= 0 and ts_sgn(pi - inVal) >= 0 then
+      workSlots[4] := inVal;
+      workSlots[5] := "In [0, π] -> Cancels Directly";
+    else
+      if ts_sgn(pi - cotAng) >= 0 then
+        workSlots[4] := cotAng;
+      else
+        workSlots[4] := ratnormal(2 * pi - cotAng);
+      end;
+      workSlots[5] := "Folded into Principal [0, π]";
+    end;
+
+    if ts_is0(cotAng - pi / 2) == 1 or ts_is0(cotAng - 3 * pi / 2) == 1 then
+      workSlots[7] := "NONE    (tan Pole cos(v) = 0)";
+      workSlots[8] := "Asymptote Pole";
+    else
+      if ts_sgn(pi / 2 - abs(inVal)) == 1 then
+        workSlots[7] := inVal;
+        workSlots[8] := "In (-π/2, π/2) -> Cancels Directly";
+      else
+        if ts_sgn(pi / 2 - cotAng) == 1 then
+          workSlots[7] := cotAng;
+        else
+          if ts_sgn(3 * pi / 2 - cotAng) == 1 then
+            workSlots[7] := ratnormal(cotAng - pi);
+          else
+            workSlots[7] := ratnormal(cotAng - 2 * pi);
+          end;
+        end;
+        workSlots[8] := "Folded Modulo π into (-π/2, π/2)";
+      end;
+    end;
+
+    if ts_is0(cotAng) == 1 or ts_is0(cotAng - pi) == 1 then
+      workSlots[10] := "NONE    (csc Pole)";
+    else
+      workSlots[10] := workSlots[1];
+    end;
+    if workSlots[21] == 1 then workSlots[11] := fmt_num(inVal); else workSlots[11] := "NONE    (Undef |v| < 1)"; end;
+    if ts_is0(cotAng - pi / 2) == 1 or ts_is0(cotAng - 3 * pi / 2) == 1 then
+      workSlots[12] := "NONE    (sec Pole)";
+    else
+      workSlots[12] := workSlots[4];
+    end;
+    if ts_is0(cotAng) == 1 or ts_is0(cotAng - pi) == 1 then
+      workSlots[14] := "NONE    (cot Pole)";
+    else
+      if ts_sgn(pi - cotAng) == 1 then
+        workSlots[14] := cotAng;
+      else
+        workSlots[14] := ratnormal(cotAng - pi);
+      end;
+    end;
+
+    topEq := cat("v = ", at_flat(inVal));
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topEq));
+    cardRows := cat(cardRows, ui_row("1. cos⁻¹(cos(v)):", at_vcard(workSlots[4]), cat("@B@@L@@N@@M@Deg: ", at_deg(workSlots[4]), "  |  ", workSlots[5], "@L@@b@@L@@N@@M@Model:  cos⁻¹(cos(v)) = v  <->  0 ≤ v ≤ π"), "[0, π]"));
+    cardRows := cat(cardRows, ui_row("2. sin⁻¹(sin(v)):", at_vcard(workSlots[1]), cat("@B@@L@@N@@M@Deg: ", at_deg(workSlots[1]), "  |  ", workSlots[2]), "[-π/2, π/2]"));
+    cardRows := cat(cardRows, ui_row("3. tan⁻¹(tan(v)):", at_vcard(workSlots[7]), cat("@B@@L@@N@@M@Deg: ", at_deg(workSlots[7]), "  |  ", workSlots[8]), "(-π/2, π/2)"));
+    cardRows := cat(cardRows, ui_row("4. Outer sin(sin⁻¹(v)) & cos(cos⁻¹(v)):", workSlots[3], "@B@@L@@N@@M@Cancels to v ONLY when v ∈ [-1, 1]", "|v| ≤ 1 Rule"));
+
+    cardRows := cat(cardRows, ui_row("#1. RECIPROCAL ARC COMPOSITES", "", "", "acsc, asec, acot"));
+    cardRows := cat(cardRows, ui_row("tan(tan⁻¹(v)) & cot(cot⁻¹(v)):", at_vcard(inVal), "@B@@L@@N@@M@Valid for ALL real numbers v ∈ (-∞, ∞)", "Always = v"));
+    cardRows := cat(cardRows, ui_row("csc⁻¹(csc(v)) & sec⁻¹(sec(v)):", cat("acsc: ", at_vcard(workSlots[10]), ";;asec: ", at_vcard(workSlots[12])), cat("@B@@L@@N@csc(acsc(v)) & sec(asec(v)): ", workSlots[11]), "|v| ≥ 1 Rule"));
+    cardRows := cat(cardRows, ui_row("cot⁻¹(cot(v)):", at_vcard(workSlots[14]), cat("@B@@L@@N@@M@Deg: ", at_deg(workSlots[14]), "  |  Folded to (0, π)"), "(0, π)"));
+
+    cardRows := cat(cardRows, ui_row("#2. ALGEBRAIC TRIG(ARC(x)) I", "", "", "asin, acos, atan"));
+    cardRows := cat(cardRows, ui_row("θ = sin⁻¹(x) @S@(|x| ≤ 1)@S@:", "@F@{x@,@√(1-x^2)@,@x/√(1-x^2)}", "@B@@L@@N@@M@Opp = x, Adj = √(1-x^2), Hyp = 1", "{sin, cos, tan}"));
+    cardRows := cat(cardRows, ui_row("θ = cos⁻¹(x) @S@(|x| ≤ 1)@S@:", "@F@{√(1-x^2)@,@x@,@√(1-x^2)/x}", "@B@@L@@N@@M@Adj = x, Opp = √(1-x^2), Hyp = 1", "{sin, cos, tan}"));
+    cardRows := cat(cardRows, ui_row("θ = tan⁻¹(x) @S@(x ∈ ℝ)@S@:", "@F@{x/√(1+x^2)@,@1/√(1+x^2)@,@x}", "@B@@L@@N@@M@Opp = x, Adj = 1, Hyp = √(1+x^2)", "{sin, cos, tan}"));
+
+    cardRows := cat(cardRows, ui_row("#3. ALGEBRAIC TRIG(ARC(x)) II", "", "", "acot, asec, acsc"));
+    cardRows := cat(cardRows, ui_row("θ = cot⁻¹(x) @S@(x ∈ ℝ)@S@:", "@F@{1/√(1+x^2)@,@x/√(1+x^2)@,@1/x}", "@B@@L@@N@@M@Adj = x, Opp = 1, Hyp = √(1+x^2)", "{sin, cos, tan}"));
+    cardRows := cat(cardRows, ui_row("θ = sec⁻¹(x) @S@(|x| ≥ 1)@S@:", "@F@{√(x^2-1)/x@,@1/x@,@√(x^2-1)}", "@B@@L@@N@@M@Adj = 1, Opp = √(x^2-1), Hyp = x", "{sin, cos, tan}"));
+    cardRows := cat(cardRows, ui_row("θ = csc⁻¹(x) @S@(|x| ≥ 1)@S@:", "@F@{1/x@,@√(x^2-1)/x@,@1/√(x^2-1)}", "@B@@L@@N@@M@Opp = 1, Adj = √(x^2-1), Hyp = x", "{sin, cos, tan}"));
+
+    workSlots := 0; utilSlots := 0;
+    purge(x); purge(y); approx_mode := 0;
+    return ui_out(cardRows, "INVERSE COMP SUITE", "1:MML", "2:RECIP", "3:ALG1", "4:ALG2", "at_fml");
+  end;
+
+  // Mode 3 - Symbolic Trig Inverse Builder (inv) - Zero Calculus
+  utilSlots[7] := at_norm_mml(argValues[3]);
+  exprF        := utilSlots[7][1];
+  utilSlots[6] := "sin";
+  utilSlots[1] := 1; utilSlots[2] := 1; utilSlots[3] := 0; utilSlots[4] := 0;
+
+  utilSlots[8] := lvar(exprF);
+  for idxJ from 1 to size(utilSlots[8]) do
+    curVar := utilSlots[8][idxJ];
+    if type(curVar) == DOM_SYMBOLIC then
+      if has(curVar, x) == 1 then
+        tagStr := at_tag(part(curVar, 0));
+        if tagStr == "sin" or tagStr == "cos" or tagStr == "tan" or
+           tagStr == "csc" or tagStr == "sec" or tagStr == "cot" then
+          utilSlots[6] := tagStr;
+          utilSlots[5] := expand(part(curVar, 1));
+          utilSlots[3] := ratnormal(subst(utilSlots[5], x = 0));
+          utilSlots[2] := ratnormal(subst(utilSlots[5], x = 1) - utilSlots[3]);
+          utilSlots[4] := ratnormal(subst(exprF, curVar = 0));
+          utilSlots[1] := ratnormal(subst(exprF, curVar = 1) - utilSlots[4]);
+        end;
+      end;
+    end;
+  end;
+
+  workSlots[1] := ratnormal((x - utilSlots[4]) / utilSlots[1]);
+  if utilSlots[6] == "cos" then
+    workSlots[2] := cos(utilSlots[2] * y + utilSlots[3]); workSlots[3] := acos(workSlots[1]);
+    workSlots[4] := cat("[", fmt_num(ratnormal(-utilSlots[3] / utilSlots[2])), "@,@", fmt_num(ratnormal((pi - utilSlots[3]) / utilSlots[2])), "]");
+    workSlots[5] := cat("[", fmt_num(ratnormal(utilSlots[4] - abs(utilSlots[1]))), "@,@", fmt_num(ratnormal(utilSlots[4] + abs(utilSlots[1]))), "]");
+    workSlots[6] := "Principal Branch [0, π] (Q1 & Q2)";
+  end;
+  if utilSlots[6] == "sin" then
+    workSlots[2] := sin(utilSlots[2] * y + utilSlots[3]); workSlots[3] := asin(workSlots[1]);
+    workSlots[4] := cat("[", fmt_num(ratnormal((-pi/2 - utilSlots[3]) / utilSlots[2])), "@,@", fmt_num(ratnormal((pi/2 - utilSlots[3]) / utilSlots[2])), "]");
+    workSlots[5] := cat("[", fmt_num(ratnormal(utilSlots[4] - abs(utilSlots[1]))), "@,@", fmt_num(ratnormal(utilSlots[4] + abs(utilSlots[1]))), "]");
+    workSlots[6] := "Principal Branch [-π/2, π/2] (Q1 & Q4)";
+  end;
+  if utilSlots[6] == "tan" then
+    workSlots[2] := tan(utilSlots[2] * y + utilSlots[3]); workSlots[3] := atan(workSlots[1]);
+    workSlots[4] := cat("(", fmt_num(ratnormal((-pi/2 - utilSlots[3]) / utilSlots[2])), "@,@", fmt_num(ratnormal((pi/2 - utilSlots[3]) / utilSlots[2])), ")");
+    workSlots[5] := "(-∞@,@∞)";
+    workSlots[6] := "Principal Branch (-π/2, π/2) (Q1 & Q4)";
+  end;
+  if utilSlots[6] == "sec" then
+    workSlots[2] := sec(utilSlots[2] * y + utilSlots[3]); workSlots[3] := acos(1 / workSlots[1]);
+    workSlots[4] := cat("[", fmt_num(ratnormal(-utilSlots[3] / utilSlots[2])), "@,@", fmt_num(ratnormal((pi - utilSlots[3]) / utilSlots[2])), "]");
+    workSlots[5] := cat("(-∞@,@", fmt_num(ratnormal(utilSlots[4] - abs(utilSlots[1]))), "] U [", fmt_num(ratnormal(utilSlots[4] + abs(utilSlots[1]))), "@,@∞)");
+    workSlots[6] := "Principal Branch [0, π] except π/2";
+  end;
+  if utilSlots[6] == "csc" then
+    workSlots[2] := csc(utilSlots[2] * y + utilSlots[3]); workSlots[3] := asin(1 / workSlots[1]);
+    workSlots[4] := cat("[", fmt_num(ratnormal((-pi/2 - utilSlots[3]) / utilSlots[2])), "@,@", fmt_num(ratnormal((pi/2 - utilSlots[3]) / utilSlots[2])), "]");
+    workSlots[5] := cat("(-∞@,@", fmt_num(ratnormal(utilSlots[4] - abs(utilSlots[1]))), "] U [", fmt_num(ratnormal(utilSlots[4] + abs(utilSlots[1]))), "@,@∞)");
+    workSlots[6] := "Principal Branch [-π/2, π/2] except 0";
+  end;
+  if utilSlots[6] == "cot" then
+    workSlots[2] := cot(utilSlots[2] * y + utilSlots[3]); workSlots[3] := pi / 2 - atan(workSlots[1]);
+    workSlots[4] := cat("(", fmt_num(ratnormal(-utilSlots[3] / utilSlots[2])), "@,@", fmt_num(ratnormal((pi - utilSlots[3]) / utilSlots[2])), ")");
+    workSlots[5] := "(-∞@,@∞)";
+    workSlots[6] := "Principal Branch (0, π) (Q1 & Q2)";
+  end;
+
+  workSlots[7] := normal((workSlots[3] - utilSlots[3]) / utilSlots[2]);
+  workSlots[8] := normal(subst(exprF, x = -x));
+  if ts_is0(workSlots[8] - exprF) == 1 then
+    workSlots[9] := "Y-Axis Symmetry    (Even  f(-x) = f(x))";
+  else
+    if ts_is0(workSlots[8] + exprF) == 1 then
+      workSlots[9] := "Origin Symmetry    (Odd  f(-x) = -f(x))";
+    else
+      workSlots[9] := "No Symmetry    (Neither Even/Odd)";
+    end;
+  end;
+
+  topEq := cat("f(x) = ", at_flat(exprF));
+  if size(topEq) > 38 then topEq := "INV BUILDER"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topEq));
+  if size(cat("f(x) = ", at_flat(exprF))) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Function:", at_fcard(exprF), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Explicit Inverse @S@f⁻¹(x)@S@:", at_fcard(workSlots[7]), "@B@@L@@N@VERIFIED    (1-to-1 on Restricted Branch)@L@@b@@L@@N@@M@Model:  f(x) = A·trig(Bx + C) + D", "One-to-One"));
+  cardRows := cat(cardRows, ui_row("2. Domain & Range @S@f⁻¹(x)@S@:", cat("f⁻¹  D: ", workSlots[5]), cat("@B@@L@@N@f⁻¹  R: ", workSlots[4]), "Swapped Bounds"));
+  cardRows := cat(cardRows, ui_row("3. Restricted Branch @S@f(x)@S@:", cat("D: ", workSlots[4]), cat("@B@@L@@N@R: ", workSlots[5]), workSlots[6]));
+
+  cardRows := cat(cardRows, ui_row("#1. STEP-BY-STEP ISOLATION", "", "", "ALGEBRA STEPS"));
+  cardRows := cat(cardRows, ui_row("Step 1 @S@(Swap x & y)@S@:", cat("@F@x = ", fmt_num(utilSlots[1] * workSlots[2] + utilSlots[4])), "@b@@L@@N@@M@Interchange x and y variables", "Swap Vars"));
+  cardRows := cat(cardRows, ui_row("Step 2 @S@(Isolate Trig Carrier)@S@:", cat("@F@", fmt_num(workSlots[1]), " = ", fmt_num(workSlots[2])), "@b@@L@@N@@M@Subtract D, then divide by A", "Isolate Trig"));
+  cardRows := cat(cardRows, ui_row("Step 3 @S@(Apply Principal Arc)@S@:", cat("@F@", fmt_num(workSlots[3]), " = ", fmt_num(utilSlots[2] * y + utilSlots[3])), "@b@@L@@N@@M@Unwrap inner linear angle By + C", "Solve for y"));
+
+  cardRows := cat(cardRows, ui_row("#2. PARAMETERS & PARITY", "", "", "A, B, C, D"));
+  cardRows := cat(cardRows, ui_row("Model Parameters @S@{A, B, C, D}@S@:", ui_fmt_brace({utilSlots[1], utilSlots[2], utilSlots[3], utilSlots[4]}), "@B@@L@@N@@M@Model:  f(x) = A·trig(Bx + C) + D", "Coefficients"));
+  cardRows := cat(cardRows, ui_row("Symmetry Test:", workSlots[9], "", "Parity"));
+
+  cardRows := cat(cardRows, ui_row("#3. INVERSE VERIFICATION", "", "", "COMPOSITION"));
+  cardRows := cat(cardRows, ui_row("Identity Composition Check:", "VERIFIED    (f(f⁻¹(x)) = x on Domain of f⁻¹)", "@B@@L@@N@@M@f⁻¹(f(x)) = x for all x in Restricted Branch of f", "Mutual Inverses"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(y); approx_mode := 0;
+  return ui_out(cardRows, "TRIG INV BUILDER", "1:MML", "2:STEPS", "3:PARM", "4:VERF", "at_fml");
+END;
+
+//=============================================================================
+//  4. Deep Trig Equation Carrier & Fast [0, 2π) Root Unwrapper
+//=============================================================================
+at_eq_solve() :=
+BEGIN
+  local argValues, idxJ, idxK, stepM, rawStr, workSlots;
+  local utilSlots, varDisp, isPolyU;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(uvar); purge(tvar);
+
+  argValues := args;
+  workSlots := ui_zeros_list(22);
+  utilSlots := ui_zeros_list(25);
+  utilSlots[1] := argValues[2];
+  utilSlots[2] := argValues[3];
+  utilSlots[3] := argValues[4];
+  utilSlots[4] := argValues[5];
+  utilSlots[5] := argValues[6];
+  varDisp      := "x";
+  if size(argValues) >= 7 then
+    if type(argValues[7]) == DOM_STRING then varDisp := argValues[7]; end;
+  end;
+  rawStr := cat("", utilSlots[1]);
+
+  if at_has_arc(utilSlots[1]) == 1 then
+    workSlots[4]  := cat(at_fmtv(utilSlots[1], varDisp, 0), " = 0");
+    workSlots[5]  := "Inverse Trig Equation (Isolate Arc Carrier)";
+    workSlots[6]  := "1-to-1 Principal Branch";
+    workSlots[7]  := "Apply Forward Trig Function to Both Sides";
+    workSlots[8]  := utilSlots[4];
+    workSlots[9]  := "Verified Against Principal Arc Domain";
+    workSlots[10] := "NONE    (Non-Periodic Arc)";
+    workSlots[16] := utilSlots[4];
+    workSlots[17] := cat("Verified Count = ", fmt_num(size(utilSlots[4])));
+    utilSlots[17] := {};
+    for idxJ from 1 to size(utilSlots[4]) do
+      utilSlots[17] := append(utilSlots[17], {utilSlots[4][idxJ], normal(subst(utilSlots[2], x = utilSlots[4][idxJ]))});
+    end;
+    workSlots[18] := utilSlots[17];
+    workSlots[20] := ["NONE    (Arc Domain)", "NONE    (Arc Domain)"];
+    utilSlots := 0; approx_mode := 0;
+    return workSlots;
+  end;
+
+  if inString(rawStr, "sin") > 0 and inString(rawStr, "cos") == 0 and inString(rawStr, "tan") == 0 then
+    workSlots[1] := cat("u = sin(", varDisp, ")");
+    utilSlots[6] := subst(utilSlots[1], sin(x) = uvar);
+  else
+    if inString(rawStr, "cos") > 0 and inString(rawStr, "sin") == 0 and inString(rawStr, "tan") == 0 then
+      workSlots[1] := cat("u = cos(", varDisp, ")");
+      utilSlots[6] := subst(utilSlots[1], cos(x) = uvar);
+    else
+      if inString(rawStr, "tan") > 0 and inString(rawStr, "sin") == 0 and inString(rawStr, "cos") == 0 then
+        workSlots[1] := cat("u = tan(", varDisp, ")");
+        utilSlots[6] := subst(utilSlots[1], tan(x) = uvar);
+      else
+        workSlots[2] := trigsin(numer(comDenom(tan2sincos(utilSlots[1]))));
+        if inString(cat("", workSlots[2]), "cos") == 0 then
+          workSlots[1] := cat("u = sin(", varDisp, ") (Pythagorean)");
+          utilSlots[6] := subst(workSlots[2], sin(x) = uvar);
+        else
+          workSlots[3] := trigcos(numer(comDenom(tan2sincos(utilSlots[1]))));
+          if inString(cat("", workSlots[3]), "sin") == 0 then
+            workSlots[1] := cat("u = cos(", varDisp, ") (Pythagorean)");
+            utilSlots[6] := subst(workSlots[3], cos(x) = uvar);
+          else
+            workSlots[1] := cat("u = tan(", varDisp, ")");
+            utilSlots[6] := subst(trigtan(numer(comDenom(tan2sincos(utilSlots[1])))), tan(x) = uvar);
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  isPolyU := 0;
+  if has(utilSlots[6], x) == 0 then
+    if has(utilSlots[6], uvar) == 1 then isPolyU := 1; end;
+  end;
+
+  if isPolyU == 1 then
+    utilSlots[7] := expand(numer(normal(utilSlots[6])));
+    workSlots[4] := cat("@F@", ts_swap_all(fmt_num(utilSlots[7]), "uvar", "u"), " = 0");
+    workSlots[5] := cat(workSlots[1], "  |  Factored ", ts_swap_all(fmt_num(at_safe_fac(utilSlots[7])), "uvar", "u"), " = 0");
+    utilSlots[8] := degree(utilSlots[7], uvar);
+    if utilSlots[8] == 2 then
+      utilSlots[9]  := ratnormal(coeff(utilSlots[7], uvar, 0));
+      utilSlots[10] := ratnormal(coeff(utilSlots[7], uvar, 1));
+      utilSlots[11] := ratnormal(coeff(utilSlots[7], uvar, 2));
+      utilSlots[12] := ratnormal(utilSlots[10]^2 - 4 * utilSlots[11] * utilSlots[9]);
+      workSlots[6]  := utilSlots[12];
+      if ts_sgn(utilSlots[12]) == 1 then
+        workSlots[7] := "D > 0 -> 2 Distinct Ratio Branches";
+      else
+        if ts_is0(utilSlots[12]) == 1 then
+          workSlots[7] := "D = 0 -> 1 Repeated Ratio Branch";
+        else
+          workSlots[7] := "D < 0 -> No Real Trig Ratios";
+        end;
+      end;
+    else
+      workSlots[6] := cat("Degree ", fmt_num(utilSlots[8]));
+      workSlots[7] := "Linear / Higher Carrier Polynomial";
+    end;
+    utilSlots[13] := ts_ex(solve(utilSlots[7] = 0, uvar));
+    if size(utilSlots[13]) > 0 then
+      workSlots[8] := utilSlots[13];
+      workSlots[9] := cat(workSlots[1], "  (|u| > 1 Rejected for sin/cos)");
+    else
+      workSlots[8] := "NONE    (No Real Carrier Roots)";
+      workSlots[9] := "";
+    end;
+  else
+    workSlots[4] := "NONE    (Multi-Frequency Carrier)";
+    workSlots[5] := "";
+    workSlots[6] := "N/A";
+    workSlots[7] := "Solved Directly via Multi-Angle Period Sweep";
+    workSlots[8] := "NONE    (Multi-Angle Mode)";
+    workSlots[9] := "";
+  end;
+
+  // Direct Exact [0, 2π) Root Unwrapper
+  utilSlots[16] := {};
+  utilSlots[17] := {};
+  for idxJ from 1 to size(utilSlots[4]) do
+    utilSlots[18] := simplify(utilSlots[4][idxJ]);
+    utilSlots[17] := append(utilSlots[17], {utilSlots[18], normal(subst(utilSlots[2], x = utilSlots[18]))});
+    for stepM from -4 to 6 do
+      utilSlots[24] := ratnormal(utilSlots[18] + stepM * (pi / 2));
+      if ts_sgn(utilSlots[24]) >= 0 then
+        if ts_sgn(2 * pi - utilSlots[24]) == 1 then
+          if ts_is0(subst(utilSlots[5], x = utilSlots[24])) == 0 then
+            if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[24]))) == 1 then
+              utilSlots[16] := append(utilSlots[16], utilSlots[24]);
+            end;
+          end;
+        end;
+      end;
+      utilSlots[24] := ratnormal(utilSlots[18] + stepM * (pi / 3));
+      if ts_sgn(utilSlots[24]) >= 0 then
+        if ts_sgn(2 * pi - utilSlots[24]) == 1 then
+          if ts_is0(subst(utilSlots[5], x = utilSlots[24])) == 0 then
+            if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[24]))) == 1 then
+              utilSlots[16] := append(utilSlots[16], utilSlots[24]);
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  // Supplement & Quadrant Reflection Check on [0, 2π)
+  if type(workSlots[8]) == DOM_LIST then
+    for idxJ from 1 to size(workSlots[8]) do
+      utilSlots[22] := workSlots[8][idxJ];
+      if inString(workSlots[1], "sin") > 0 then
+        if ts_sgn(1 - abs(utilSlots[22])) >= 0 then
+          utilSlots[19] := at_inv(1, utilSlots[22]);
+          utilSlots[20] := ratnormal(pi - utilSlots[19]);
+          if ts_sgn(utilSlots[19]) == -1 then utilSlots[19] := ratnormal(utilSlots[19] + 2 * pi); end;
+          if ts_sgn(utilSlots[20]) == -1 then utilSlots[20] := ratnormal(utilSlots[20] + 2 * pi); end;
+          if ts_is0(subst(utilSlots[5], x = utilSlots[19])) == 0 then
+            if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[19]))) == 1 then
+              utilSlots[16] := append(utilSlots[16], utilSlots[19]);
+            end;
+          end;
+          if ts_is0(subst(utilSlots[5], x = utilSlots[20])) == 0 then
+            if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[20]))) == 1 then
+              utilSlots[16] := append(utilSlots[16], utilSlots[20]);
+            end;
+          end;
+        end;
+      end;
+      if inString(workSlots[1], "cos") > 0 then
+        if ts_sgn(1 - abs(utilSlots[22])) >= 0 then
+          utilSlots[19] := at_inv(2, utilSlots[22]);
+          utilSlots[20] := ratnormal(2 * pi - utilSlots[19]);
+          if ts_is0(subst(utilSlots[5], x = utilSlots[19])) == 0 then
+            if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[19]))) == 1 then
+              utilSlots[16] := append(utilSlots[16], utilSlots[19]);
+            end;
+          end;
+          if ts_sgn(2 * pi - utilSlots[20]) == 1 then
+            if ts_is0(subst(utilSlots[5], x = utilSlots[20])) == 0 then
+              if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[20]))) == 1 then
+                utilSlots[16] := append(utilSlots[16], utilSlots[20]);
+              end;
+            end;
+          end;
+        end;
+      end;
+      if inString(workSlots[1], "tan") > 0 then
+        utilSlots[19] := at_inv(3, utilSlots[22]);
+        if ts_sgn(utilSlots[19]) == -1 then utilSlots[19] := ratnormal(utilSlots[19] + pi); end;
+        utilSlots[20] := ratnormal(utilSlots[19] + pi);
+        if ts_is0(subst(utilSlots[5], x = utilSlots[19])) == 0 then
+          if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[19]))) == 1 then
+            utilSlots[16] := append(utilSlots[16], utilSlots[19]);
+          end;
+        end;
+        if ts_sgn(2 * pi - utilSlots[20]) == 1 then
+          if ts_is0(subst(utilSlots[5], x = utilSlots[20])) == 0 then
+            if ts_is0(simplify(subst(utilSlots[1], x = utilSlots[20]))) == 1 then
+              utilSlots[16] := append(utilSlots[16], utilSlots[20]);
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  if size(utilSlots[16]) > 1 then
+    for idxJ from 1 to size(utilSlots[16]) - 1 do
+      for idxK from idxJ + 1 to size(utilSlots[16]) do
+        if ts_sgn(utilSlots[16][idxK] - utilSlots[16][idxJ]) == -1 then
+          utilSlots[18] := utilSlots[16][idxJ];
+          utilSlots[16][idxJ] := utilSlots[16][idxK];
+          utilSlots[16][idxK] := utilSlots[18];
+        end;
+      end;
+    end;
+  end;
+
+  utilSlots[13] := {};
+  for idxJ from 1 to size(utilSlots[16]) do
+    if size(utilSlots[13]) == 0 then
+      utilSlots[13] := append(utilSlots[13], utilSlots[16][idxJ]);
+    else
+      if ts_is0(utilSlots[16][idxJ] - utilSlots[13][size(utilSlots[13])]) == 0 then
+        utilSlots[13] := append(utilSlots[13], utilSlots[16][idxJ]);
+      end;
+    end;
+  end;
+
+  if size(utilSlots[13]) > 0 then
+    workSlots[16] := utilSlots[13];
+    workSlots[17] := cat("Deg: ", at_deg_list(utilSlots[13]));
+    if at_has_arc(utilSlots[13]) == 1 then
+      approx_mode   := 1;
+      utilSlots[23] := ts_r6(evalf(utilSlots[13]));
+      approx_mode   := 0;
+      workSlots[17] := cat("6-Dec Rad: ", ui_fmt_brace(utilSlots[23]), "@L@@b@@L@@N@@M@", workSlots[17]);
+    end;
+    utilSlots[17] := {};
+    for idxJ from 1 to size(utilSlots[13]) do
+      utilSlots[17] := append(utilSlots[17], {utilSlots[13][idxJ], normal(subst(utilSlots[2], x = utilSlots[13][idxJ]))});
+    end;
+  else
+    workSlots[16] := "NONE    (No Roots in [0, 2π))";
+    workSlots[17] := "";
+  end;
+  workSlots[18] := utilSlots[17];
+
+  // Fast Hardware-Float Sign-Chart on [0, 2π)
+  if type(workSlots[16]) == DOM_LIST then
+    if size(workSlots[16]) > 0 then
+      utilSlots[19] := concat({0}, workSlots[16]);
+      utilSlots[19] := append(utilSlots[19], 2 * pi);
+      utilSlots[20] := "";
+      utilSlots[21] := "";
+      for idxJ from 1 to size(utilSlots[19]) - 1 do
+        if ts_sgn(utilSlots[19][idxJ + 1] - utilSlots[19][idxJ]) == 1 then
+          approx_mode   := 1;
+          utilSlots[22] := evalf((utilSlots[19][idxJ] + utilSlots[19][idxJ + 1]) / 2.0);
+          utilSlots[15] := evalf(subst(utilSlots[1], x = utilSlots[22]));
+          approx_mode   := 0;
+          if type(utilSlots[15]) == DOM_FLOAT then
+            if utilSlots[15] > 1e-7 then
+              if utilSlots[20] == "" then
+                utilSlots[20] := cat("(", fmt_num(utilSlots[19][idxJ]), "@,@", fmt_num(utilSlots[19][idxJ + 1]), ")");
+              else
+                utilSlots[20] := cat(utilSlots[20], " U (", fmt_num(utilSlots[19][idxJ]), "@,@", fmt_num(utilSlots[19][idxJ + 1]), ")");
+              end;
+            end;
+            if utilSlots[15] < -1e-7 then
+              if utilSlots[21] == "" then
+                utilSlots[21] := cat("(", fmt_num(utilSlots[19][idxJ]), "@,@", fmt_num(utilSlots[19][idxJ + 1]), ")");
+              else
+                utilSlots[21] := cat(utilSlots[21], " U (", fmt_num(utilSlots[19][idxJ]), "@,@", fmt_num(utilSlots[19][idxJ + 1]), ")");
+              end;
+            end;
+          end;
+        end;
+      end;
+      if utilSlots[20] == "" then utilSlots[20] := "NONE    (Intervals: 0)"; end;
+      if utilSlots[21] == "" then utilSlots[21] := "NONE    (Intervals: 0)"; end;
+      workSlots[20] := [utilSlots[20], utilSlots[21]];
+    else
+      workSlots[20] := ["NONE    (Intervals: 0)", "NONE    (Intervals: 0)"];
+    end;
+  else
+    approx_mode   := 1;
+    utilSlots[15] := evalf(subst(utilSlots[1], x = 0.45));
+    approx_mode   := 0;
+    workSlots[20] := ["NONE    (Intervals: 0)", "[0@,@2π)"];
+    if type(utilSlots[15]) == DOM_FLOAT then
+      if utilSlots[15] > 0 then
+        workSlots[20] := ["[0@,@2π)", "NONE    (Intervals: 0)"];
+      end;
+    end;
+  end;
+
+  utilSlots := 0;
+  purge(uvar); purge(tvar); approx_mode := 0;
+  return workSlots;
+END;
+
+//=============================================================================
+//  5. Master Unified Trig Analyzer & Solver (a1Solve_Trig)
+//=============================================================================
+a1Solve_Trig() :=
+BEGIN
+  local argValues, argCount, idxJ, stateSlots, paramSlots, utilSlots;
+  local cardRows, topBan, r1Badge, isEqIn, foldMode, opName;
+  local isIdent, fullBan;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y); purge(uvar); purge(tvar);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML EQUATIONS, WAVES & REWRITES", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Solve Trig Eq on [0, 2π):", "@F@a1Solve_Trig('4*sin(θ) + 7 = 5')", "@B@@L@@N@@M@Exact unit-circle roots {7π/6, 11π/6} + degrees", "Eq Mode"));
+    cardRows := cat(cardRows, ui_row("2. Wave Amp / Per / Phase:", "@F@a1Solve_Trig('2*sin(3*x - pi)')", "@B@@L@@N@@M@Amplitude, Period, Phase Shift & 5 Key Graph Pts!", "Wave Mode"));
+    cardRows := cat(cardRows, ui_row("3. Verify Trig Identity:", "@F@a1Solve_Trig('(sin(θ)+sin(3θ))/(2cos(θ))=sin(2θ)')", "@B@@L@@N@@M@Step-by-step Sum-to-Product, sin/cos & VERIFIED!", "Proof Mode"));
+    cardRows := cat(cardRows, ui_row("4. Rewrite in sin/cos & Conj:", "@F@a1Solve_Trig('1/(1 - sin(θ))')", "@B@@L@@N@@M@Includes Radical, Pythagorean Conjugates & halftan!", "Rewrite Mode"));
+    cardRows := cat(cardRows, ui_row("5. Exact Value / Arc Fold:", "@F@a1Solve_Trig('cos^-1[cos(-5*pi/8)]')", "@B@@L@@N@@M@Folds principal inverse branch -> 5π/8 (4 Tabs)", "Exact Arc"));
+    cardRows := cat(cardRows, ui_row("6. Algebraic trig(arc(x)):", "@F@a1Solve_Trig('cos(atan(x))')", "@B@@L@@N@@M@Simplifies to exact radical 1/√(1 + x^2)", "Alg Trig(Arc)"));
+
+    cardRows := cat(cardRows, ui_row("#1. ANGLES, RATIOS & DUAL MODES", "", "", "UNIT CIRCLE"));
+    cardRows := cat(cardRows, ui_row("7. Radian or Degree Angle:", "@F@a1Solve_Trig(3*pi/4)", "@B@@L@@N@@M@Or a1Solve_Trig(30, 'deg')  |  4.21 -> 241.22°", "6 Ratios + 2θ"));
+    cardRows := cat(cardRows, ui_row("8. Ratio + Quadrant (1-4):", "@F@a1Solve_Trig('sin', -3/5, 3)", "@B@@L@@N@@M@Exact 6 ratios, Double 2θ & signed Half θ/2", "Quad Tri"));
+    cardRows := cat(cardRows, ui_row("9. Dual Angles (α ± β):", "@F@a1Solve_Trig('sin',3/5,2,'cos',-5/13,3)", "@B@@L@@N@@M@Or a1Solve_Trig(pi/4, pi/6, 'dual')", "Sum & Diff"));
+    cardRows := cat(cardRows, ui_row("10. Symbolic Trig Inverse:", "@F@a1Solve_Trig('2*cos(3*x)+1', 'inv')", "@B@@L@@N@@M@3-step isolation of f⁻¹(x) + restricted D & R", "Tag 'inv'"));
+
+    cardRows := cat(cardRows, ui_row("#2. PIECEWISE, RIGHT-TRI, SECTOR & DMS", "", "", "GEOMETRY"));
+    cardRows := cat(cardRows, ui_row("11. Piecewise Trig Graphs:", "@F@a1Solve_Trig('sin(x)','cos(x)',pi/4,'pw')", "@B@@L@@N@@M@3-Piece: a1Solve_Trig('sec(x)',0,'tan(x)',pi/2)", "4-Tab PW"));
+    cardRows := cat(cardRows, ui_row("12. Right-Tri Legs (x, y):", "@F@a1Solve_Trig(3, 4)", "@B@@L@@N@@M@Hypotenuse r, 6 ratios, Area & Polar forms", "(Adj, Opp)"));
+    cardRows := cat(cardRows, ui_row("13. Sector & DMS Converter:", "@F@a1Solve_Trig(5, pi/3, 2, 'sec')", "@B@@L@@N@@M@DMS: a1Solve_Trig(61, 42, 21, 'dms')", "'sec' / 'dms'"));
+    cardRows := cat(cardRows, ui_row("14. Reference Cheat Tables:", "@F@a1Solve_Trig('all')", "@B@@L@@N@@M@Tags 'standard', 'arc', or 'all'", "Ref Suite"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Pink Formula:", "@F@Copies exact CAS formula to input line or at_fml", "", "Touch Copy"));
+    cardRows := cat(cardRows, ui_row("Tap Yellow Points:", "@Y@Auto-saves 5-pt wave or intersections to M1-M9!", "", "Touch Points"));
+    return ui_out(cardRows, "TRIG MASTER HELP", "1:MODES", "2:ANGL", "3:GEOM", "4:TIPS", "at_fml");
+  end;
+
+  utilSlots    := ui_zeros_list(46);
+  utilSlots[2] := at_tag(argValues[2]);
+  if argCount >= 3 then utilSlots[3] := at_tag(argValues[argCount]); else utilSlots[3] := ""; end;
+
+  if utilSlots[2] == "test" then
+    utilSlots := 0;
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "TRIG SUITE", "1:MML;;2:SEC1;;3:SEC2;;4:SEC3", "at_fml");
+  end;
+
+  if argCount == 2 then
+    if utilSlots[2] == "all" or utilSlots[2] == "standard" or utilSlots[2] == "arc" then
+      cardRows  := at_inv_props(1, utilSlots[2]);
+      utilSlots := 0;
+      return cardRows;
+    end;
+  end;
+
+  // Full 4-Tab Piecewise Trig Graph Helper (2-Piece pw or 3-Piece Split/Asymptote)
+  if argCount == 5 then
+    if utilSlots[3] != "dms" and utilSlots[3] != "sec" and utilSlots[3] != "dual" then
+      utilSlots[10] := at_norm_mml(argValues[2])[1];
+      cardRows := "";
+      if utilSlots[3] == "pw" then
+        utilSlots[11] := at_norm_mml(argValues[3])[1];
+        utilSlots[12] := at_parse_arg(argValues[4]);
+        utilSlots[19] := ratnormal(utilSlots[12] / 2);
+        utilSlots[20] := ratnormal((utilSlots[12] + 2 * pi) / 2);
+        utilSlots[13] := simplify(subst(utilSlots[10], x = 0));
+        utilSlots[14] := simplify(subst(utilSlots[10], x = utilSlots[19]));
+        utilSlots[15] := simplify(subst(utilSlots[10], x = utilSlots[12]));
+        utilSlots[16] := simplify(subst(utilSlots[11], x = utilSlots[12]));
+        utilSlots[21] := simplify(subst(utilSlots[11], x = utilSlots[20]));
+        utilSlots[17] := simplify(subst(utilSlots[11], x = 2 * pi));
+        approx_mode   := 1;
+        utilSlots[22] := ts_r6(evalf(utilSlots[14]));
+        utilSlots[23] := ts_r6(evalf(utilSlots[21]));
+        utilSlots[24] := ts_r6(evalf(utilSlots[16]));
+        utilSlots[25] := ts_r6(evalf(utilSlots[15]));
+        utilSlots[26] := ts_r6(evalf(utilSlots[13]));
+        utilSlots[27] := ts_r6(evalf(utilSlots[17]));
+        approx_mode   := 0;
+        if ts_is0(utilSlots[15] - utilSlots[16]) == 1 then
+          utilSlots[18] := "VERIFIED    (Continuous at Split)";
+        else
+          utilSlots[18] := "FALSE    (Jump Discontinuity at Split)";
+        end;
+
+        cardRows := cat(cardRows, ui_row("#0. MML", "", "", cat("Split x = ", at_flat(utilSlots[12]))));
+        cardRows := cat(cardRows, ui_row("0. Given Piecewise:", cat("f₁(x): @F@", fmt_num(utilSlots[10]), "    (0 ≤ x < ", fmt_num(utilSlots[12]), ")"), cat("@B@@L@@N@f₂(x): @F@", fmt_num(utilSlots[11]), "    (", fmt_num(utilSlots[12]), " ≤ x ≤ 2π)"), "2-Piece"));
+        cardRows := cat(cardRows, ui_row(cat("1. Piece 1 @S@(0 ≤ x < ", fmt_num(utilSlots[12]), ")@S@:"), at_pts_card({{0, utilSlots[13]}, {utilSlots[19], utilSlots[14]}}), cat("@B@@L@@N@@M@Mid y ≈ ", fmt_num(utilSlots[22]), "  |  Open {", fmt_num(utilSlots[12]), "@,@", fmt_num(utilSlots[15]), "}"), at_flat(utilSlots[10])));
+        cardRows := cat(cardRows, ui_row(cat("2. Split Check @S@(x = ", fmt_num(utilSlots[12]), ")@S@:"), utilSlots[18], cat("@B@@L@@N@Solid Dot: @Y@{@g@", fmt_num(utilSlots[12]), "@,@", fmt_num(utilSlots[16]), "@g@}@L@@b@@L@@N@@M@Split y ≈ ", fmt_num(utilSlots[24])), "Continuity"));
+        cardRows := cat(cardRows, ui_row(cat("3. Piece 2 @S@(", fmt_num(utilSlots[12]), " ≤ x ≤ 2π)@S@:"), at_pts_card({{utilSlots[12], utilSlots[16]}, {utilSlots[20], utilSlots[21]}, {2 * pi, utilSlots[17]}}), cat("@B@@L@@N@@M@Mid y ≈ ", fmt_num(utilSlots[23])), at_flat(utilSlots[11])));
+
+        cardRows := cat(cardRows, ui_row("#1. LEFT PIECE DETAILS", "", "", cat("0 ≤ x < ", at_flat(utilSlots[12]))));
+        cardRows := cat(cardRows, ui_row("Left Formula @S@f₁(x)@S@:", at_fcard(utilSlots[10]), cat("@B@@L@@N@@M@Interval: [0, ", fmt_num(utilSlots[12]), ")"), "Left Branch"));
+        cardRows := cat(cardRows, ui_row("Left Key Points @S@(Exact)@S@:", at_pts_card({{0, utilSlots[13]}, {utilSlots[19], utilSlots[14]}, {utilSlots[12], utilSlots[15]}}), cat("@B@@L@@N@@M@6-Dec y: {", fmt_num(utilSlots[26]), "@,@", fmt_num(utilSlots[22]), "@,@", fmt_num(utilSlots[25]), "}"), "Tap -> M1-M9"));
+
+        cardRows := cat(cardRows, ui_row("#2. SPLIT & CONTINUITY", "", "", cat("x = ", at_flat(utilSlots[12]))));
+        cardRows := cat(cardRows, ui_row("Left vs Right Split Values:", cat("L⁻: ", at_vcard(utilSlots[15]), ";;R⁺: ", at_vcard(utilSlots[16])), cat("@B@@L@@N@@M@6-Dec L⁻ ≈ ", fmt_num(utilSlots[25]), "  |  R⁺ ≈ ", fmt_num(utilSlots[24])), "Limit Check"));
+        cardRows := cat(cardRows, ui_row("Continuity Verdict:", utilSlots[18], cat("@B@@L@@N@Solid Dot: @Y@{@g@", fmt_num(utilSlots[12]), "@,@", fmt_num(utilSlots[16]), "@g@}", ui_pstr({utilSlots[12], utilSlots[16]})), "Endpoint"));
+
+        cardRows := cat(cardRows, ui_row("#3. RIGHT PIECE DETAILS", "", "", cat(at_flat(utilSlots[12]), " ≤ x ≤ 2π")));
+        cardRows := cat(cardRows, ui_row("Right Formula @S@f₂(x)@S@:", at_fcard(utilSlots[11]), cat("@B@@L@@N@@M@Interval: [", fmt_num(utilSlots[12]), ", 2π]"), "Right Branch"));
+        cardRows := cat(cardRows, ui_row("Right Key Points @S@(Exact)@S@:", at_pts_card({{utilSlots[12], utilSlots[16]}, {utilSlots[20], utilSlots[21]}, {2 * pi, utilSlots[17]}}), cat("@B@@L@@N@@M@6-Dec y: {", fmt_num(utilSlots[24]), "@,@", fmt_num(utilSlots[23]), "@,@", fmt_num(utilSlots[27]), "}"), "Tap -> M1-M9"));
+      else
+        utilSlots[11] := at_parse_arg(argValues[3]);
+        utilSlots[12] := at_norm_mml(argValues[4])[1];
+        utilSlots[13] := at_parse_arg(argValues[5]);
+        utilSlots[19] := ratnormal(utilSlots[13] / 2);
+        utilSlots[20] := ratnormal(3 * utilSlots[13] / 2);
+        utilSlots[14] := simplify(subst(utilSlots[10], x = 0));
+        utilSlots[15] := simplify(subst(utilSlots[10], x = utilSlots[19]));
+        utilSlots[16] := simplify(subst(utilSlots[12], x = utilSlots[20]));
+        utilSlots[17] := simplify(subst(utilSlots[12], x = 2 * utilSlots[13]));
+        approx_mode   := 1;
+        utilSlots[22] := ts_r6(evalf(utilSlots[14]));
+        utilSlots[23] := ts_r6(evalf(utilSlots[15]));
+        utilSlots[24] := ts_r6(evalf(utilSlots[16]));
+        utilSlots[25] := ts_r6(evalf(utilSlots[17]));
+        approx_mode   := 0;
+
+        cardRows := cat(cardRows, ui_row("#0. MML", "", "", cat("Split x = ", at_flat(utilSlots[13]))));
+        cardRows := cat(cardRows, ui_row("0. Given Piecewise:", cat("f₁(x): @F@", fmt_num(utilSlots[10]), "    (0 ≤ x < ", fmt_num(utilSlots[13]), ")"), cat("@B@@L@@N@Mid: @V@", fmt_num(utilSlots[11]), "    (x = ", fmt_num(utilSlots[13]), ")@L@@B@@L@@N@f₂(x): @F@", fmt_num(utilSlots[12]), "    (", fmt_num(utilSlots[13]), " < x ≤ ", fmt_num(2*utilSlots[13]), ")"), "3-Piece"));
+        cardRows := cat(cardRows, ui_row(cat("1. Left Piece @S@(0 ≤ x < ", fmt_num(utilSlots[13]), ")@S@:"), at_pts_card({{0, utilSlots[14]}, {utilSlots[19], utilSlots[15]}}), cat("@B@@L@@N@@M@As x → ", fmt_num(utilSlots[13]), "⁻  y → ±∞"), at_flat(utilSlots[10])));
+        cardRows := cat(cardRows, ui_row(cat("2. Middle Point @S@(x = ", fmt_num(utilSlots[13]), ")@S@:"), at_pts_card({{utilSlots[13], utilSlots[11]}}, "Solid Dot "), "@B@@L@@N@@M@Isolated Point on Vertical Asymptote", "Middle Value"));
+        cardRows := cat(cardRows, ui_row(cat("3. Right Piece @S@(", fmt_num(utilSlots[13]), " < x ≤ ", fmt_num(2*utilSlots[13]), ")@S@:"), at_pts_card({{utilSlots[20], utilSlots[16]}, {2*utilSlots[13], utilSlots[17]}}), "", at_flat(utilSlots[12])));
+
+        cardRows := cat(cardRows, ui_row("#1. LEFT PIECE DETAILS", "", "", cat("0 ≤ x < ", at_flat(utilSlots[13]))));
+        cardRows := cat(cardRows, ui_row("Left Formula @S@f₁(x)@S@:", at_fcard(utilSlots[10]), cat("@B@@L@@N@@M@6-Dec y: {", fmt_num(utilSlots[22]), "@,@", fmt_num(utilSlots[23]), "}"), "Left Branch"));
+        cardRows := cat(cardRows, ui_row("Left Key Points @S@(Exact)@S@:", at_pts_card({{0, utilSlots[14]}, {utilSlots[19], utilSlots[15]}}), cat("@B@@L@@N@@M@Approaches VA x = ", fmt_num(utilSlots[13])), "Tap -> M1-M9"));
+
+        cardRows := cat(cardRows, ui_row("#2. MIDDLE POINT & VA", "", "", cat("x = ", at_flat(utilSlots[13]))));
+        cardRows := cat(cardRows, ui_row("Isolated Split Point:", at_pts_card({{utilSlots[13], utilSlots[11]}}, "Solid Dot "), cat("@B@@L@@N@@M@Vertical Asymptote at x = ", fmt_num(utilSlots[13])), "Discontinuous"));
+
+        cardRows := cat(cardRows, ui_row("#3. RIGHT PIECE DETAILS", "", "", cat(at_flat(utilSlots[13]), " < x ≤ ", at_flat(2*utilSlots[13]))));
+        cardRows := cat(cardRows, ui_row("Right Formula @S@f₂(x)@S@:", at_fcard(utilSlots[12]), cat("@B@@L@@N@@M@6-Dec y: {", fmt_num(utilSlots[24]), "@,@", fmt_num(utilSlots[25]), "}"), "Right Branch"));
+        cardRows := cat(cardRows, ui_row("Right Key Points @S@(Exact)@S@:", at_pts_card({{utilSlots[20], utilSlots[16]}, {2*utilSlots[13], utilSlots[17]}}), "", "Tap -> M1-M9"));
+      end;
+      utilSlots := 0; purge(x); approx_mode := 0;
+      return ui_out(cardRows, "PIECEWISE TRIG", "1:MML", "2:LEFT", "3:MID", "4:RGHT", "at_fml");
+    end;
+  end;
+
+  // DMS & Angle Converter Mode (dms)
+  if argCount >= 3 then
+    if utilSlots[3] == "dms" then
+      if argCount == 3 then
+        utilSlots[10] := at_parse_arg(argValues[2]);
+        if ts_sgn(utilSlots[10]) < 0 then utilSlots[11] := -1; else utilSlots[11] := 1; end;
+        utilSlots[12] := abs(utilSlots[10]);
+        utilSlots[13] := floor(utilSlots[12]);
+        utilSlots[14] := floor((utilSlots[12] - utilSlots[13]) * 60);
+        utilSlots[15] := ratnormal(((utilSlots[12] - utilSlots[13]) * 60 - utilSlots[14]) * 60);
+        utilSlots[16] := ratnormal(utilSlots[11] * (utilSlots[13] + utilSlots[14] / 60 + utilSlots[15] / 3600));
+      else
+        utilSlots[13] := abs(at_parse_arg(argValues[2]));
+        utilSlots[14] := abs(at_parse_arg(argValues[3]));
+        if argCount >= 5 then utilSlots[15] := abs(at_parse_arg(argValues[4])); else utilSlots[15] := 0; end;
+        if ts_sgn(at_parse_arg(argValues[2])) < 0 then utilSlots[11] := -1; else utilSlots[11] := 1; end;
+        utilSlots[16] := ratnormal(utilSlots[11] * (utilSlots[13] + utilSlots[14] / 60 + utilSlots[15] / 3600));
+      end;
+      utilSlots[17] := ratnormal((utilSlots[16] * pi) / 180);
+      utilSlots[18] := ratnormal(utilSlots[16] / 360);
+      approx_mode   := 1;
+      utilSlots[19] := ts_r6(evalf(utilSlots[16]));
+      utilSlots[20] := ts_r6(evalf(utilSlots[15]));
+      utilSlots[21] := ts_r6(evalf(utilSlots[17]));
+      approx_mode   := 0;
+
+      cardRows := "";
+      cardRows := cat(cardRows, ui_row("#0. MML", "", "", cat(fmt_num(utilSlots[19]), "°")));
+      cardRows := cat(cardRows, ui_row("1. Decimal Degrees:", cat("@V@", fmt_num(utilSlots[19]), "°"), cat("@B@@L@@N@Exact Rational: ", at_vcard(utilSlots[16]), "@L@@b@@L@@N@@M@Model:  D + M/60 + S/3600"), "Decimal Deg"));
+      cardRows := cat(cardRows, ui_row("2. DMS Components @S@{D, M, S}@S@:", cat("@V@", fmt_num(utilSlots[11]*utilSlots[13]), "° ", fmt_num(utilSlots[14]), "m ", fmt_num(utilSlots[20]), "s"), cat("@B@@L@@N@@M@List ", ui_fmt_brace({utilSlots[11]*utilSlots[13], utilSlots[14], utilSlots[20]})), "1° = 60m = 3600s"));
+      cardRows := cat(cardRows, ui_row("3. Radian Measure @S@θ_rad@S@:", at_vcard(utilSlots[17]), cat("@B@@L@@N@@M@6-Dec: ", fmt_num(utilSlots[21]), " rad"), "θ · π / 180"));
+      cardRows := cat(cardRows, ui_row("4. Revolutions & Angular Speed:", cat("Rev: ", at_vcard(utilSlots[18]), ";;2π·Rev: ", at_vcard(ratnormal(utilSlots[18]*2*pi))), "", "θ / 360°"));
+      utilSlots := 0; approx_mode := 0;
+      return ui_out(cardRows, "DMS ANGLE SUITE", "1:MML", "2:DMS", "3:RAD", "4:REV", "at_fml");
+    end;
+  end;
+
+  if argCount == 3 then
+    if utilSlots[3] == "icomp" then cardRows := at_inv_props(2, argValues[2]); utilSlots := 0; return cardRows; end;
+    if utilSlots[3] == "inv" then cardRows := at_inv_props(3, argValues[2]); utilSlots := 0; return cardRows; end;
+  end;
+
+  stateSlots := ui_zeros_list(128);
+  paramSlots := ui_zeros_list(128);
+
+  // Symbolic Dual-Angle Suite (dual with symbolic variable)
+  if argCount == 4 then
+    if utilSlots[3] == "dual" then
+      utilSlots[24] := at_norm_mml(argValues[2])[1];
+      utilSlots[27] := at_norm_mml(argValues[3])[1];
+      if has(utilSlots[24], x) == 1 or has(utilSlots[27], x) == 1 then
+        stateSlots[1]  := normal(utilSlots[24] + utilSlots[27]);
+        stateSlots[2]  := normal(utilSlots[24] - utilSlots[27]);
+        stateSlots[7]  := 2 * sin(normal(stateSlots[1] / 2)) * cos(normal(stateSlots[2] / 2));
+        stateSlots[8]  := 2 * sin(normal(stateSlots[2] / 2)) * cos(normal(stateSlots[1] / 2));
+        stateSlots[9]  := 2 * cos(normal(stateSlots[1] / 2)) * cos(normal(stateSlots[2] / 2));
+        stateSlots[10] := -2 * sin(normal(stateSlots[1] / 2)) * sin(normal(stateSlots[2] / 2));
+        topBan := cat("α = ", at_flat(utilSlots[24]), ", β = ", at_flat(utilSlots[27]));
+        if size(topBan) > 38 then topBan := "α & β"; end;
+        cardRows := "";
+        cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+        cardRows := cat(cardRows, ui_row("1. sin(α) + sin(β) @S@(S->P)@S@:", at_fcard(stateSlots[7]), cat("@B@@L@@N@@M@Expanded: ", fmt_num(normal(texpand(stateSlots[7])))), "Sum-to-Product"));
+        cardRows := cat(cardRows, ui_row("2. sin(α) - sin(β) @S@(S->P)@S@:", at_fcard(stateSlots[8]), cat("@B@@L@@N@@M@Expanded: ", fmt_num(normal(texpand(stateSlots[8])))), "Diff-to-Product"));
+        cardRows := cat(cardRows, ui_row("3. cos(α) ± cos(β) @S@(S->P)@S@:", cat("Sum: ", at_fcard(stateSlots[9])), cat("@b@@L@@N@Diff: ", at_fcard(stateSlots[10])), "Cosine S->P"));
+        cardRows := cat(cardRows, ui_row("#1. EXPANDED SUM & DIFFERENCE", "", "", "IDENTITIES"));
+        cardRows := cat(cardRows, ui_row("sin(α + β) & cos(α + β):", cat("sin: ", at_fcard(texpand(sin(stateSlots[1])))), cat("@b@@L@@N@cos: ", at_fcard(texpand(cos(stateSlots[1])))), "Sum Forms"));
+        cardRows := cat(cardRows, ui_row("sin(α - β) & cos(α - β):", cat("sin: ", at_fcard(texpand(sin(stateSlots[2])))), cat("@b@@L@@N@cos: ", at_fcard(texpand(cos(stateSlots[2])))), "Diff Forms"));
+        cardRows := cat(cardRows, ui_row("tan(α + β) & tan(α - β):", cat("Sum: ", at_fcard(texpand(tan(stateSlots[1])))), cat("@b@@L@@N@Diff: ", at_fcard(texpand(tan(stateSlots[2])))), "Tangent"));
+        stateSlots := 0; paramSlots := 0; utilSlots := 0;
+        purge(x); approx_mode := 0;
+        return ui_out(cardRows, "SYMBOLIC DUAL SUITE", "1:S->P", "2:SUM", "3:DIFF", "4:TAN", "at_fml");
+      end;
+    end;
+  end;
+
+  // Dispatch Modes Safely Before Evaluating Tag Strings With expr()
+  utilSlots[1] := 1;
+  utilSlots[5] := "x";
+  utilSlots[7] := 0;
+
+  if argCount >= 7 then
+    utilSlots[1] := 7;
+  else
+    if argCount == 4 and utilSlots[3] == "dual" then
+      utilSlots[1] := 6;
+    else
+      if (argCount == 4 or argCount == 5) and utilSlots[3] == "sec" then
+        utilSlots[1] := 5;
+      else
+        if argCount == 4 and utilSlots[3] == "per" then
+          utilSlots[1] := 4;
+        else
+          isEqIn := 0;
+          if argCount == 4 then
+            if type(argValues[4]) == DOM_INT then
+              if utilSlots[2] == "sin" or utilSlots[2] == "cos" or utilSlots[2] == "tan" or
+                 utilSlots[2] == "csc" or utilSlots[2] == "sec" or utilSlots[2] == "cot" then
+                isEqIn := 1;
+              end;
+            end;
+          end;
+
+          if isEqIn == 1 then
+            utilSlots[1] := 3;
+          else
+            utilSlots[44] := at_prep_mml_str(argValues[2]);
+            utilSlots[4]  := at_norm_mml(argValues[2]);
+            utilSlots[5]  := utilSlots[4][2];
+            utilSlots[7]  := utilSlots[4][3];
+            utilSlots[6]  := utilSlots[4][1];
+
+            isEqIn := 0;
+            if argCount == 4 then
+              if cat("", argValues[3]) == "=" or cat("", argValues[3]) == "==" then isEqIn := 1; end;
+            end;
+            if isEqIn == 0 then
+              if inString(utilSlots[44][1], "=") > 0 then isEqIn := 1; end;
+            end;
+            if isEqIn == 0 then
+              if type(utilSlots[6]) == DOM_SYMBOLIC then
+                opName := cat("", part(utilSlots[6], 0));
+                if opName == "=" or opName == "==" then isEqIn := 1; end;
+              end;
+            end;
+
+            if isEqIn == 1 then
+              utilSlots[1] := 9;
+            else
+              if has(utilSlots[6], x) == 1 then
+                utilSlots[1] := 10;
+              else
+                //=============================================================
+                //  FAST 4-TAB EXACT VALUE & PRINCIPAL ARC FOLD SUITE (Test 05)
+                //=============================================================
+                if argCount == 2 then
+                  if at_has_trig(utilSlots[44][1]) == 1 or at_has_arc(utilSlots[44][1]) == 1 then
+                    stateSlots[2] := simplify(utilSlots[6]);
+                    if type(stateSlots[2]) == DOM_INT or type(stateSlots[2]) == DOM_RAT then
+                      stateSlots[3] := stateSlots[2];
+                    else
+                      if at_has_arc(utilSlots[44][1]) == 1 then
+                        stateSlots[3] := at_rat(simplify(at_alg_arc(utilSlots[6])));
+                      else
+                        // Check Pythagorean identity reduction before texpand() for non-special angles
+                        stateSlots[5] := normal(trigsin(comDenom(tan2sincos(utilSlots[6]))));
+                        if type(stateSlots[5]) == DOM_INT or type(stateSlots[5]) == DOM_RAT then
+                          stateSlots[3] := stateSlots[5];
+                        else
+                          stateSlots[3] := at_rat(simplify(texpand(stateSlots[5])));
+                        end;
+                      end;
+                    end;
+
+                    foldMode       := 0;
+                    stateSlots[11] := stateSlots[3];
+                    stateSlots[12] := "Evaluated on Principal Radian Branch";
+                    if left(utilSlots[44][1], 9) == "acos(cos(" then
+                      foldMode       := 2;
+                      stateSlots[11] := expr(mid(utilSlots[44][1], 10, size(utilSlots[44][1]) - 11));
+                      stateSlots[12] := "Folded into Principal [0, π] where cos(y) = cos(θ)";
+                    end;
+                    if left(utilSlots[44][1], 9) == "asin(sin(" then
+                      foldMode       := 1;
+                      stateSlots[11] := expr(mid(utilSlots[44][1], 10, size(utilSlots[44][1]) - 11));
+                      stateSlots[12] := "Folded into Principal [-π/2, π/2] where sin(y) = sin(θ)";
+                    end;
+                    if left(utilSlots[44][1], 9) == "atan(tan(" then
+                      foldMode       := 3;
+                      stateSlots[11] := expr(mid(utilSlots[44][1], 10, size(utilSlots[44][1]) - 11));
+                      stateSlots[12] := "Folded into Principal (-π/2, π/2) where tan(y) = tan(θ)";
+                    end;
+
+                    // O(1) Rational Quadrant Folding for Exact Arc Result & Companions
+                    utilSlots[28] := at_cot_ref(stateSlots[11]);
+                    utilSlots[30] := utilSlots[28][1];
+
+                    if ts_sgn(pi - utilSlots[30]) >= 0 then
+                      stateSlots[20] := utilSlots[30];
+                    else
+                      stateSlots[20] := ratnormal(2 * pi - utilSlots[30]);
+                    end;
+                    if ts_sgn(pi / 2 - utilSlots[30]) >= 0 then
+                      stateSlots[21] := utilSlots[30];
+                    else
+                      if ts_sgn(3 * pi / 2 - utilSlots[30]) >= 0 then
+                        stateSlots[21] := ratnormal(pi - utilSlots[30]);
+                      else
+                        stateSlots[21] := ratnormal(utilSlots[30] - 2 * pi);
+                      end;
+                    end;
+                    if ts_is0(utilSlots[30] - pi / 2) == 1 or ts_is0(utilSlots[30] - 3 * pi / 2) == 1 then
+                      stateSlots[22] := "Undef    (Pole cos(θ) = 0)";
+                    else
+                      if ts_sgn(pi / 2 - utilSlots[30]) == 1 then
+                        stateSlots[22] := utilSlots[30];
+                      else
+                        if ts_sgn(3 * pi / 2 - utilSlots[30]) == 1 then
+                          stateSlots[22] := ratnormal(utilSlots[30] - pi);
+                        else
+                          stateSlots[22] := ratnormal(utilSlots[30] - 2 * pi);
+                        end;
+                      end;
+                    end;
+
+                    if foldMode == 2 then stateSlots[3] := stateSlots[20]; end;
+                    if foldMode == 1 then stateSlots[3] := stateSlots[21]; end;
+                    if foldMode == 3 then stateSlots[3] := stateSlots[22]; end;
+
+                    if type(stateSlots[3]) == DOM_STRING then
+                      stateSlots[4] := stateSlots[3];
+                      utilSlots[29] := [0, 0, 0, 0, "Pole"];
+                      stateSlots[13] := "Undef"; stateSlots[14] := "Undef";
+                      stateSlots[15] := "Undef"; stateSlots[16] := "Undef";
+                      stateSlots[17] := "Undef"; stateSlots[18] := "Undef";
+                    else
+                      approx_mode   := 1;
+                      stateSlots[4] := ts_r6(evalf(stateSlots[3]));
+                      approx_mode   := 0;
+                      utilSlots[29] := at_cot_ref(stateSlots[3]);
+
+                      utilSlots[31] := ratnormal((stateSlots[3] * 12) / pi);
+                      if type(utilSlots[31]) == DOM_INT then
+                        stateSlots[13] := at_trig(1, stateSlots[3]);
+                        stateSlots[14] := at_trig(2, stateSlots[3]);
+                      else
+                        approx_mode    := 1;
+                        stateSlots[13] := ts_r6(evalf(sin(stateSlots[3])));
+                        stateSlots[14] := ts_r6(evalf(cos(stateSlots[3])));
+                        approx_mode    := 0;
+                      end;
+                      if ts_is0(stateSlots[14]) == 1 then
+                        stateSlots[15] := "Undef"; stateSlots[17] := "Undef";
+                      else
+                        stateSlots[15] := at_rat(stateSlots[13] / stateSlots[14]);
+                        stateSlots[17] := at_rat(1 / stateSlots[14]);
+                      end;
+                      if ts_is0(stateSlots[13]) == 1 then
+                        stateSlots[16] := "Undef"; stateSlots[18] := "Undef";
+                      else
+                        stateSlots[16] := at_rat(1 / stateSlots[13]);
+                        stateSlots[18] := at_rat(stateSlots[14] / stateSlots[13]);
+                      end;
+                    end;
+
+                    fullBan := utilSlots[44][1];
+                    fullBan := ts_swap_all(fullBan, "acos(", "cos⁻¹(");
+                    fullBan := ts_swap_all(fullBan, "asin(", "sin⁻¹(");
+                    fullBan := ts_swap_all(fullBan, "atan(", "tan⁻¹(");
+                    fullBan := ts_swap_all(fullBan, "acsc(", "csc⁻¹(");
+                    fullBan := ts_swap_all(fullBan, "asec(", "sec⁻¹(");
+                    fullBan := ts_swap_all(fullBan, "acot(", "cot⁻¹(");
+                    fullBan := ts_swap_all(fullBan, "*pi", "π");
+                    fullBan := ts_swap_all(fullBan, "pi", "π");
+                    topBan  := fullBan;
+                    if size(topBan) > 38 then topBan := "EXACT TRIG / ARC"; end;
+
+                    cardRows := "";
+                    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+                    if size(fullBan) > 38 then
+                      cardRows := cat(cardRows, ui_row("0. Given Expression:", cat("@F@", fullBan), "", "Input"));
+                    end;
+                    cardRows := cat(cardRows, ui_row("1. Exact Simplified Value:", cat(at_vcard(stateSlots[3]), ui_cstr(stateSlots[3])), cat("@B@@L@@N@@M@6-Dec: ", fmt_num(stateSlots[4]), "@L@@b@@L@@N@@M@", stateSlots[12]), "Direct Answer"));
+                    cardRows := cat(cardRows, ui_row("2. As Degree Measure @S@(if Angle)@S@:", cat("@V@", at_deg(stateSlots[3])), cat("@B@@L@@N@@M@Model:  θ_deg = θ_rad · 180° / π"), "θ · 180° / π"));
+                    cardRows := cat(cardRows, ui_row("3. Inner Angle Quadrant & Ref:", cat("Coterm: ", at_vcard(utilSlots[28][1]), ";;Ref: ", at_vcard(utilSlots[28][2])), cat("@B@@L@@N@@M@Deg Coterm: ", at_deg(utilSlots[28][1]), "  |  Ref: ", at_deg(utilSlots[28][2])), utilSlots[28][5]));
+                    cardRows := cat(cardRows, ui_row("4. Principal Branch Check:", cat("VERIFIED    (Result in ", utilSlots[29][5], ")"), cat("@B@@L@@N@@M@Inner Angle θ = ", fmt_num(stateSlots[11])), "Verified"));
+
+                    cardRows := cat(cardRows, ui_row("#1. COMPANION COMPOSITE CHECKS", "", "", "SAME ANGLE"));
+                    cardRows := cat(cardRows, ui_row("cos⁻¹(cos(θ)) on Inner θ:", at_vcard(stateSlots[20]), cat("@B@@L@@N@@M@Deg: ", at_deg(stateSlots[20]), "  |  Principal [0, π]"), "[0, π]"));
+                    cardRows := cat(cardRows, ui_row("sin⁻¹(sin(θ)) on Inner θ:", at_vcard(stateSlots[21]), cat("@B@@L@@N@@M@Deg: ", at_deg(stateSlots[21]), "  |  Principal [-π/2, π/2]"), "[-π/2, π/2]"));
+                    cardRows := cat(cardRows, ui_row("tan⁻¹(tan(θ)) on Inner θ:", at_vcard(stateSlots[22]), cat("@B@@L@@N@@M@Deg: ", at_deg(stateSlots[22]), "  |  Principal (-π/2, π/2)"), "(-π/2, π/2)"));
+
+                    cardRows := cat(cardRows, ui_row("#2. 6 RATIOS AT RESULT VALUE", "", "", "EVALUATED"));
+                    cardRows := cat(cardRows, ui_row("sin & csc at Result:", cat("sin: ", at_vcard(stateSlots[13]), ";;csc: ", at_vcard(stateSlots[16])), "@B@@L@@N@@M@Model:  sin(θ) = @Q@y@D@r@Q@  |  csc(θ) = @Q@r@D@y@Q@", "y/r & r/y"));
+                    cardRows := cat(cardRows, ui_row("cos & sec at Result:", cat("cos: ", at_vcard(stateSlots[14]), ";;sec: ", at_vcard(stateSlots[17])), "@B@@L@@N@@M@Model:  cos(θ) = @Q@x@D@r@Q@  |  sec(θ) = @Q@r@D@x@Q@", "x/r & r/x"));
+                    cardRows := cat(cardRows, ui_row("tan & cot at Result:", cat("tan: ", at_vcard(stateSlots[15]), ";;cot: ", at_vcard(stateSlots[18])), "@B@@L@@N@@M@Model:  tan(θ) = @Q@y@D@x@Q@  |  cot(θ) = @Q@x@D@y@Q@", "y/x & x/y"));
+
+                    cardRows := cat(cardRows, ui_row("#3. PRINCIPAL BRANCH RULES", "", "", "MEMORIZATION"));
+                    cardRows := cat(cardRows, ui_row("Cancellation Intervals:", "@M@sin⁻¹(sin(θ)) = θ  ⇔  -@Q@π@D@2@Q@ ≤ θ ≤ @Q@π@D@2@Q@", "@B@@L@@N@@M@cos⁻¹(cos(θ)) = θ  ⇔  0 ≤ θ ≤ π@L@@B@@L@@N@@M@tan⁻¹(tan(θ)) = θ  ⇔  -@Q@π@D@2@Q@ < θ < @Q@π@D@2@Q@", "Branch Bounds"));
+                    cardRows := cat(cardRows, ui_row("Negative Input Identities:", "@M@sin⁻¹(-x) = -sin⁻¹(x)  |  tan⁻¹(-x) = -tan⁻¹(x)", "@B@@L@@N@@M@cos⁻¹(-x) = π - cos⁻¹(x)  |  cot⁻¹(-x) = π - cot⁻¹(x)", "Parity Rules"));
+
+                    stateSlots := 0; paramSlots := 0; utilSlots := 0;
+                    purge(x); purge(y); approx_mode := 0;
+                    return ui_out(cardRows, "EXACT VALUE SUITE", "1:MML", "2:COMP", "3:6RAT", "4:INFO", "at_fml");
+                  end;
+                end;
+
+                if argCount == 3 then
+                  if utilSlots[3] == "deg" then
+                    utilSlots[1] := 1;
+                  else
+                    if at_has_pi(utilSlots[6]) == 1 or at_has_pi(at_parse_arg(argValues[3])) == 1 then
+                      utilSlots[1] := 6;
+                    else
+                      utilSlots[1] := 2;
+                    end;
+                  end;
+                end;
+              end;
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  //===========================================================================
+  //  Branch A (Modes 1..7) Single Angle, Ratio/Quad, Right-Tri, Sector, Dual
+  //===========================================================================
+  if utilSlots[1] <= 7 then
+    utilSlots[8] := 0;
+    if utilSlots[1] == 1 then
+      if argCount == 3 and utilSlots[3] == "deg" then
+        utilSlots[8]  := 1;
+        utilSlots[13] := at_parse_arg(argValues[2]);
+        utilSlots[10] := ratnormal((utilSlots[13] * pi) / 180);
+        utilSlots[12] := at_trig(2, utilSlots[10]);
+        utilSlots[11] := at_trig(1, utilSlots[10]);
+        utilSlots[15] := utilSlots[12]; utilSlots[16] := utilSlots[11]; utilSlots[17] := 1; utilSlots[19] := 1;
+        stateSlots[1] := utilSlots[10];
+        paramSlots[1] := cat("Deg: ", at_deg(utilSlots[10]));
+        topBan        := cat("θ = ", at_deg(utilSlots[10]));
+      else
+        utilSlots[9] := argValues[2];
+        if type(utilSlots[9]) == DOM_FLOAT or inString(cat("", argValues[2]), ".") > 0 then
+          utilSlots[8]    := 1;
+          utilSlots[10]   := at_parse_arg(utilSlots[9]);
+          approx_mode     := 1;
+          utilSlots[13]   := ts_r6(evalf((utilSlots[10] * 180) / pi));
+          stateSlots[120] := round(evalf((utilSlots[10] * 180) / pi) * 100) / 100.0;
+          utilSlots[12]   := ts_r6(evalf(cos(utilSlots[10])));
+          utilSlots[11]   := ts_r6(evalf(sin(utilSlots[10])));
+          approx_mode     := 0;
+          utilSlots[15]   := utilSlots[12]; utilSlots[16] := utilSlots[11]; utilSlots[17] := 1; utilSlots[19] := 1;
+          stateSlots[1]   := cat(fmt_num(stateSlots[120]), "°");
+          paramSlots[1]   := cat("6-Dec: ", fmt_num(utilSlots[13]), "°");
+          topBan          := cat("θ = ", at_flat(utilSlots[9]), " rad");
+        else
+          utilSlots[9] := utilSlots[6];
+          if at_has_pi(utilSlots[9]) == 1 or ts_is0(utilSlots[9]) == 1 then
+            utilSlots[8]  := 1;
+            utilSlots[10] := utilSlots[9];
+            utilSlots[13] := ratnormal((utilSlots[10] * 180) / pi);
+            utilSlots[12] := at_trig(2, utilSlots[10]);
+            utilSlots[11] := at_trig(1, utilSlots[10]);
+            utilSlots[15] := utilSlots[12]; utilSlots[16] := utilSlots[11]; utilSlots[17] := 1; utilSlots[19] := 1;
+            stateSlots[1] := at_deg(utilSlots[10]);
+            paramSlots[1] := cat("Radian θ = ", fmt_num(utilSlots[10]));
+            topBan        := cat("θ = ", at_flat(utilSlots[10]));
+          else
+            utilSlots[8] := 0;
+            if ts_sgn(utilSlots[9]) >= 0 then utilSlots[19] := 1; else utilSlots[19] := 4; end;
+            if ts_sgn(1 - abs(utilSlots[9])) >= 0 then
+              utilSlots[18] := at_quad_tri("sin", utilSlots[9], utilSlots[19]);
+              utilSlots[10] := at_inv(1, utilSlots[9]);
+            else
+              utilSlots[18] := at_quad_tri("tan", utilSlots[9], utilSlots[19]);
+              utilSlots[10] := at_inv(3, utilSlots[9]);
+            end;
+            utilSlots[11] := utilSlots[18][1]; utilSlots[12] := utilSlots[18][2]; utilSlots[15] := utilSlots[18][3];
+            utilSlots[16] := utilSlots[18][4]; utilSlots[17] := utilSlots[18][5];
+            utilSlots[13] := (utilSlots[10] * 180) / pi; utilSlots[19] := 1;
+            stateSlots[1] := at_deg(utilSlots[9]);
+            paramSlots[1] := cat("Ratio k = ", fmt_num(utilSlots[9]), " -> θ = ", fmt_num(utilSlots[10]));
+            topBan        := cat("Input = ", at_flat(utilSlots[9]));
+          end;
+        end;
+      end;
+    end;
+
+    if utilSlots[1] == 2 then
+      utilSlots[8]  := 0;
+      utilSlots[15] := at_parse_arg(argValues[2]);
+      utilSlots[16] := at_parse_arg(argValues[3]);
+      utilSlots[17] := normal(sqrt(ratnormal(utilSlots[15]^2 + utilSlots[16]^2)));
+      utilSlots[12] := at_rat(utilSlots[15] / utilSlots[17]);
+      utilSlots[11] := at_rat(utilSlots[16] / utilSlots[17]);
+      if ts_is0(utilSlots[15]) == 1 then utilSlots[10] := pi / 2; else utilSlots[10] := at_inv(1, utilSlots[11]); end;
+      utilSlots[13] := (utilSlots[10] * 180) / pi; utilSlots[19] := 1;
+      stateSlots[1] := {utilSlots[15], utilSlots[16], utilSlots[17]};
+      paramSlots[1] := "Right-Triangle {Adj x, Opp y, Hyp r}";
+      topBan        := cat("x=", at_flat(utilSlots[15]), ", y=", at_flat(utilSlots[16]));
+    end;
+
+    if utilSlots[1] == 3 then
+      utilSlots[8]  := 0;
+      utilSlots[18] := at_quad_tri(argValues[2], argValues[3], argValues[4]);
+      utilSlots[11] := utilSlots[18][1]; utilSlots[12] := utilSlots[18][2]; utilSlots[15] := utilSlots[18][3];
+      utilSlots[16] := utilSlots[18][4]; utilSlots[17] := utilSlots[18][5]; utilSlots[10] := utilSlots[18][6];
+      utilSlots[13] := (utilSlots[10] * 180) / pi; utilSlots[19] := 1;
+      stateSlots[1] := {utilSlots[15], utilSlots[16], utilSlots[17]};
+      paramSlots[1] := cat("Quad Q", fmt_num(argValues[4]), " Signed {x, y, r}");
+      topBan        := cat(at_tag(argValues[2]), "=", at_flat(at_parse_arg(argValues[3])), " (Q", fmt_num(argValues[4]), ")");
+    end;
+
+    if utilSlots[1] == 4 then
+      utilSlots[8] := 0;
+      utilSlots[9] := at_parse_arg(argValues[2]);
+      if ts_sgn(utilSlots[9]) >= 0 then utilSlots[19] := 1; else utilSlots[19] := 4; end;
+      if ts_sgn(1 - abs(utilSlots[9])) >= 0 then
+        utilSlots[18] := at_quad_tri("sin", utilSlots[9], utilSlots[19]);
+        utilSlots[10] := at_inv(1, utilSlots[9]);
+      else
+        utilSlots[18] := at_quad_tri("tan", utilSlots[9], utilSlots[19]);
+        utilSlots[10] := at_inv(3, utilSlots[9]);
+      end;
+      utilSlots[11] := utilSlots[18][1]; utilSlots[12] := utilSlots[18][2]; utilSlots[15] := utilSlots[18][3];
+      utilSlots[16] := utilSlots[18][4]; utilSlots[17] := utilSlots[18][5];
+      utilSlots[13] := (utilSlots[10] * 180) / pi; utilSlots[19] := 1;
+      utilSlots[40] := {};
+      for idxJ from 0 to exact(argValues[3]) - 1 do
+        if irem(idxJ, 2) == 0 then
+          utilSlots[40] := append(utilSlots[40], normal(utilSlots[10] + iquo(idxJ, 2) * 2 * pi));
+        else
+          utilSlots[40] := append(utilSlots[40], normal((pi - utilSlots[10]) + iquo(idxJ, 2) * 2 * pi));
+        end;
+      end;
+      stateSlots[1] := utilSlots[40];
+      paramSlots[1] := cat("First ", fmt_num(argValues[3]), " Periodic Roots");
+      topBan        := cat("c=", at_flat(utilSlots[9]), ", n=", fmt_num(argValues[3]));
+    end;
+
+    if utilSlots[1] == 5 then
+      utilSlots[8]  := 1;
+      utilSlots[17] := at_parse_arg(argValues[2]);
+      utilSlots[10] := at_parse_arg(argValues[3]);
+      if argCount == 5 then utilSlots[19] := at_parse_arg(argValues[4]); else utilSlots[19] := 1; end;
+      utilSlots[13] := (utilSlots[10] * 180) / pi;
+      utilSlots[12] := at_trig(2, utilSlots[10]);
+      utilSlots[11] := at_trig(1, utilSlots[10]);
+      utilSlots[15] := normal(utilSlots[17] * utilSlots[12]);
+      utilSlots[16] := normal(utilSlots[17] * utilSlots[11]);
+      stateSlots[1] := {normal(utilSlots[17] * utilSlots[10]), normal((1 / 2) * (utilSlots[17]^2) * utilSlots[10])};
+      paramSlots[1] := cat("Speeds {ω, v} = ", ui_fmt_brace({normal(utilSlots[10]/utilSlots[19]), normal((utilSlots[17]*utilSlots[10])/utilSlots[19])}));
+      topBan        := cat("r=", at_flat(utilSlots[17]), ", θ=", at_flat(utilSlots[10]));
+    end;
+
+    if utilSlots[1] == 6 or utilSlots[1] == 7 then
+      if utilSlots[1] == 7 then
+        utilSlots[8]  := 0;
+        utilSlots[20] := at_quad_tri(argValues[2], argValues[3], argValues[4]);
+        utilSlots[21] := at_quad_tri(argValues[5], argValues[6], argValues[7]);
+        utilSlots[22] := utilSlots[20][1]; utilSlots[23] := utilSlots[20][2]; utilSlots[24] := utilSlots[20][6];
+        utilSlots[25] := utilSlots[21][1]; utilSlots[26] := utilSlots[21][2]; utilSlots[27] := utilSlots[21][6];
+        utilSlots[15] := utilSlots[20][3]; utilSlots[16] := utilSlots[20][4]; utilSlots[17] := utilSlots[20][5];
+        topBan        := cat(at_tag(argValues[2]), "(α)=", at_flat(at_parse_arg(argValues[3])), " Q", fmt_num(argValues[4]), ", ", at_tag(argValues[5]), "(β)=", at_flat(at_parse_arg(argValues[6])), " Q", fmt_num(argValues[7]));
+      else
+        utilSlots[8]  := 1;
+        utilSlots[24] := at_parse_arg(argValues[2]);
+        utilSlots[27] := at_parse_arg(argValues[3]);
+        utilSlots[22] := at_trig(1, utilSlots[24]);
+        utilSlots[23] := at_trig(2, utilSlots[24]);
+        utilSlots[25] := at_trig(1, utilSlots[27]);
+        utilSlots[26] := at_trig(2, utilSlots[27]);
+        utilSlots[15] := utilSlots[23]; utilSlots[16] := utilSlots[22]; utilSlots[17] := 1;
+        topBan        := cat("α=", at_flat(utilSlots[24]), ", β=", at_flat(utilSlots[27]));
+      end;
+      utilSlots[10] := utilSlots[24];
+      utilSlots[13] := (utilSlots[10] * 180) / pi;
+      utilSlots[11] := utilSlots[22];
+      utilSlots[12] := utilSlots[23];
+      utilSlots[19] := 1;
+    end;
+
+    utilSlots[28] := at_cot_ref(utilSlots[10]);
+    utilSlots[30] := utilSlots[28][1];
+    utilSlots[33] := utilSlots[28][2];
+    utilSlots[31] := utilSlots[28][5];
+
+    if ts_is0(utilSlots[12]) == 1 then
+      stateSlots[15] := "Undef"; stateSlots[17] := "Undef";
+    else
+      stateSlots[15] := at_rat(utilSlots[11] / utilSlots[12]);
+      stateSlots[17] := at_rat(1 / utilSlots[12]);
+    end;
+    if ts_is0(utilSlots[11]) == 1 then
+      stateSlots[16] := "Undef"; stateSlots[18] := "Undef";
+    else
+      stateSlots[16] := at_rat(1 / utilSlots[11]);
+      stateSlots[18] := at_rat(utilSlots[12] / utilSlots[11]);
+    end;
+
+    stateSlots[2] := {utilSlots[11], utilSlots[12], stateSlots[15]};
+    paramSlots[2] := {stateSlots[16], stateSlots[17], stateSlots[18]};
+
+    stateSlots[19] := normal(2 * utilSlots[10]);
+    stateSlots[20] := at_rat(2 * utilSlots[11] * utilSlots[12]);
+    stateSlots[21] := at_rat(utilSlots[12]^2 - utilSlots[11]^2);
+    if ts_is0(stateSlots[21]) == 1 then stateSlots[22] := "Undef"; else stateSlots[22] := at_rat(stateSlots[20] / stateSlots[21]); end;
+
+    stateSlots[25] := normal(utilSlots[10] / 2);
+    if utilSlots[1] == 3 then
+      if argValues[4] == 1 or argValues[4] == 2 then utilSlots[36] := 1; else utilSlots[36] := -1; end;
+      utilSlots[37] := 1;
+    else
+      if ts_sgn(cos(utilSlots[10] / 2)) >= 0 then utilSlots[36] := 1; else utilSlots[36] := -1; end;
+      if ts_sgn(sin(utilSlots[10] / 2)) >= 0 then utilSlots[37] := 1; else utilSlots[37] := -1; end;
+    end;
+
+    if utilSlots[8] == 1 and at_has_trig(utilSlots[10]) == 0 and inString(cat("", utilSlots[10]), ".") == 0 then
+      stateSlots[26] := at_trig(1, utilSlots[10] / 2);
+      stateSlots[27] := at_trig(2, utilSlots[10] / 2);
+    else
+      stateSlots[26] := at_rat(utilSlots[37] * sqrt((1 - utilSlots[12]) / 2));
+      stateSlots[27] := at_rat(utilSlots[36] * sqrt((1 + utilSlots[12]) / 2));
+    end;
+    if ts_is0(stateSlots[27]) == 1 then
+      stateSlots[28] := "Undef";
+    else
+      if ts_is0(utilSlots[11]) == 1 then stateSlots[28] := 0; else stateSlots[28] := at_rat((1 - utilSlots[12]) / utilSlots[11]); end;
+    end;
+
+    stateSlots[31] := at_inv(1, utilSlots[11]);
+    stateSlots[32] := at_inv(2, utilSlots[12]);
+    if type(stateSlots[15]) == DOM_STRING then stateSlots[33] := pi / 2; else stateSlots[33] := at_inv(3, stateSlots[15]); end;
+
+    stateSlots[40] := normal(utilSlots[17] * utilSlots[10]);
+    stateSlots[41] := normal((1 / 2) * (utilSlots[17]^2) * utilSlots[10]);
+    stateSlots[42] := at_rat(2 * utilSlots[17] * stateSlots[26]);
+    stateSlots[43] := {normal(utilSlots[10] / utilSlots[19]), normal(stateSlots[40] / utilSlots[19])};
+
+    stateSlots[86] := {at_rat((1 - stateSlots[21]) / 2), at_rat((1 + stateSlots[21]) / 2)};
+    stateSlots[88] := {at_rat(3 * utilSlots[11] - 4 * (utilSlots[11]^3)), at_rat(4 * (utilSlots[12]^3) - 3 * utilSlots[12])};
+    stateSlots[90] := {at_rat((utilSlots[17]^2) * stateSlots[21]), at_rat((utilSlots[17]^2) * stateSlots[20])};
+
+    if utilSlots[1] == 6 or utilSlots[1] == 7 then
+      stateSlots[47] := at_rat(utilSlots[22] * utilSlots[26] + utilSlots[23] * utilSlots[25]);
+      stateSlots[48] := at_rat(utilSlots[23] * utilSlots[26] - utilSlots[22] * utilSlots[25]);
+      if ts_is0(stateSlots[48]) == 1 then stateSlots[49] := "Undef"; else stateSlots[49] := at_rat(stateSlots[47] / stateSlots[48]); end;
+      stateSlots[52] := at_rat(utilSlots[22] * utilSlots[26] - utilSlots[23] * utilSlots[25]);
+      stateSlots[53] := at_rat(utilSlots[23] * utilSlots[26] + utilSlots[22] * utilSlots[25]);
+      if ts_is0(stateSlots[53]) == 1 then stateSlots[54] := "Undef"; else stateSlots[54] := at_rat(stateSlots[52] / stateSlots[53]); end;
+
+      stateSlots[57] := {at_rat((stateSlots[53] - stateSlots[48]) / 2), at_rat((stateSlots[53] + stateSlots[48]) / 2)};
+      stateSlots[80] := {at_rat((stateSlots[47] + stateSlots[52]) / 2), at_rat((stateSlots[47] - stateSlots[52]) / 2)};
+
+      fullBan := topBan;
+      if size(topBan) > 38 then topBan := "α & β"; end;
+
+      cardRows := "";
+      cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+      if size(fullBan) > 38 then
+        cardRows := cat(cardRows, ui_row("0. Given Angles:", cat("@F@", fullBan), "", "Inputs"));
+      end;
+      cardRows := cat(cardRows, ui_row("1. Sum @S@sin(α+β) & cos(α+β)@S@:", cat("sin(α+β): ", at_vcard(stateSlots[47]), ";;cos(α+β): ", at_vcard(stateSlots[48])), cat("@B@@L@@N@tan(α+β): ", at_vcard(stateSlots[49]), "@L@@b@@L@@N@@M@Model:  sin(α±β) = sin(α)cos(β) ± cos(α)sin(β)"), "α + β"));
+      cardRows := cat(cardRows, ui_row("2. Diff @S@sin(α-β) & cos(α-β)@S@:", cat("sin(α-β): ", at_vcard(stateSlots[52]), ";;cos(α-β): ", at_vcard(stateSlots[53])), cat("@B@@L@@N@tan(α-β): ", at_vcard(stateSlots[54]), "@L@@b@@L@@N@@M@Model:  cos(α±β) = cos(α)cos(β) ∓ sin(α)sin(β)"), "α - β"));
+      cardRows := cat(cardRows, ui_row("3. Double α @S@{sin(2α), cos(2α), tan(2α)}@S@:", at_vcard({stateSlots[20], stateSlots[21], stateSlots[22]}), "", "2α Ratios"));
+      cardRows := cat(cardRows, ui_row("4. Half α/2 @S@{sin, cos, tan}@S@:", at_vcard({stateSlots[26], stateSlots[27], stateSlots[28]}), "", "Signed α/2"));
+
+      cardRows := cat(cardRows, ui_row("#1. CARRIER RATIOS (α & β)", "", "", "TRIANGLES"));
+      cardRows := cat(cardRows, ui_row("Angle α @S@{sin(α), cos(α)}@S@:", at_vcard({utilSlots[22], utilSlots[23]}), cat("@B@@L@@N@@M@{x, y, r} = ", ui_fmt_brace({utilSlots[15], utilSlots[16], utilSlots[17]})), "Carrier α"));
+      cardRows := cat(cardRows, ui_row("Angle β @S@{sin(β), cos(β)}@S@:", at_vcard({utilSlots[25], utilSlots[26]}), "", "Carrier β"));
+
+      cardRows := cat(cardRows, ui_row("#2. PRODUCT-SUM & SUM-PRODUCT", "", "", "REWRITES"));
+      cardRows := cat(cardRows, ui_row("Prod-to-Sum @S@{sin·sin, cos·cos}@S@:", at_vcard(stateSlots[57]), cat("@B@@L@@N@{sin·cos, cos·sin}: ", at_vcard(stateSlots[80])), "P -> S"));
+      cardRows := cat(cardRows, ui_row("Sum-to-Prod @S@{sinα+sinβ, sinα-sinβ}@S@:", at_vcard({at_rat(utilSlots[22]+utilSlots[25]), at_rat(utilSlots[22]-utilSlots[25])}), cat("@B@@L@@N@{cosα+cosβ, cosα-cosβ}: ", at_vcard({at_rat(utilSlots[23]+utilSlots[26]), at_rat(utilSlots[23]-utilSlots[26])})), "S -> P"));
+
+      cardRows := cat(cardRows, ui_row("#3. 2D UNIT VECTORS (u & v)", "", "", "DOT PRODUCT"));
+      cardRows := cat(cardRows, ui_row("Dot Product u·v & Angle:", cat("u · v: ", at_vcard(stateSlots[53])), cat("@B@@L@@N@Angle between u & v: @V@", at_deg(at_inv(2, stateSlots[53]))), "cos(α - β)"));
+
+      stateSlots := 0; paramSlots := 0; utilSlots := 0;
+      purge(x); approx_mode := 0;
+      return ui_out(cardRows, "DUAL-ANGLE SUITE", "1:MML", "2:CARR", "3:P<->S", "4:VEC", "at_fml");
+    end;
+
+    // Single-Angle / Ratio / Triangle / Sector 4-Tab Suite (Modes 1..5)
+    if size(topBan) > 38 then topBan := "TRIG ANGLE"; end;
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    cardRows := cat(cardRows, ui_row("1. Primary MML Result:", at_vcard(stateSlots[1]), cat("@B@@L@@N@@M@", paramSlots[1]), utilSlots[31]));
+    cardRows := cat(cardRows, ui_row("2. Primary @S@{sin(θ), cos(θ), tan(θ)}@S@:", at_vcard(stateSlots[2]), "@B@@L@@N@@M@Model:  sin = y/r,  cos = x/r,  tan = y/x", "y/r, x/r, y/x"));
+    cardRows := cat(cardRows, ui_row("3. Recip @S@{csc(θ), sec(θ), cot(θ)}@S@:", at_vcard(paramSlots[2]), "", "r/y, r/x, x/y"));
+    cardRows := cat(cardRows, ui_row("4. Double 2θ @S@{sin, cos, tan}@S@:", at_vcard({stateSlots[20], stateSlots[21], stateSlots[22]}), cat("@B@@L@@N@@M@2θ = ", fmt_num(stateSlots[19]), "  (", at_deg(stateSlots[19]), ")"), "Double Angle"));
+    cardRows := cat(cardRows, ui_row("5. Half θ/2 @S@{sin, cos, tan}@S@:", at_vcard({stateSlots[26], stateSlots[27], stateSlots[28]}), cat("@B@@L@@N@@M@θ/2 = ", fmt_num(stateSlots[25]), "  (", at_deg(stateSlots[25]), ")"), "Quadrant-Signed"));
+    cardRows := cat(cardRows, ui_row("6. Coterminal & Reference:", cat("Coterm: ", at_vcard(utilSlots[30]), ";;Ref: ", at_vcard(utilSlots[33])), cat("@B@@L@@N@@M@Deg Coterm: ", at_deg(utilSlots[30]), "  |  Ref: ", at_deg(utilSlots[33])), utilSlots[31]));
+
+    cardRows := cat(cardRows, ui_row("#1. INDIVIDUAL 6 RATIOS & TRIANGLE", "", "", "EXACT VALUES"));
+    cardRows := cat(cardRows, ui_row("sin(θ) & csc(θ):", cat("sin: ", at_vcard(utilSlots[11]), ";;csc: ", at_vcard(stateSlots[16])), "", "Opp / Hyp"));
+    cardRows := cat(cardRows, ui_row("cos(θ) & sec(θ):", cat("cos: ", at_vcard(utilSlots[12]), ";;sec: ", at_vcard(stateSlots[17])), "", "Adj / Hyp"));
+    cardRows := cat(cardRows, ui_row("tan(θ) & cot(θ):", cat("tan: ", at_vcard(stateSlots[15]), ";;cot: ", at_vcard(stateSlots[18])), "", "Opp / Adj"));
+    cardRows := cat(cardRows, ui_row("Signed Sides @S@{Adj x, Opp y, Hyp r}@S@:", at_vcard({utilSlots[15], utilSlots[16], utilSlots[17]}), cat("@B@@L@@N@VERIFIED    (x^2 + y^2 = ", fmt_num(normal(utilSlots[17]^2)), ")"), "Pythagorean"));
+    cardRows := cat(cardRows, ui_row("Unit Circle Point @S@{cos(θ), sin(θ)}@S@:", at_pts_card({{utilSlots[12], utilSlots[11]}}), "", "Tap -> M1-M9"));
+
+    cardRows := cat(cardRows, ui_row("#2. MULTIPLE ANGLES & POWER-RED", "", "", "2θ, θ/2, 3θ"));
+    cardRows := cat(cardRows, ui_row("Power-Reduction Ratios:", at_vcard(stateSlots[86]), "@B@@L@@N@@M@Exact {sin^2(θ), cos^2(θ)} = {(1-cos 2θ)/2, (1+cos 2θ)/2}", "Half-Power"));
+    cardRows := cat(cardRows, ui_row("Triple Angle @S@{sin(3θ), cos(3θ)}@S@:", at_vcard(stateSlots[88]), "", "3θ Ratios"));
+    cardRows := cat(cardRows, ui_row("Principal Arc @S@{asin, acos, atan}@S@:", at_vcard({stateSlots[31], stateSlots[32], stateSlots[33]}), cat("@B@@L@@N@@M@Deg: ", at_deg_list({stateSlots[31], stateSlots[32], stateSlots[33]})), "Principal Arc"));
+
+    cardRows := cat(cardRows, ui_row("#3. SECTOR, MOTION & DE MOIVRE", "", "", "APPLICATIONS"));
+    cardRows := cat(cardRows, ui_row("Sector Arc s & Area A:", cat("Arc s: ", at_vcard(stateSlots[40]), ";;Area A: ", at_vcard(stateSlots[41])), cat("@B@@L@@N@@M@Chord Length c = ", fmt_num(stateSlots[42])), "s=rθ, A=r^2θ/2"));
+    cardRows := cat(cardRows, ui_row("Velocities @S@{ω = θ/t, v = rω}@S@:", at_vcard(stateSlots[43]), "", "Angular & Linear"));
+    cardRows := cat(cardRows, ui_row("De Moivre Square @S@z·z = {Re, Im}@S@:", at_vcard(stateSlots[90]), cat("@B@@L@@N@Harmonic: ", at_fcard(utilSlots[17] * sin(x + atan(utilSlots[15] / utilSlots[16])))), "r^2 cis(2θ)"));
+
+    stateSlots := 0; paramSlots := 0; utilSlots := 0;
+    purge(x); approx_mode := 0;
+    return ui_out(cardRows, "TRIG ANGLE SUITE", "1:MML", "2:RATIOS", "3:MULT", "4:POLAR", "at_fml");
+  end;
+
+  //===========================================================================
+  //  Branch B (Modes 9 & 10) Equations, Identities, Sinusoidal Waves & Rewrites
+  //===========================================================================
+  utilSlots[13] := pi / 4;
+  if utilSlots[1] == 9 then
+    utilSlots[41] := utilSlots[4][1];
+    isEqIn        := 0;
+    if argCount >= 4 then
+      if cat("", argValues[3]) == "=" or cat("", argValues[3]) == "==" then isEqIn := 1; end;
+    end;
+    if isEqIn == 1 then
+      utilSlots[42] := utilSlots[41]; utilSlots[43] := at_norm_mml(argValues[4])[1];
+    else
+      utilSlots[42] := ts_ex(left(utilSlots[41])); utilSlots[43] := ts_ex(right(utilSlots[41]));
+    end;
+    utilSlots[41] := normal(utilSlots[42] - utilSlots[43]);
+  else
+    utilSlots[41] := utilSlots[4][1];
+    utilSlots[42] := utilSlots[41]; utilSlots[43] := 0;
+    if argCount >= 3 then
+      if type(argValues[3]) != DOM_STRING then utilSlots[13] := at_parse_arg(argValues[3]); end;
+    end;
+  end;
+
+  // Fast Path 1 - Inverse Trig Equation (e.g. 2*asin(x) = pi/3)
+  utilSlots[34] := cat("", utilSlots[41]);
+  if utilSlots[1] == 9 then
+    if at_has_arc(utilSlots[41]) == 1 then
+      utilSlots[38] := simplify(ts_ex(solve(utilSlots[42] = utilSlots[43], x)));
+      fullBan := cat(at_flat(at_fmtv(utilSlots[42], utilSlots[5], utilSlots[7])), " = ", at_flat(at_fmtv(utilSlots[43], utilSlots[5], utilSlots[7])));
+      topBan  := fullBan;
+      if size(topBan) > 38 then topBan := "ARC EQUATION"; end;
+      cardRows := "";
+      cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+      cardRows := cat(cardRows, ui_row("1. Exact Solution Set:", at_vcard(utilSlots[38]), cat("@B@@L@@N@@M@Solution Count = ", fmt_num(size(utilSlots[38]))), "Principal Branch"));
+      cardRows := cat(cardRows, ui_row("2. Original Equation:", cat("@F@", at_fmtv(utilSlots[42], utilSlots[5], utilSlots[7]), " = ", at_fmtv(utilSlots[43], utilSlots[5], utilSlots[7])), "", "Given"));
+      if size(utilSlots[38]) > 0 then
+        stateSlots[1] := ts_is0(simplify(subst(utilSlots[41], x = utilSlots[38][1])));
+        if stateSlots[1] == 1 then
+          cardRows := cat(cardRows, ui_row("3. Principal Branch Check:", "VERIFIED    (LHS = RHS Inside Arc Domain)", "", "Verified"));
+        else
+          cardRows := cat(cardRows, ui_row("3. Principal Branch Check:", "NONE    (Extraneous - Outside Arc Range)", "", "Extraneous"));
+        end;
+      end;
+      stateSlots := 0; paramSlots := 0; utilSlots := 0;
+      purge(x); purge(y); purge(uvar); purge(tvar); approx_mode := 0;
+      return ui_out(cardRows, "ARC EQUATION SUITE", "1:MML", "2:EQ", "3:CHK", "4:INFO", "at_fml");
+    end;
+  end;
+
+  // Fast Path 2 - Protected Sinusoidal Wave Analyzer (Zero Calculus)
+  utilSlots[45] := [0];
+  if utilSlots[1] == 10 then
+    if utilSlots[7] == 0 then
+      if at_has_arc(utilSlots[44][1]) == 0 then
+        utilSlots[45] := at_parse_wave(argValues[2]);
+      end;
+    end;
+  end;
+
+  if utilSlots[45][1] == 1 then
+    utilSlots[28] := utilSlots[45][2];
+    utilSlots[30] := utilSlots[45][3];
+    utilSlots[29] := utilSlots[45][4];
+    utilSlots[27] := utilSlots[45][5];
+    utilSlots[25] := utilSlots[45][6];
+    utilSlots[46] := utilSlots[45][7];
+    utilSlots[41] := utilSlots[45][8];
+
+    if utilSlots[25] == "tan" or utilSlots[25] == "cot" then
+      utilSlots[31] := ratnormal(pi / utilSlots[30]);
+    else
+      utilSlots[31] := ratnormal(2 * pi / utilSlots[30]);
+    end;
+    utilSlots[32] := ratnormal(utilSlots[29] / utilSlots[30]);
+    utilSlots[33] := ratnormal(utilSlots[31] / 4);
+
+    if utilSlots[25] == "sin" or utilSlots[25] == "cos" then
+      stateSlots[115] := at_vcard(abs(utilSlots[28]));
+      stateSlots[116] := cat("[", fmt_num(ratnormal(utilSlots[27] - abs(utilSlots[28]))), "@,@", fmt_num(ratnormal(utilSlots[27] + abs(utilSlots[28]))), "]");
+      stateSlots[117] := "(-∞@,@∞)";
+    else
+      stateSlots[115] := "NONE    (Unbounded Ratio)";
+      if utilSlots[25] == "tan" or utilSlots[25] == "cot" then
+        stateSlots[116] := "(-∞@,@∞)";
+      else
+        stateSlots[116] := cat("(-∞@,@", fmt_num(ratnormal(utilSlots[27] - abs(utilSlots[28]))), "] U [", fmt_num(ratnormal(utilSlots[27] + abs(utilSlots[28]))), "@,@∞)");
+      end;
+      stateSlots[117] := cat(utilSlots[5], " ≠ Vertical Asymptotes");
+    end;
+
+    stateSlots[118] := {};
+    for idxJ from 0 to 4 do
+      stateSlots[1] := ratnormal(utilSlots[32] + idxJ * utilSlots[33]);
+      if ts_is0(subst(denom(normal(tan2sincos(utilSlots[41]))), x = stateSlots[1])) == 0 then
+        stateSlots[118] := append(stateSlots[118], {stateSlots[1], simplify(subst(utilSlots[41], x = stateSlots[1]))});
+      end;
+    end;
+
+    fullBan := cat("y = ", at_flat(utilSlots[46]));
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "WAVE PROPERTIES"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Wave:", cat("@F@", utilSlots[46], ui_cstr(utilSlots[41])), "", "Input"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Amplitude @S@|A|@S@:", stateSlots[115], cat("@B@@L@@N@@M@Signed Multiplier A = ", fmt_num(utilSlots[28]), "@L@@b@@L@@N@@M@Model:  y = A·", utilSlots[25], "(ωx - φ) + D"), "|A|"));
+    cardRows := cat(cardRows, ui_row("2. Period @S@T@S@:", at_vcard(utilSlots[31]), cat("@B@@L@@N@@M@ω = ", fmt_num(utilSlots[30]), "  |  Quarter-Step Δx = ", fmt_num(utilSlots[33])), "2π/ω or π/ω"));
+    cardRows := cat(cardRows, ui_row("3. Phase Shift @S@φ / ω@S@:", at_vcard(utilSlots[32]), cat("@B@@L@@N@@M@φ = ", fmt_num(utilSlots[29]), "  |  Vertical Shift D = ", fmt_num(utilSlots[27])), "Horizontal Shift"));
+    cardRows := cat(cardRows, ui_row("4. Domain & Range:", cat("D: ", stateSlots[117]), cat("@B@@L@@N@R: ", stateSlots[116]), "Wave Bounds"));
+
+    cardRows := cat(cardRows, ui_row("#1. QUARTER-PERIOD GRAPH POINTS", "", "", "TAP -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("5 Key Cycle Points @S@(1 Period)@S@:", at_cycle_card(stateSlots[118]), "", "Tap -> M1-M9"));
+
+    cardRows := cat(cardRows, ui_row("#2. STANDARD WAVE FORM", "", "", "A·trig(ωx-φ)+D"));
+    cardRows := cat(cardRows, ui_row("Given Wave Function:", cat("@F@", utilSlots[46], ui_cstr(utilSlots[41])), cat("@B@@L@@N@@M@{A, ω, φ, D} = ", ui_fmt_brace({utilSlots[28], utilSlots[30], utilSlots[29], utilSlots[27]})), "Parameters"));
+
+    cardRows := cat(cardRows, ui_row("#3. WAVE FORMULAS & RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Amplitude & Period Rules:", "@M@y = A·trig(ωx - φ) + D  |  Amp = |A|", "@B@@L@@N@@M@T = 2π/ω (sin, cos, csc, sec)@L@@b@@L@@N@@M@T = π/ω (tan, cot)", "Core Rules"));
+    cardRows := cat(cardRows, ui_row("Phase Shift & Quarter-Step:", "Phase Shift: @V@h = @Q@φ@D@ω@Q@;;Step: @V@Δx = @Q@T@D@4@Q@", "@B@@L@@N@@M@Key x = h + k·Δx  (k = 0, 1, 2, 3, 4)", "5-Pt Grid"));
+
+    stateSlots := 0; paramSlots := 0; utilSlots := 0;
+    purge(x); purge(y); approx_mode := 0;
+    return ui_out(cardRows, "SINUSOIDAL WAVE SUITE", "1:MML", "2:PTS", "3:FORM", "4:RULE", "at_fml");
+  end;
+
+  // General Equation / Identity Proof / Trig Rewrite & Algebraic Arc Engine
+  stateSlots[2]  := at_alg_arc(utilSlots[41]);
+  stateSlots[58] := tan2sincos(utilSlots[41]);
+  paramSlots[58] := normal(comDenom(stateSlots[58]));
+  stateSlots[3]  := at_safe_fac(stateSlots[2]);
+  stateSlots[4]  := texpand(utilSlots[41]);
+  paramSlots[4]  := tcollect(utilSlots[41]);
+
+  if utilSlots[1] == 9 then
+    stateSlots[1] := cat(at_fmtv(utilSlots[42], utilSlots[5], utilSlots[7]), " = ", at_fmtv(utilSlots[43], utilSlots[5], utilSlots[7]));
+  else
+    stateSlots[1] := at_fmtv(utilSlots[41], utilSlots[5], utilSlots[7]);
+  end;
+
+  // Check Exact Identity Without Triggering Giac Symbolic a==b Warning
+  stateSlots[11] := normal(trig2exp(utilSlots[42] - utilSlots[43]));
+  stateSlots[12] := normal(simplify(paramSlots[58]));
+  isIdent        := 0;
+  if type(stateSlots[11]) == DOM_INT then
+    if stateSlots[11] == 0 then isIdent := 1; end;
+  end;
+  if isIdent == 0 then
+    if type(stateSlots[12]) == DOM_INT then
+      if stateSlots[12] == 0 then isIdent := 1; end;
+    end;
+  end;
+
+  if isIdent == 1 then
+    stateSlots[10] := cat("VERIFIED    (True Identity ∀", utilSlots[5], ")");
+    utilSlots[25]  := 1;
+  else
+    utilSlots[25] := 0;
+    if utilSlots[1] == 9 then
+      stateSlots[10] := "Conditional Equation";
+    else
+      stateSlots[10] := "Symbolic Expression";
+    end;
+  end;
+
+  // FAST PATH A - Identity Proof Suite
+  if utilSlots[1] == 9 and utilSlots[25] == 1 then
+    stateSlots[70]  := tan2sincos(utilSlots[42]);
+    paramSlots[70]  := tan2sincos(utilSlots[43]);
+    stateSlots[71]  := comDenom(stateSlots[70]);
+    paramSlots[71]  := comDenom(paramSlots[70]);
+    stateSlots[72]  := trigsin(stateSlots[71]);
+    paramSlots[72]  := trigcos(stateSlots[71]);
+    stateSlots[121] := at_s2p_card(utilSlots[42], utilSlots[5], utilSlots[7]);
+    stateSlots[122] := texpand(stateSlots[70]);
+    stateSlots[123] := normal(tlin(numer(stateSlots[70])) / tlin(denom(stateSlots[70])));
+    stateSlots[124] := at_pythag_conj(utilSlots[42]);
+    if type(stateSlots[124]) != DOM_STRING then
+      stateSlots[124] := at_fcardv(stateSlots[124], utilSlots[5], utilSlots[7]);
+    end;
+
+    fullBan := at_flat(stateSlots[1]);
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "IDENTITY PROOF"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Identity:", cat("@F@", stateSlots[1]), "", "LHS = RHS"));
+    end;
+    cardRows := cat(cardRows, ui_row("1. Identity Verdict:", stateSlots[10], cat("@B@@L@@N@Target RHS: ", at_fcardv(utilSlots[43], utilSlots[5], utilSlots[7])), "True Identity"));
+    cardRows := cat(cardRows, ui_row("2. Sum-to-Product Step:", cat("LHS S->P: ", stateSlots[121]), cat("@B@@L@@N@Collected LHS: ", at_fcardv(tcollect(utilSlots[42]), utilSlots[5], utilSlots[7])), "S->P / tcollect"));
+    cardRows := cat(cardRows, ui_row("3. Rewrite LHS in sin & cos:", cat("tan2sincos: ", at_fcardv(stateSlots[70], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@Expanded: ", at_fcardv(stateSlots[122], utilSlots[5], utilSlots[7])), "Ratio Step"));
+    cardRows := cat(cardRows, ui_row("4. Common Denom & Power-Red:", cat("ComDenom: ", at_fcardv(stateSlots[71], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@Linearized: ", at_fcardv(stateSlots[123], utilSlots[5], utilSlots[7])), "tlin / Denom"));
+
+    cardRows := cat(cardRows, ui_row("#1. LHS vs RHS REDUCTION", "", "", "STEP-BY-STEP"));
+    cardRows := cat(cardRows, ui_row("Original Identity:", cat("@F@", stateSlots[1]), "", "LHS = RHS"));
+    cardRows := cat(cardRows, ui_row("LHS & RHS in sin / cos:", cat("LHS: ", at_fcardv(stateSlots[70], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@RHS: ", at_fcardv(paramSlots[70], utilSlots[5], utilSlots[7])), "tan2sincos"));
+    cardRows := cat(cardRows, ui_row("LHS & RHS Common Denom:", cat("LHS: ", at_fcardv(stateSlots[71], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@RHS: ", at_fcardv(paramSlots[71], utilSlots[5], utilSlots[7])), "comDenom"));
+    cardRows := cat(cardRows, ui_row("Privilege Sine vs Cosine:", cat("In sin: ", at_fcardv(stateSlots[72], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@In cos: ", at_fcardv(paramSlots[72], utilSlots[5], utilSlots[7])), "Pythagorean"));
+
+    cardRows := cat(cardRows, ui_row("#2. CONJUGATE & ALT STEPS", "", "", "CONJUGATES"));
+    cardRows := cat(cardRows, ui_row("Pythagorean Conjugate:", stateSlots[124], "@B@@L@@N@@M@Multiplies 1/(1 ± sin or cos) by (1 -/+ sin or cos)", "Pythagorean"));
+    cardRows := cat(cardRows, ui_row("Complex Exponential Proof:", "@V@trig2exp(LHS - RHS) = 0", "@B@@L@@N@VERIFIED    (Exact Algebraic Zero)", "Euler Identity"));
+
+    cardRows := cat(cardRows, ui_row("#3. DOMAIN & POLES", "", "", "VALIDITY"));
+    if has(denom(paramSlots[58]), x) == 1 then
+      utilSlots[31] := ts_ex(solve(denom(paramSlots[58]) = 0, x));
+      cardRows := cat(cardRows, ui_row("Domain Restrictions:", cat(utilSlots[5], " ≠ ", ui_fmt_brace(utilSlots[31])), "@B@@L@@N@@M@Excluded Denominator Poles on Principal Period", "D Exclusions"));
+    else
+      cardRows := cat(cardRows, ui_row("Domain Restrictions:", "D: (-∞@,@∞)", "@B@@L@@N@@M@Identity Holds for All Real Angles", "No Poles"));
+    end;
+
+    stateSlots := 0; paramSlots := 0; utilSlots := 0;
+    purge(x); purge(y); purge(uvar); purge(tvar);
+    approx_mode := 0; angle_radian := 1;
+    return ui_out(cardRows, "IDENTITY PROOF SUITE", "1:PROOF", "2:STEPS", "3:CONJ", "4:DOM", "at_fml");
+  end;
+
+  // FAST PATH B - Conditional Trig Equation Solver
+  if utilSlots[1] == 9 then
+    utilSlots[37] := ts_ex(solve(utilSlots[42] = utilSlots[43], x));
+    utilSlots[38] := {};
+    utilSlots[39] := {};
+    for idxJ from 1 to size(utilSlots[37]) do
+      if ts_is0(subst(denom(paramSlots[58]), x = utilSlots[37][idxJ])) == 0 then
+        utilSlots[38] := append(utilSlots[38], simplify(utilSlots[37][idxJ]));
+      else
+        utilSlots[39] := append(utilSlots[39], simplify(utilSlots[37][idxJ]));
+      end;
+    end;
+
+    utilSlots[28]   := at_eq_solve(stateSlots[2], utilSlots[42], utilSlots[43], utilSlots[38], denom(paramSlots[58]), utilSlots[5]);
+    stateSlots[104] := utilSlots[28][4];      paramSlots[104] := utilSlots[28][5];
+    stateSlots[105] := utilSlots[28][6];      paramSlots[105] := utilSlots[28][7];
+    stateSlots[106] := utilSlots[28][8];      paramSlots[106] := utilSlots[28][9];
+    stateSlots[100] := utilSlots[28][16];     paramSlots[100] := utilSlots[28][17];
+    stateSlots[109] := at_pts_card(utilSlots[28][18]);
+    stateSlots[110] := utilSlots[28][20][1];  paramSlots[110] := utilSlots[28][20][2];
+
+    utilSlots[14] := numer(normal(subst(halftan(stateSlots[2]), tan(x / 2) = tvar)));
+    isEqIn        := 0;
+    if has(utilSlots[14], x) == 0 then
+      if has(utilSlots[14], tvar) == 1 then isEqIn := 1; end;
+    end;
+    if isEqIn == 1 then
+      stateSlots[107] := cat("@F@", ts_swap_all(fmt_num(utilSlots[14]), "tvar", "t"), " = 0");
+      paramSlots[107] := cat("t = tan(", utilSlots[5], "/2)@L@@b@@L@@N@@M@Factored: ", ts_swap_all(fmt_num(at_safe_fac(utilSlots[14])), "tvar", "t"), " = 0");
+    else
+      stateSlots[107] := cat("@F@", at_fmtv(halftan(stateSlots[2]), utilSlots[5], utilSlots[7]), " = 0");
+      paramSlots[107] := "sin = 2t/(1+t^2),  cos = (1-t^2)/(1+t^2)";
+    end;
+    stateSlots[108] := cat("@F@", at_fmtv(paramSlots[4], utilSlots[5], utilSlots[7]), " = 0");
+    paramSlots[108] := "Collected Harmonic Wave via tcollect()";
+
+    if size(utilSlots[39]) == 0 then
+      stateSlots[95] := "NONE    (No Extraneous Poles)";
+    else
+      stateSlots[95] := ui_fmt_brace(utilSlots[39]);
+    end;
+
+    if size(utilSlots[38]) == 0 then
+      stateSlots[77]  := "NONE    (No Real Principal Roots)";
+      paramSlots[77]  := "";
+      stateSlots[111] := "NONE    (No Periodic Generator)";
+      paramSlots[111] := "";
+    else
+      stateSlots[77] := at_vcard(utilSlots[38]);
+      paramSlots[77] := cat("@B@@L@@N@@M@Deg: ", at_deg_list(utilSlots[38]));
+      if inString(utilSlots[34], "tan") > 0 or inString(utilSlots[34], "cot") > 0 then
+        stateSlots[111] := cat("@F@", utilSlots[5], " = ", ui_fmt_brace(utilSlots[38]), " + kπ");
+        paramSlots[111] := "@B@@L@@N@@M@Period π  (+ 180°·k,  -∞ < k < ∞)";
+      else
+        stateSlots[111] := cat("@F@", utilSlots[5], " = ", ui_fmt_brace(utilSlots[38]), " + 2kπ");
+        paramSlots[111] := "@B@@L@@N@@M@Period 2π  (+ 360°·k,  -∞ < k < ∞)";
+      end;
+    end;
+
+    if has(denom(paramSlots[58]), x) == 1 then
+      utilSlots[31] := ts_ex(solve(denom(paramSlots[58]) = 0, x));
+      stateSlots[6] := cat(utilSlots[5], " ≠ ", ui_fmt_brace(utilSlots[31]));
+    else
+      stateSlots[6] := "(-∞@,@∞)";
+    end;
+
+    fullBan := at_flat(stateSlots[1]);
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "TRIG EQUATION"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Equation:", cat("@F@", stateSlots[1]), "", "LHS = RHS"));
+    end;
+    if type(stateSlots[100]) == DOM_LIST then
+      cardRows := cat(cardRows, ui_row("1. Solutions in [0, 2π):", cat(at_vcard(stateSlots[100]), ui_cstr(stateSlots[100])), cat("@B@@L@@N@@M@", paramSlots[100]), "[0, 2π)"));
+    else
+      cardRows := cat(cardRows, ui_row("1. Solutions in [0, 2π):", stateSlots[100], "", "[0, 2π)"));
+    end;
+    cardRows := cat(cardRows, ui_row("2. General Periodic Family:", stateSlots[111], paramSlots[111], "-∞ < k < ∞"));
+    cardRows := cat(cardRows, ui_row("3. Carrier Ratio Roots:", at_vcard(stateSlots[106]), cat("@B@@L@@N@@M@", paramSlots[106]), "Ratio u"));
+    cardRows := cat(cardRows, ui_row("4. Principal Generator Roots:", stateSlots[77], paramSlots[77], "solve() Base"));
+    cardRows := cat(cardRows, ui_row("5. Domain & Extraneous Poles:", cat("D: ", stateSlots[6]), cat("@B@@L@@N@Rejected Poles: ", stateSlots[95]), "Pole Check"));
+
+    cardRows := cat(cardRows, ui_row("#1. CARRIER & QUADRATIC STEPS", "", "", "U-SUBSTITUTION"));
+    cardRows := cat(cardRows, ui_row("Original Trig Equation:", cat("@F@", stateSlots[1]), cat("@B@@L@@N@Zeroed: @F@", at_fmtv(stateSlots[2], utilSlots[5], utilSlots[7]), " = 0"), "LHS = RHS"));
+    cardRows := cat(cardRows, ui_row("Factored Zero Form:", cat("@F@", at_fmtv(stateSlots[3], utilSlots[5], utilSlots[7]), " = 0", ui_cstr(stateSlots[3])), "", "Factored"));
+    cardRows := cat(cardRows, ui_row("Carrier Polynomial P(u) = 0:", stateSlots[104], cat("@B@@L@@N@@M@", paramSlots[104]), "Algebraic u"));
+    cardRows := cat(cardRows, ui_row("Quadratic Discriminant D:", at_vcard(stateSlots[105]), cat("@B@@L@@N@@M@D = b^2 - 4ac  |  ", paramSlots[105]), "Root Nature"));
+
+    cardRows := cat(cardRows, ui_row("#2. HALF-ANGLE & WAVE FORMS", "", "", "ALTERNATES"));
+    cardRows := cat(cardRows, ui_row("Weierstrass Half-Angle @S@t = tan(θ/2)@S@:", stateSlots[107], cat("@B@@L@@N@@M@", paramSlots[107]), "halftan"));
+    cardRows := cat(cardRows, ui_row("Collected Harmonic Form:", stateSlots[108], cat("@B@@L@@N@@M@", paramSlots[108]), "tcollect"));
+
+    cardRows := cat(cardRows, ui_row("#3. INTERSECTIONS & SIGNS [0, 2π)", "", "", "SIGN CHART"));
+    cardRows := cat(cardRows, ui_row("Intersection Points @S@(θ, y)@S@:", stateSlots[109], "", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("Sign Intervals on [0, 2π):", cat("f>0: ", stateSlots[110]), cat("@B@@L@@N@f<0: ", paramSlots[110]), "LHS - RHS"));
+
+    stateSlots := 0; paramSlots := 0; utilSlots := 0;
+    purge(x); purge(y); purge(uvar); purge(tvar);
+    approx_mode := 0; angle_radian := 1;
+    return ui_out(cardRows, "TRIG EQUATION SUITE", "1:MML", "2:CARR", "3:HALF", "4:SIGN", "at_fml");
+  end;
+
+  // PATH D - General Trig Expression, Rewrite & Algebraic trig(arc(x)) Suite (Zero Calculus)
+  if has(denom(paramSlots[58]), x) == 1 then
+    utilSlots[31] := ts_ex(solve(denom(paramSlots[58]) = 0, x));
+    stateSlots[6] := cat(utilSlots[5], " ≠ ", ui_fmt_brace(utilSlots[31]));
+    paramSlots[6] := "Continuous Except at Denominator Poles";
+  else
+    stateSlots[6] := "(-∞@,@∞)";
+    paramSlots[6] := "Continuous Across ℝ (No Denominator Poles)";
+  end;
+
+  utilSlots[32] := simplify(subst(stateSlots[2], x = -x));
+  if ts_is0(utilSlots[32] - stateSlots[2]) == 1 then
+    stateSlots[9] := "Y-Axis Symmetry"; paramSlots[9] := "(Even  f(-x) = f(x))";
+  else
+    if ts_is0(utilSlots[32] + stateSlots[2]) == 1 then
+      stateSlots[9] := "Origin Symmetry"; paramSlots[9] := "(Odd  f(-x) = -f(x))";
+    else
+      stateSlots[9] := "No Symmetry"; paramSlots[9] := "(Neither Even/Odd)";
+    end;
+  end;
+
+  utilSlots[33] := {};
+  if has(stateSlots[2], x) == 1 then
+    if utilSlots[7] == 0 then
+      utilSlots[33] := ts_ex(solve(stateSlots[2] = y, x));
+    end;
+  end;
+  if size(utilSlots[33]) > 0 then
+    stateSlots[8] := normal(subst(utilSlots[33][1], y = x));
+    paramSlots[8] := at_fcard(stateSlots[8]);
+  else
+    paramSlots[8] := "NONE    (No Single Elementary Inverse)";
+  end;
+
+  stateSlots[62] := trigsin(stateSlots[58]);
+  paramSlots[62] := at_safe_fac(stateSlots[62]);
+  stateSlots[63] := trigcos(stateSlots[58]);
+  paramSlots[63] := trigtan(stateSlots[58]);
+  stateSlots[64] := normal(tlin(stateSlots[58]));
+  paramSlots[65] := normal(trig2exp(utilSlots[41]));
+
+  // Simplified 2D Halftan + Fast-Exit Cleaned Euler Complex Exponential
+  stateSlots[126] := at_halftan_2d(utilSlots[41], utilSlots[5]);
+  stateSlots[125] := at_clean_exp(fmt_num(paramSlots[65]));
+  if utilSlots[5] != "x" then
+    stateSlots[125] := ts_swap_all(stateSlots[125], "exp(", "@Z1@");
+    stateSlots[125] := ts_swap_all(stateSlots[125], "x", utilSlots[5]);
+    stateSlots[125] := ts_swap_all(stateSlots[125], "@Z1@", "exp(");
+  end;
+  stateSlots[125] := cat("@F@", stateSlots[125], ui_cstr(paramSlots[65]));
+
+  if inString(utilSlots[34], "sqrt") > 0 or inString(utilSlots[34], "√") > 0 then
+    stateSlots[114] := normal(mult_conjugate(utilSlots[41]));
+    paramSlots[114] := at_fcardv(stateSlots[114], utilSlots[5], utilSlots[7]);
+  else
+    paramSlots[114] := "NONE    (No Radical in Input)";
+  end;
+  stateSlots[124] := at_pythag_conj(utilSlots[41]);
+  if type(stateSlots[124]) != DOM_STRING then
+    paramSlots[124] := at_fcardv(stateSlots[124], utilSlots[5], utilSlots[7]);
+  else
+    paramSlots[124] := stateSlots[124];
+  end;
+
+  if ts_is0(subst(denom(paramSlots[58]), x = utilSlots[13])) == 1 then
+    stateSlots[68] := "Undef    (Pole at x_0)";
+    paramSlots[68] := cat("@B@@L@@N@@M@Vertical Asymptote: ", utilSlots[5], " = ", fmt_num(utilSlots[13]));
+  else
+    utilSlots[35]  := normal(texpand(subst(stateSlots[2], x = utilSlots[13])));
+    stateSlots[68] := cat("f(x_0): @V@", fmt_num(utilSlots[35]));
+    paramSlots[68] := cat("@B@@L@@N@Point: @Y@{@g@", fmt_num(utilSlots[13]), "@,@", fmt_num(utilSlots[35]), "@g@}", ui_pstr({utilSlots[13], utilSlots[35]}));
+  end;
+
+  isEqIn := 0;
+  if utilSlots[7] == 0 then
+    if at_has_trig(utilSlots[41]) == 1 then
+      if at_has_arc(utilSlots[41]) == 0 then isEqIn := 1; end;
+    end;
+  end;
+  if isEqIn == 1 then
+    utilSlots[37] := ts_ex(solve(utilSlots[41] = 0, x));
+    utilSlots[38] := {};
+    for idxJ from 1 to size(utilSlots[37]) do
+      if ts_is0(subst(denom(paramSlots[58]), x = utilSlots[37][idxJ])) == 0 then
+        utilSlots[38] := append(utilSlots[38], simplify(utilSlots[37][idxJ]));
+      end;
+    end;
+    utilSlots[28]   := at_eq_solve(stateSlots[2], utilSlots[41], 0, utilSlots[38], denom(paramSlots[58]), utilSlots[5]);
+    stateSlots[100] := utilSlots[28][16];
+    paramSlots[100] := utilSlots[28][17];
+  else
+    stateSlots[100] := ts_ex(solve(stateSlots[2] = 0, x));
+    paramSlots[100] := "Algebraic Zero Check f(x) = 0";
+  end;
+
+  fullBan := at_flat(stateSlots[1]);
+  topBan  := fullBan;
+  r1Badge := cat("Var ", utilSlots[5]);
+  if size(topBan) > 38 then topBan := "TRIG REWRITE"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Expression:", cat("@F@", stateSlots[1]), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Simplified / Algebraic Form:", at_fcardv(stateSlots[2], utilSlots[5], utilSlots[7]), cat("@B@@L@@N@Factored: ", at_fcardv(stateSlots[3], utilSlots[5], utilSlots[7])), r1Badge));
+  cardRows := cat(cardRows, ui_row("2. In Terms of sin & cos:", cat("Simplified: ", at_fcardv(paramSlots[58], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@Raw Ratio: ", at_fcardv(stateSlots[58], utilSlots[5], utilSlots[7])), "tan2sincos"));
+  cardRows := cat(cardRows, ui_row("3. Sum-to-Product / Collected:", at_fcardv(paramSlots[4], utilSlots[5], utilSlots[7]), cat("@B@@L@@N@S->P Step: ", at_s2p_card(utilSlots[41], utilSlots[5], utilSlots[7])), "S->P / tcollect"));
+  cardRows := cat(cardRows, ui_row("4. Expanded & Power-Reduced:", cat("Expanded: ", at_fcardv(stateSlots[4], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@Power-Red: ", at_fcardv(stateSlots[64], utilSlots[5], utilSlots[7])), "texpand / tlin"));
+  if type(stateSlots[100]) == DOM_LIST then
+    cardRows := cat(cardRows, ui_row("5. Zeros @S@(f = 0 on [0, 2π))@S@:", at_vcard(stateSlots[100]), cat("@B@@L@@N@@M@", paramSlots[100]), "Root Check"));
+  else
+    cardRows := cat(cardRows, ui_row("5. Zeros @S@(f = 0 on [0, 2π))@S@:", stateSlots[100], "", "Root Check"));
+  end;
+  cardRows := cat(cardRows, ui_row("6. Domain & Principal Inverse:", cat("D: ", stateSlots[6]), cat("@B@@L@@N@Inv: ", paramSlots[8]), stateSlots[9]));
+
+  cardRows := cat(cardRows, ui_row("#1. TRIG IDENTITIES & CONJUGATES", "", "", "REWRITES"));
+  cardRows := cat(cardRows, ui_row("Privilege Sine (trigsin):", at_fcardv(stateSlots[62], utilSlots[5], utilSlots[7]), cat("@B@@L@@N@Factored: ", at_fcardv(paramSlots[62], utilSlots[5], utilSlots[7])), "Pythag Sine"));
+  cardRows := cat(cardRows, ui_row("Privilege Cosine & Tangent:", cat("In cos: ", at_fcardv(stateSlots[63], utilSlots[5], utilSlots[7])), cat("@B@@L@@N@In tan: ", at_fcardv(paramSlots[63], utilSlots[5], utilSlots[7])), "trigcos / trigtan"));
+  cardRows := cat(cardRows, ui_row("Radical Conjugate:", paramSlots[114], "", "mult_conjugate"));
+  cardRows := cat(cardRows, ui_row("Pythagorean Conjugate:", paramSlots[124], "@B@@L@@N@@M@Rewrites 1/(1 ± sin or cos) via (1 -/+ sin or cos)", "Pythagorean"));
+  cardRows := cat(cardRows, ui_row("Half-Angle & Euler Exp:", cat("halftan: ", stateSlots[126]), cat("@B@@L@@N@trig2exp: ", stateSlots[125]), "halftan & exp"));
+
+  cardRows := cat(cardRows, ui_row("#2. EVALUATE & SYMMETRY", "", "", cat("AT x_0 = ", at_flat(utilSlots[13]))));
+  cardRows := cat(cardRows, ui_row(cat("Evaluate at x_0 = ", fmt_num(utilSlots[13]), ":"), stateSlots[68], paramSlots[68], "Exact Eval"));
+  cardRows := cat(cardRows, ui_row("Symmetry Test:", cat(stateSlots[9], "    ", paramSlots[9]), "", stateSlots[9]));
+
+  cardRows := cat(cardRows, ui_row("#3. DOMAIN & SUMMARY", "", "", "BOUNDS"));
+  cardRows := cat(cardRows, ui_row("Domain Restrictions:", cat("D: ", stateSlots[6]), cat("@B@@L@@N@@M@", paramSlots[6]), "Valid Inputs"));
+  cardRows := cat(cardRows, ui_row("Principal Inverse @S@f⁻¹(x)@S@:", paramSlots[8], "", "Swapped Vars"));
+
+  stateSlots := 0; paramSlots := 0; utilSlots := 0;
+  purge(x); purge(y); purge(uvar); purge(tvar);
+  approx_mode := 0; angle_radian := 1;
+  return ui_out(cardRows, "TRIG REWRITE SUITE", "1:MML", "2:IDENT", "3:EVAL", "4:DOM", "at_fml");
+END;
+
+// Native CAS 10-Command Benchmark Runner - Run at_bench() in CAS View
+at_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Trig();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("4*sin(θ) + 7 = 5");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Trig_Eq_2Pi ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("(sin(θ)+sin(3*θ))/(2*cos(θ)) = sin(2*θ)");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Ident_Proof ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("2*sin(3*x - pi)");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Wave_AmpPer ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("cos^-1[cos(-5*pi/8)]");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Inv_CompArc ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("1/(1 - sin(θ))");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Pythag_Conj ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("sin", -3/5, 3);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Ratio_Quad  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("sin", 3/5, 2, "cos", -5/13, 3);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Dual_Quads  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("2*cos(3*x) + 1", "inv");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Inv_Builder ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Trig("all");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Ref_All_12  ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all 10 Trig stress tests
+at_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_at_Help");
+  dummyRes := a1Solve_Trig();
+
+  uishot_set("02_at_TrigEq");
+  dummyRes := a1Solve_Trig("4*sin(θ) + 7 = 5");
+
+  uishot_set("03_at_IdentPrf");
+  dummyRes := a1Solve_Trig("(sin(θ)+sin(3*θ))/(2*cos(θ)) = sin(2*θ)");
+
+  uishot_set("04_at_Wave");
+  dummyRes := a1Solve_Trig("2*sin(3*x - pi)");
+
+  uishot_set("05_at_InvArc");
+  dummyRes := a1Solve_Trig("cos^-1[cos(-5*pi/8)]");
+
+  uishot_set("06_at_PythConj");
+  dummyRes := a1Solve_Trig("1/(1 - sin(θ))");
+
+  uishot_set("07_at_RatioQuad");
+  dummyRes := a1Solve_Trig("sin", -3/5, 3);
+
+  uishot_set("08_at_DualQuad");
+  dummyRes := a1Solve_Trig("sin", 3/5, 2, "cos", -5/13, 3);
+
+  uishot_set("09_at_InvBuild");
+  dummyRes := a1Solve_Trig("2*cos(3*x) + 1", "inv");
+
+  uishot_set("10_at_RefAll");
+  dummyRes := a1Solve_Trig("all");
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

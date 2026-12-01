@@ -1,0 +1,1265 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Systems.hpppl (v1.2)
+//   Systems of Linear & Nonlinear Equations, RREF Matrices, Cramer's Rule,
+//   Matrix Algebra & Inverses, Partial Fractions, Inequalities & Linear Prog
+//   Clean-Room 1.2 - UI v12.4 | Zero Calculus | size() Matrix Dims Fix
+//                         Nested-Brace {{...}} Matrix Standard via sy_to_mat()
+//                         #0. MML Full Inputs | Muted Model Lines | Red NONE
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Helpers, Formatters, Matrix Printers & Safe MML Parsers
+//=============================================================================
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+sy_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Rationalizes radical denominators cleanly
+sy_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  return inVal;
+END;
+
+// Fast O(1) formatter with explicit @Q@ 2D fractions
+sy_fmt() :=
+BEGIN
+  local argValues, inVal, numEx, denEx, signPfx, numS;
+  local isUnitDen;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then return ui_fmt_brace(inVal); end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_FLOAT then
+    return fmt_num(inVal);
+  end;
+  if type(inVal) == DOM_RAT then
+    if inVal < 0 then
+      return cat("-@Q@", fmt_num(-numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+    end;
+    return cat("@Q@", fmt_num(numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+  end;
+  numEx     := numer(inVal);
+  denEx     := denom(inVal);
+  isUnitDen := 0;
+  if type(denEx) == DOM_INT then
+    if denEx == 1 then isUnitDen := 1; end;
+  end;
+  if isUnitDen == 1 then return fmt_num(inVal); end;
+  signPfx := "";
+  if type(numEx) == DOM_INT then
+    if numEx < 0 then signPfx := "-"; numEx := -numEx; end;
+  else
+    numS := cat("", numEx);
+    if left(numS, 1) == "-" then
+      if inString(mid(numS, 2, size(numS) - 1), "+") == 0 and inString(mid(numS, 2, size(numS) - 1), "-") == 0 then
+        signPfx := "-";
+        numEx   := normal(-numEx);
+      end;
+    end;
+  end;
+  return cat(signPfx, "@Q@", fmt_num(numEx), "@D@", fmt_num(denEx), "@Q@");
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+sy_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := sy_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+sy_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 5) == "FALSE" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", sy_fmt(inVal));
+END;
+
+sy_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", sy_fmt(inVal), ui_cstr(inVal));
+END;
+
+sy_dec6() :=
+BEGIN
+  local argValues, inVal, idxK, outList, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then
+    outList := {};
+    for idxK from 1 to size(inVal) do
+      outList := append(outList, sy_dec6(inVal[idxK]));
+    end;
+    return outList;
+  end;
+  approx_mode := 1;
+  fltVal := evalf(inVal);
+  approx_mode := 0;
+  return ts_r6(fltVal);
+END;
+
+// Converts nested-brace {{r1}, {r2}} or CAS matrix into a true CAS matrix
+sy_to_mat() :=
+BEGIN
+  local argValues, inVal, rCnt, cCnt, rIdx, cIdx;
+  local flatL;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  rCnt      := size(inVal);
+  cCnt      := size(inVal[1]);
+  flatL     := {};
+  for rIdx from 1 to rCnt do
+    for cIdx from 1 to cCnt do
+      flatL := append(flatL, sy_rat(inVal[rIdx][cIdx]));
+    end;
+  end;
+  return list2mat(flatL, cCnt);
+END;
+
+// Transposes any 2D CAS matrix safely via flat list2mat()
+sy_tran() :=
+BEGIN
+  local argValues, matA, rCnt, cCnt, rIdx, cIdx;
+  local flatL;
+  approx_mode := 0;
+  argValues := args;
+  matA      := argValues[2];
+  rCnt      := size(matA);
+  cCnt      := size(matA[1]);
+  flatL     := {};
+  for cIdx from 1 to cCnt do
+    for rIdx from 1 to rCnt do
+      flatL := append(flatL, matA[rIdx][cIdx]);
+    end;
+  end;
+  return list2mat(flatL, rCnt);
+END;
+
+// Formats a 2D matrix into stacked UI rows (optional augCol adds vertical bar)
+sy_mat_lines() :=
+BEGIN
+  local argValues, matA, augCol, rCnt, cCnt, rIdx;
+  local cIdx, rowStr, outStr;
+  approx_mode := 0;
+  argValues := args;
+  matA      := argValues[2];
+  augCol    := 0;
+  if size(argValues) >= 3 then augCol := argValues[3]; end;
+  rCnt   := size(matA);
+  cCnt   := size(matA[1]);
+  outStr := "";
+  for rIdx from 1 to rCnt do
+    rowStr := "[ ";
+    for cIdx from 1 to cCnt do
+      if augCol > 0 then
+        if cIdx == augCol then rowStr := cat(rowStr, "|  "); end;
+      end;
+      rowStr := cat(rowStr, sy_fmt(matA[rIdx][cIdx]));
+      if cIdx < cCnt then
+        if augCol > 0 then
+          if cIdx == augCol - 1 then
+            rowStr := cat(rowStr, "  ");
+          else
+            rowStr := cat(rowStr, "@,@");
+          end;
+        else
+          rowStr := cat(rowStr, "@,@");
+        end;
+      end;
+    end;
+    rowStr := cat(rowStr, " ]");
+    if rIdx == 1 then
+      outStr := cat("@V@", rowStr);
+    else
+      outStr := cat(outStr, "@L@@b@@L@@N@@V@", rowStr);
+    end;
+  end;
+  return outStr;
+END;
+
+// Checks whether an argument is a 2D nested-brace list or CAS matrix
+sy_is_mat() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_LIST then
+    if size(inVal) > 0 then
+      if type(inVal[1]) == DOM_LIST then return 1; end;
+    end;
+  end;
+  return 0;
+END;
+
+// Normalizes mode tags without quotes or spaces
+sy_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "RREF" or tagStr == "rref" or tagStr == "AUG" or tagStr == "aug" then return "rref"; end;
+  if tagStr == "PFD" or tagStr == "pfd" or tagStr == "PARTFRAC" or tagStr == "partfrac" then return "pfd"; end;
+  if tagStr == "NONLIN" or tagStr == "nonlin" or tagStr == "NL" or tagStr == "nl" then return "nonlin"; end;
+  if tagStr == "LP" or tagStr == "lp" or tagStr == "INEQ" or tagStr == "ineq" then return "lp"; end;
+  if tagStr == "MAT" or tagStr == "mat" then return "mat"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+  return tagStr;
+END;
+
+// Pre-cleans MyMathLab equation or expression string
+sy_prep_str() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  rawIn := argValues[2];
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+  cleanS := ts_norm_str(cleanS);
+  return cleanS;
+END;
+
+// Parses LHS = RHS into [expand(LHS - RHS), cleanStr]
+sy_parse_eq() :=
+BEGIN
+  local argValues, cleanS, eqPos, lhsS, rhsS, diffEx;
+  approx_mode := 0;
+  argValues := args;
+  cleanS    := sy_prep_str(argValues[2]);
+  eqPos     := inString(cleanS, "=");
+  if eqPos > 0 then
+    lhsS := left(cleanS, eqPos - 1);
+    rhsS := right(cleanS, size(cleanS) - eqPos);
+    if left(rhsS, 1) == "=" then rhsS := right(rhsS, size(rhsS) - 1); end;
+    diffEx := expand(ts_ex(expr(lhsS)) - ts_ex(expr(rhsS)));
+  else
+    diffEx := expand(ts_ex(expr(cleanS)));
+  end;
+  return [diffEx, cleanS];
+END;
+
+// Checks if expression is strictly linear in x, y, z
+sy_is_lin() :=
+BEGIN
+  local argValues, polyEx, dX, dY, dZ, remEx;
+  approx_mode := 0;
+  argValues := args;
+  polyEx    := expand(argValues[2]);
+  dX        := degree(polyEx, x);
+  dY        := degree(polyEx, y);
+  dZ        := degree(polyEx, z);
+  if dX > 1 or dY > 1 or dZ > 1 then return 0; end;
+  if ts_is0(coeff(coeff(polyEx, x, 1), y, 1)) == 0 then return 0; end;
+  if ts_is0(coeff(coeff(polyEx, x, 1), z, 1)) == 0 then return 0; end;
+  if ts_is0(coeff(coeff(polyEx, y, 1), z, 1)) == 0 then return 0; end;
+  remEx := expand(polyEx - coeff(polyEx, x, 1) * x - coeff(polyEx, y, 1) * y - coeff(polyEx, z, 1) * z);
+  if has(remEx, x) == 1 or has(remEx, y) == 1 or has(remEx, z) == 1 then return 0; end;
+  return 1;
+END;
+
+//=============================================================================
+//  2. Linear Systems Suite (2x2 & 3x3: RREF, Classification, Cramer & A^-1*b)
+//=============================================================================
+sy_linear_suite() :=
+BEGIN
+  local argValues, augMat, dispIn, nRows, nCols, nVars;
+  local coeffA, rhsB, rrefM, detA, idxR, idxC;
+  local statusS, solCard, solSub, isIncon, isDep, cMat;
+  local detL, cramerS, cardRows, topBan, fullBan, invA;
+  local solList, pRow, exprS, cVal, bVal, decList;
+  local aFlat, bFlat, idxK;
+
+  approx_mode := 0;
+  purge(x); purge(y); purge(z);
+  argValues := args;
+  augMat    := sy_to_mat(argValues[2]);
+  dispIn    := argValues[3];
+
+  nRows := size(augMat);
+  nCols := size(augMat[1]);
+  nVars := nCols - 1;
+
+  // Split [A | b] via flat list2mat
+  aFlat := {};
+  bFlat := {};
+  for idxR from 1 to nRows do
+    for idxC from 1 to nVars do
+      aFlat := append(aFlat, sy_rat(augMat[idxR][idxC]));
+    end;
+    bFlat := append(bFlat, sy_rat(augMat[idxR][nCols]));
+  end;
+  coeffA := list2mat(aFlat, nVars);
+  rhsB   := list2mat(bFlat, 1);
+  rrefM  := rref(augMat);
+
+  isIncon := 0;
+  isDep   := 0;
+  for idxR from 1 to nRows do
+    pRow := 0;
+    for idxC from 1 to nVars do
+      if ts_is0(rrefM[idxR][idxC]) == 0 then pRow := 1; end;
+    end;
+    if pRow == 0 then
+      if ts_is0(rrefM[idxR][nCols]) == 0 then
+        isIncon := 1;
+      else
+        isDep := 1;
+      end;
+    end;
+  end;
+  if nRows < nVars then
+    if isIncon == 0 then isDep := 1; end;
+  end;
+
+  detA := "N/A";
+  if nRows == nVars then
+    detA := sy_rat(det(coeffA));
+  end;
+
+  solList := {};
+  if isIncon == 1 then
+    statusS := "FALSE    (Inconsistent - No Solution)";
+    solCard := "NONE    (Parallel / Contradictory Equations)";
+    solSub  := "@B@@L@@N@@M@RREF contains row [ 0 ... 0 | c ] with c ≠ 0";
+  else
+    if isDep == 1 then
+      statusS := "Dependent    (Infinitely Many Solutions)";
+      if nVars == 2 then
+        cVal  := sy_rat(-rrefM[1][2]);
+        bVal  := sy_rat(rrefM[1][3]);
+        exprS := sy_fmt(normal(cVal * y + bVal));
+        solCard := cat("@F@{@g@", exprS, "@,@y@g@}");
+        solSub  := "@B@@L@@N@@M@Parametric form: y is any real number (-∞ < y < ∞)";
+      else
+        solCard := "@F@Parametric Family (Free Variable z)";
+        solSub  := "@B@@L@@N@@M@Read pivot equations directly from RREF in Tab 2";
+      end;
+    else
+      statusS := "VERIFIED    (Consistent & Independent - Unique)";
+      for idxR from 1 to nVars do
+        solList := append(solList, sy_rat(rrefM[idxR][nCols]));
+      end;
+      decList := sy_dec6(solList);
+      if nVars == 2 then
+        solCard := cat("@Y@{@g@", sy_fmt(solList[1]), "@,@", sy_fmt(solList[2]), "@g@}", ui_pstr({solList}));
+        solSub  := cat("@B@@L@@N@@M@x = ", sy_fmt(solList[1]), ",  y = ", sy_fmt(solList[2]), "  |  6-Dec: ", ui_fmt_brace(decList));
+      else
+        solCard := cat("@V@{@g@", sy_fmt(solList[1]), "@,@", sy_fmt(solList[2]), "@,@", sy_fmt(solList[3]), "@g@}", ui_cstr(solList));
+        solSub  := cat("@B@@L@@N@@M@x = ", sy_fmt(solList[1]), ",  y = ", sy_fmt(solList[2]), ",  z = ", sy_fmt(solList[3]));
+      end;
+    end;
+  end;
+
+  // Cramer's Rule & Matrix Inverse (built cleanly without mutating coeffA)
+  cramerS := "NONE    (Requires Square Matrix with D ≠ 0)";
+  detL    := {};
+  if nRows == nVars then
+    if type(detA) != DOM_STRING then
+      if ts_is0(detA) == 0 then
+        for idxC from 1 to nVars do
+          aFlat := {};
+          for idxR from 1 to nRows do
+            for idxK from 1 to nVars do
+              if idxK == idxC then
+                aFlat := append(aFlat, rhsB[idxR][1]);
+              else
+                aFlat := append(aFlat, coeffA[idxR][idxK]);
+              end;
+            end;
+          end;
+          cMat := list2mat(aFlat, nVars);
+          detL := append(detL, sy_rat(det(cMat)));
+        end;
+        if nVars == 2 then
+          cramerS := cat("D: ", sy_vcard(detA), ";;D_x: ", sy_vcard(detL[1]), "@L@@b@@L@@N@D_y: ", sy_vcard(detL[2]));
+        else
+          cramerS := cat("D: ", sy_vcard(detA), ";;D_x: ", sy_vcard(detL[1]), "@L@@b@@L@@N@D_y: ", sy_vcard(detL[2]), ";;D_z: ", sy_vcard(detL[3]));
+        end;
+      end;
+    end;
+  end;
+
+  fullBan := dispIn;
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat(fmt_num(nRows), "x", fmt_num(nVars), " LINEAR SYSTEM"); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given System:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Exact Solution Set:", solCard, cat(solSub, "@L@@b@@L@@N@@M@Model:  AX = B  ->  rref([A | B])"), "Solution"));
+  cardRows := cat(cardRows, ui_row("2. System Classification:", statusS, cat("@B@@L@@N@Determinant D = ", sy_vcard(detA)), "Status"));
+
+  cardRows := cat(cardRows, ui_row("#1. AUGMENTED MATRIX & RREF", "", "", "[A | B]"));
+  cardRows := cat(cardRows, ui_row("Augmented Matrix @S@[A | B]@S@:", sy_mat_lines(augMat, nCols), "", "Input Matrix"));
+  cardRows := cat(cardRows, ui_row("Reduced Row Echelon @S@rref([A | B])@S@:", sy_mat_lines(rrefM, nCols), "@B@@L@@N@@M@Gauss-Jordan elimination to pivot 1s", "RREF"));
+
+  cardRows := cat(cardRows, ui_row("#2. CRAMER'S RULE & INVERSE", "", "", "DETERMINANTS"));
+  cardRows := cat(cardRows, ui_row("Cramer Determinants @S@{D, D_x, D_y...}@S@:", cramerS, "@B@@L@@N@@M@Model:  x = D_x / D,  y = D_y / D,  z = D_z / D", "Cramer's Rule"));
+  if nRows == nVars then
+    if type(detA) != DOM_STRING then
+      if ts_is0(detA) == 0 then
+        invA := coeffA^(-1);
+        cardRows := cat(cardRows, ui_row("Coefficient Inverse @S@A⁻¹@S@:", sy_mat_lines(invA, 0), "@B@@L@@N@@M@X = A⁻¹·B matches exact RREF solution", "A⁻¹ Matrix"));
+      else
+        cardRows := cat(cardRows, ui_row("Coefficient Inverse @S@A⁻¹@S@:", "NONE    (Singular Matrix, det(A) = 0)", "", "No Inverse"));
+      end;
+    end;
+  end;
+
+  cardRows := cat(cardRows, ui_row("#3. LINEAR SYSTEM RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Classification Criteria:", "@M@D ≠ 0 -> Unique  |  [0..0|c] -> Inconsistent  |  [0..0|0] -> Dependent", "@B@@L@@N@@M@X = A⁻¹B exists iff A is square and det(A) ≠ 0", "Core Rules"));
+
+  return ui_out(cardRows, "LINEAR SYSTEM SUITE", "1:MML", "2:RREF", "3:CRAM", "4:RULE", "sy_fml");
+END;
+
+//=============================================================================
+//  3. Matrix Algebra, Determinants & Inverse Suite (1 or 2 Matrices)
+//=============================================================================
+sy_mat_suite() :=
+BEGIN
+  local argValues, matA, matB, hasB, rA, cA;
+  local rB, cB, detA, trA, invA, tranA;
+  local sumAB, diffAB, prodAB, prodBA, solX, scalarK;
+  local isScalar, cardRows, topBan, dimStrA, dimStrB, hasInvA;
+
+  approx_mode := 0;
+  argValues := args;
+  matA      := sy_to_mat(argValues[2]);
+  hasB      := 0;
+  isScalar  := 0;
+  scalarK   := 1;
+
+  if size(argValues) >= 3 then
+    if sy_is_mat(argValues[3]) == 1 then
+      matB := sy_to_mat(argValues[3]);
+      hasB := 1;
+    else
+      if type(argValues[3]) == DOM_INT or type(argValues[3]) == DOM_RAT or type(argValues[3]) == DOM_FLOAT then
+        scalarK  := sy_rat(argValues[3]);
+        isScalar := 1;
+      end;
+    end;
+  end;
+
+  rA      := size(matA);
+  cA      := size(matA[1]);
+  dimStrA := cat(fmt_num(rA), "×", fmt_num(cA));
+  tranA   := sy_tran(matA);
+
+  hasInvA := 0;
+  detA    := "N/A    (Non-Square Matrix)";
+  trA     := "N/A    (Non-Square Matrix)";
+  if rA == cA then
+    detA := sy_rat(det(matA));
+    trA  := sy_rat(trace(matA));
+    if ts_is0(detA) == 0 then
+      invA    := matA^(-1);
+      hasInvA := 1;
+    end;
+  end;
+
+  // Single Matrix or Scalar Multiple Mode
+  if hasB == 0 then
+    if isScalar == 1 then
+      topBan := cat("k = ", sy_flat(scalarK), ",  A (", dimStrA, ")");
+    else
+      topBan := cat("Matrix A (", dimStrA, ")");
+    end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if isScalar == 1 then
+      cardRows := cat(cardRows, ui_row(cat("1. Scalar Multiple @S@", sy_fmt(scalarK), "·A@S@:"), sy_mat_lines(scalarK * matA, 0), "@B@@L@@N@@M@Model:  (kA)_ij = k · a_ij", "k · A"));
+    end;
+    if rA == cA then
+      cardRows := cat(cardRows, ui_row("Determinant @S@det(A)@S@ & Trace:", cat("det(A): ", sy_vcard(detA), ";;tr(A): ", sy_vcard(trA)), "@B@@L@@N@@M@Model:  Invertible iff det(A) ≠ 0", "Square Props"));
+      if hasInvA == 1 then
+        cardRows := cat(cardRows, ui_row("Inverse Matrix @S@A⁻¹@S@:", sy_mat_lines(invA, 0), "@B@@L@@N@VERIFIED    (A · A⁻¹ = I)", "Inverse A⁻¹"));
+      else
+        cardRows := cat(cardRows, ui_row("Inverse Matrix @S@A⁻¹@S@:", "NONE    (Singular Matrix, det(A) = 0)", "", "Singular"));
+      end;
+    else
+      cardRows := cat(cardRows, ui_row("Matrix Dimensions & RREF:", sy_mat_lines(rref(matA), 0), cat("@B@@L@@N@@M@Non-square ", dimStrA, " matrix has no det or A⁻¹"), dimStrA));
+    end;
+
+    cardRows := cat(cardRows, ui_row("#1. ORIGINAL, TRANSPOSE & RREF", "", "", dimStrA));
+    cardRows := cat(cardRows, ui_row("Input Matrix A:", sy_mat_lines(matA, 0), "", "Matrix A"));
+    cardRows := cat(cardRows, ui_row("Transpose @S@A^T@S@:", sy_mat_lines(tranA, 0), "@B@@L@@N@@M@Rows and columns swapped", "Transpose"));
+    cardRows := cat(cardRows, ui_row("Reduced Row Echelon @S@rref(A)@S@:", sy_mat_lines(rref(matA), 0), "", "RREF"));
+
+    cardRows := cat(cardRows, ui_row("#2. MATRIX POWER", "", "", "A^2"));
+    if rA == cA then
+      cardRows := cat(cardRows, ui_row("Square Product @S@A^2 = A · A@S@:", sy_mat_lines(matA * matA, 0), "", "A^2"));
+    else
+      cardRows := cat(cardRows, ui_row("Square Product @S@A^2@S@:", "NONE    (Requires Square Matrix)", "", "Undefined"));
+    end;
+
+    cardRows := cat(cardRows, ui_row("#3. MATRIX PROPERTIES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Determinant & Inverse Rules:", "@M@2×2 det = ad - bc  |  A⁻¹ = (1/det)·{d, -b; -c, a}", "@B@@L@@N@@M@Row swap flips det sign  |  det(A·B) = det(A)·det(B)", "Core Rules"));
+    return ui_out(cardRows, "MATRIX SUITE", "1:MML", "2:RREF", "3:PWR", "4:RULE", "sy_fml");
+  end;
+
+  // Two-Matrix Operations Mode (A & B)
+  rB      := size(matB);
+  cB      := size(matB[1]);
+  dimStrB := cat(fmt_num(rB), "×", fmt_num(cB));
+  topBan  := cat("A (", dimStrA, ") & B (", dimStrB, ")");
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+
+  if rA == rB and cA == cB then
+    sumAB  := matA + matB;
+    diffAB := matA - matB;
+    cardRows := cat(cardRows, ui_row("1. Matrix Sum @S@A + B@S@:", sy_mat_lines(sumAB, 0), "@B@@L@@N@@M@Model:  (A ± B)_ij = a_ij ± b_ij", "A + B"));
+    cardRows := cat(cardRows, ui_row("2. Matrix Difference @S@A - B@S@:", sy_mat_lines(diffAB, 0), "", "A - B"));
+  else
+    cardRows := cat(cardRows, ui_row("1. Matrix Sum & Diff @S@A ± B@S@:", cat("NONE    (Dimension Mismatch ", dimStrA, " vs ", dimStrB, ")"), "", "Undefined"));
+  end;
+
+  if cA == rB then
+    prodAB   := matA * matB;
+    cardRows := cat(cardRows, ui_row(cat("Matrix Product @S@A · B (", fmt_num(rA), "×", fmt_num(cB), ")@S@:"), sy_mat_lines(prodAB, 0), "@B@@L@@N@@M@Model:  (AB)_ij = Row i of A · Col j of B", "A · B"));
+  else
+    cardRows := cat(cardRows, ui_row("Matrix Product @S@A · B@S@:", cat("NONE    (Inner Dims ", fmt_num(cA), " ≠ ", fmt_num(rB), ")"), "", "Undefined"));
+  end;
+
+  if rA == cA and rB == rA and cB == 1 then
+    if hasInvA == 1 then
+      solX     := invA * matB;
+      cardRows := cat(cardRows, ui_row("Inverse System @S@X = A⁻¹ · B@S@:", sy_mat_lines(solX, 0), "@B@@L@@N@VERIFIED    (Unique Matrix Solution AX = B)", "X = A⁻¹B"));
+    else
+      cardRows := cat(cardRows, ui_row("Inverse System @S@X = A⁻¹ · B@S@:", "NONE    (det(A) = 0, No Inverse)", "", "Singular"));
+    end;
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. REVERSE PRODUCT & INPUTS", "", "", "B · A"));
+  if cB == rA then
+    prodBA   := matB * matA;
+    cardRows := cat(cardRows, ui_row(cat("Reverse Product @S@B · A (", fmt_num(rB), "×", fmt_num(cA), ")@S@:"), sy_mat_lines(prodBA, 0), "@B@@L@@N@@M@Matrix multiplication is not commutative in general", "B · A"));
+  else
+    cardRows := cat(cardRows, ui_row("Reverse Product @S@B · A@S@:", cat("NONE    (Inner Dims ", fmt_num(cB), " ≠ ", fmt_num(rA), ")"), "", "Undefined"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("Input Matrix A (", dimStrA, "):"), sy_mat_lines(matA, 0), "", "Matrix A"));
+  cardRows := cat(cardRows, ui_row(cat("Input Matrix B (", dimStrB, "):"), sy_mat_lines(matB, 0), "", "Matrix B"));
+
+  cardRows := cat(cardRows, ui_row("#2. DETERMINANT & INVERSE OF A", "", "", "INV(A)"));
+  cardRows := cat(cardRows, ui_row("det(A) & Trace of A:", cat("det(A): ", sy_vcard(detA), ";;tr(A): ", sy_vcard(trA)), "", "Square A"));
+  if hasInvA == 1 then
+    cardRows := cat(cardRows, ui_row("Inverse Matrix @S@A⁻¹@S@:", sy_mat_lines(invA, 0), "", "A⁻¹"));
+  else
+    cardRows := cat(cardRows, ui_row("Inverse Matrix @S@A⁻¹@S@:", "NONE    (Non-Square or det(A) = 0)", "", "No Inverse"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#3. MATRIX ALGEBRA RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Conformability Rules:", "@M@A ± B requires same m×n  |  A·B requires (m×n)·(n×p) = m×p", "@B@@L@@N@@M@AX = B  ->  X = A⁻¹B when det(A) ≠ 0", "Core Rules"));
+  return ui_out(cardRows, "MATRIX ALGEBRA", "1:MML", "2:PROD", "3:INV", "4:RULE", "sy_fml");
+END;
+
+//=============================================================================
+//  4. Partial Fraction Decomposition Suite (All 4 Denominator Cases)
+//=============================================================================
+sy_pfd_suite() :=
+BEGIN
+  local argValues, rawStr, ratEx, normEx, numP, denQ;
+  local degP, degQ, facQ, pfdEx, quoP, remP;
+  local chkDiff, verStr, poleL, cardRows, topBan, fullBan;
+  local propStr, domStr;
+
+  approx_mode := 0;
+  purge(x);
+  argValues := args;
+  rawStr    := sy_prep_str(argValues[2]);
+  ratEx     := ts_ex(expr(rawStr));
+  normEx    := normal(ratEx);
+  numP      := expand(numer(normEx));
+  denQ      := expand(denom(normEx));
+  degP      := degree(numP, x);
+  degQ      := degree(denQ, x);
+
+  if degQ <= 0 then
+    cardRows := ui_row("#0. MML", "", "", "PARTIAL FRACTIONS");
+    cardRows := cat(cardRows, ui_row("1. Input Check:", "FALSE    (Denominator Must Contain Variable x)", "", "Polynomial"));
+    return ui_out(cardRows, "PARTIAL FRACTIONS", "1:MML", "2:STEP", "3:POLE", "4:RULE", "sy_fml");
+  end;
+
+  facQ    := factor(denQ);
+  pfdEx   := partfrac(normEx, x);
+  chkDiff := normal(pfdEx - normEx);
+  if ts_is0(chkDiff) == 1 then
+    verStr := "VERIFIED    (Recombines Exactly to Original P(x)/Q(x))";
+  else
+    verStr := "CHECK    (Verify Factoring Over Rationals)";
+  end;
+
+  if degP < degQ then
+    propStr := cat("Proper Rational    (deg P = ", fmt_num(degP), " < deg Q = ", fmt_num(degQ), ")");
+    quoP    := 0;
+    remP    := numP;
+  else
+    propStr := cat("Improper Rational    (deg P = ", fmt_num(degP), " ≥ deg Q = ", fmt_num(degQ), ")");
+    quoP    := quo(numP, denQ, x);
+    remP    := rem(numP, denQ, x);
+  end;
+
+  poleL := ts_ex(solve(denQ = 0, x));
+  if size(poleL) > 0 then
+    domStr := cat("x ≠ ", ui_fmt_brace(poleL));
+  else
+    domStr := "(-∞@,@∞)    (Irreducible Denominator)";
+  end;
+
+  fullBan := rawStr;
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "PARTIAL FRACTIONS"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Rational:", sy_fcard(normEx), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Partial Fraction Decomposition:", cat("@F@", fmt_num(pfdEx), ui_cstr(pfdEx)), "@B@@L@@N@@M@Model:  Decompose P(x) / Q(x) by factored Q(x)", "Exact PFD"));
+  cardRows := cat(cardRows, ui_row("2. Factored Denominator @S@Q(x)@S@:", sy_fcard(facQ), cat("@B@@L@@N@@M@", propStr), "Factor Q(x)"));
+  cardRows := cat(cardRows, ui_row("3. Recombination Check:", verStr, "", "Verified"));
+
+  cardRows := cat(cardRows, ui_row("#1. DEGREE & LONG DIVISION", "", "", "P(x) / Q(x)"));
+  cardRows := cat(cardRows, ui_row("Numerator P(x) & Denom Q(x):", cat("P(x): ", sy_fcard(numP)), cat("@B@@L@@N@Q(x): ", sy_fcard(denQ)), "Original"));
+  if degP >= degQ then
+    cardRows := cat(cardRows, ui_row("Long Division @S@Quotient + Rem/Q@S@:", cat("Quot: ", sy_fcard(quoP)), cat("@B@@L@@N@Rem: ", sy_fcard(remP)), "Improper Split"));
+  else
+    cardRows := cat(cardRows, ui_row("Long Division Check:", "NONE    (Already Proper, No Long Division Needed)", "", "Proper"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. REAL POLES & DOMAIN", "", "", "EXCLUSIONS"));
+  cardRows := cat(cardRows, ui_row("Domain Restrictions:", cat("D: ", domStr), "@B@@L@@N@@M@Real zeros of Q(x) are excluded from domain", "Poles"));
+
+  cardRows := cat(cardRows, ui_row("#3. PFD SETUP TEMPLATES", "", "", "4 CASES"));
+  cardRows := cat(cardRows, ui_row("Linear Factors @S@(ax + b)^k@S@:", "@M@Distinct -> A/(ax+b)  |  Repeated -> A₁/(ax+b) + ... + Aₖ/(ax+b)^k", "", "Linear"));
+  cardRows := cat(cardRows, ui_row("Irreducible Quadratics:", "@M@Distinct -> (Ax+B)/(ax^2+bx+c)  |  Repeated -> sum up to power k", "", "Quadratic"));
+  return ui_out(cardRows, "PARTIAL FRACTIONS", "1:MML", "2:STEP", "3:POLE", "4:RULE", "sy_fml");
+END;
+
+//=============================================================================
+//  5. Nonlinear Systems Suite (Substitution & Elimination in x, y)
+//=============================================================================
+sy_nonlin_suite() :=
+BEGIN
+  local argValues, eq1Pack, eq2Pack, f1, f2, rawSols;
+  local realPts, cplxPts, decPts, idxK, curSol, xVal;
+  local yVal, imX, imY, isReal, cardRows, topBan;
+  local fullBan, chkOk, r1, r2, verStr;
+
+  approx_mode := 0;
+  purge(x); purge(y);
+  argValues := args;
+  eq1Pack   := sy_parse_eq(argValues[2]);
+  eq2Pack   := sy_parse_eq(argValues[3]);
+  f1        := eq1Pack[1];
+  f2        := eq2Pack[1];
+
+  rawSols := ts_ex(solve({f1 = 0, f2 = 0}, {x, y}));
+  realPts := {};
+  cplxPts := {};
+  decPts  := {};
+
+  if type(rawSols) == DOM_LIST then
+    for idxK from 1 to size(rawSols) do
+      curSol := rawSols[idxK];
+      if type(curSol) == DOM_LIST then
+        if size(curSol) == 2 then
+          xVal := curSol[1];
+          yVal := curSol[2];
+          approx_mode := 1;
+          imX := abs(im(evalf(xVal)));
+          imY := abs(im(evalf(yVal)));
+          approx_mode := 0;
+          isReal := 0;
+          if type(imX) == DOM_FLOAT or type(imX) == DOM_INT then
+            if type(imY) == DOM_FLOAT or type(imY) == DOM_INT then
+              if imX < 1e-7 and imY < 1e-7 then isReal := 1; end;
+            end;
+          end;
+          if isReal == 1 then
+            realPts := append(realPts, {sy_rat(xVal), sy_rat(yVal)});
+            decPts  := append(decPts, {sy_dec6(xVal), sy_dec6(yVal)});
+          else
+            cplxPts := append(cplxPts, {xVal, yVal});
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  chkOk := 1;
+  for idxK from 1 to size(realPts) do
+    r1 := simplify(subst(subst(f1, x = realPts[idxK][1]), y = realPts[idxK][2]));
+    r2 := simplify(subst(subst(f2, x = realPts[idxK][1]), y = realPts[idxK][2]));
+    if ts_is0(r1) == 0 or ts_is0(r2) == 0 then chkOk := 0; end;
+  end;
+
+  if size(realPts) == 0 then
+    verStr := "FALSE    (No Real Intersections, Curves Do Not Meet)";
+  else
+    if chkOk == 1 then
+      verStr := cat("VERIFIED    (", fmt_num(size(realPts)), " Real Intersection(s) Satisfy Both Eqs)");
+    else
+      verStr := cat("CHECK    (", fmt_num(size(realPts)), " Candidate Real Point(s))");
+    end;
+  end;
+
+  fullBan := cat(eq1Pack[2], "  ;  ", eq2Pack[2]);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "NONLINEAR SYSTEM"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given System:", cat("@F@", eq1Pack[2], "@L@@b@@L@@N@@F@", eq2Pack[2]), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Real Intersection Points:", sy_pts_card(realPts, "Sol "), "@B@@L@@N@@M@Model:  Simultaneous real solutions (x, y) of both curves", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("2. Verification & Counts:", verStr, cat("@B@@L@@N@@M@Real = ", fmt_num(size(realPts)), "  |  Non-Real Complex = ", fmt_num(size(cplxPts))), "Status"));
+
+  cardRows := cat(cardRows, ui_row("#1. 6-DECIMAL APPROXIMATIONS", "", "", "DECIMALS"));
+  cardRows := cat(cardRows, ui_row("6-Dec Intersection Coords:", sy_pts_card(decPts, "Dec "), "", "6-Dec"));
+  cardRows := cat(cardRows, ui_row("Zeroed System Equations:", cat("Eq 1: @F@", fmt_num(f1), " = 0"), cat("@B@@L@@N@Eq 2: @F@", fmt_num(f2), " = 0"), "f = 0"));
+
+  cardRows := cat(cardRows, ui_row("#2. NON-REAL COMPLEX SOLUTIONS", "", "", "COMPLEX"));
+  if size(cplxPts) > 0 then
+    cardRows := cat(cardRows, ui_row("Complex Pairs @S@(Not on xy-Graph)@S@:", sy_pts_card(cplxPts, "Cplx "), "", "Complex"));
+  else
+    cardRows := cat(cardRows, ui_row("Complex Pairs:", "NONE    (All Solutions Are Real)", "", "Real Only"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#3. NONLINEAR SYSTEM STRATEGY", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Solving Methods:", "@M@Substitution -> Isolate 1 linear variable & plug into conic", "@B@@L@@N@@M@Elimination -> Match x^2 or y^2 coefficients & add/subtract", "Core Rules"));
+  return ui_out(cardRows, "NONLINEAR SYSTEM", "1:MML", "2:DEC", "3:CPLX", "4:RULE", "sy_fml");
+END;
+
+//=============================================================================
+//  6. Systems of Inequalities & Linear Programming Suite (sy_lp_suite)
+//=============================================================================
+sy_lp_suite() :=
+BEGIN
+  local argValues, rawList, hasObj, objStr, objEx, eqPos;
+  local ineqL, idxK, idxI, idxJ, curS, relPos;
+  local relLen, relOp, lhsS, rhsS, diffEx, cA;
+  local cB, cC, detV, px, py, isFeas;
+  local chkV, isDup, feasPts, evalLines, minV, maxV;
+  local minPt, maxPt, curZ, cardRows, topBan, fullBan;
+  local bndLines;
+
+  approx_mode := 0;
+  purge(x); purge(y); purge(z);
+  argValues := args;
+  rawList   := argValues[2];
+  hasObj    := 0;
+  objStr    := "";
+  objEx     := 0;
+
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then
+      if size(argValues[3]) > 0 then
+        objStr := sy_prep_str(argValues[3]);
+        eqPos  := inString(objStr, "=");
+        if eqPos > 0 then
+          objStr := right(objStr, size(objStr) - eqPos);
+        end;
+        objEx  := expand(ts_ex(expr(objStr)));
+        hasObj := 1;
+      end;
+    else
+      objEx  := expand(ts_ex(argValues[3]));
+      objStr := sy_flat(objEx);
+      hasObj := 1;
+    end;
+  end;
+
+  // Parse each inequality into normalized a*x + b*y <= c form
+  ineqL    := {};
+  bndLines := "";
+  for idxK from 1 to size(rawList) do
+    curS   := sy_prep_str(rawList[idxK]);
+    relOp  := "<=";
+    relPos := inString(curS, "<=");
+    relLen := 2;
+    if relPos == 0 then
+      relPos := inString(curS, "≤");
+      relLen := 1;
+    end;
+    if relPos == 0 then
+      relPos := inString(curS, ">=");
+      relLen := 2;
+      if relPos > 0 then relOp := ">="; end;
+    end;
+    if relPos == 0 then
+      relPos := inString(curS, "≥");
+      relLen := 1;
+      if relPos > 0 then relOp := ">="; end;
+    end;
+    if relPos == 0 then
+      relPos := inString(curS, "<");
+      relLen := 1;
+      if relPos > 0 then relOp := "<"; end;
+    end;
+    if relPos == 0 then
+      relPos := inString(curS, ">");
+      relLen := 1;
+      if relPos > 0 then relOp := ">"; end;
+    end;
+
+    if relPos > 0 then
+      lhsS   := left(curS, relPos - 1);
+      rhsS   := right(curS, size(curS) - relPos - relLen + 1);
+      diffEx := expand(ts_ex(expr(lhsS)) - ts_ex(expr(rhsS)));
+      if relOp == ">=" or relOp == ">" then
+        diffEx := expand(-diffEx);
+      end;
+      cA := sy_rat(coeff(diffEx, x, 1));
+      cB := sy_rat(coeff(diffEx, y, 1));
+      cC := sy_rat(-subst(subst(diffEx, x = 0), y = 0));
+      ineqL := append(ineqL, {cA, cB, cC, relOp, curS});
+      if bndLines == "" then
+        bndLines := cat("C", fmt_num(idxK), ": @F@", curS);
+      else
+        bndLines := cat(bndLines, "@L@@b@@L@@N@C", fmt_num(idxK), ": @F@", curS);
+      end;
+    end;
+  end;
+
+  // Pairwise boundary intersections -> filter by all constraints -> deduplicate
+  feasPts := {};
+  if size(ineqL) >= 2 then
+    for idxI from 1 to size(ineqL) - 1 do
+      for idxJ from idxI + 1 to size(ineqL) do
+        detV := sy_rat(ineqL[idxI][1] * ineqL[idxJ][2] - ineqL[idxJ][1] * ineqL[idxI][2]);
+        if ts_is0(detV) == 0 then
+          px := sy_rat((ineqL[idxI][3] * ineqL[idxJ][2] - ineqL[idxJ][3] * ineqL[idxI][2]) / detV);
+          py := sy_rat((ineqL[idxI][1] * ineqL[idxJ][3] - ineqL[idxJ][1] * ineqL[idxI][3]) / detV);
+
+          isFeas := 1;
+          for idxK from 1 to size(ineqL) do
+            chkV := sy_rat(ineqL[idxK][3] - (ineqL[idxK][1] * px + ineqL[idxK][2] * py));
+            if ts_sgn(chkV) == -1 then isFeas := 0; end;
+          end;
+
+          if isFeas == 1 then
+            isDup := 0;
+            for idxK from 1 to size(feasPts) do
+              if ts_is0(px - feasPts[idxK][1]) == 1 then
+                if ts_is0(py - feasPts[idxK][2]) == 1 then isDup := 1; end;
+              end;
+            end;
+            if isDup == 0 then
+              feasPts := append(feasPts, {px, py});
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  // Evaluate Objective Function z = ax + by at All Feasible Corner Points
+  evalLines := "NONE    (No Objective Function Provided)";
+  minV      := 0;
+  maxV      := 0;
+  minPt     := {0, 0};
+  maxPt     := {0, 0};
+
+  if hasObj == 1 then
+    if size(feasPts) > 0 then
+      evalLines := "";
+      for idxK from 1 to size(feasPts) do
+        curZ := sy_rat(subst(subst(objEx, x = feasPts[idxK][1]), y = feasPts[idxK][2]));
+        if idxK == 1 then
+          minV  := curZ;
+          maxV  := curZ;
+          minPt := feasPts[1];
+          maxPt := feasPts[1];
+        else
+          if ts_sgn(curZ - minV) == -1 then minV := curZ; minPt := feasPts[idxK]; end;
+          if ts_sgn(curZ - maxV) == 1 then maxV := curZ; maxPt := feasPts[idxK]; end;
+        end;
+        if idxK == 1 then
+          evalLines := cat("@Y@{@g@", sy_fmt(feasPts[idxK][1]), "@,@", sy_fmt(feasPts[idxK][2]), "@g@} -> z = @V@", sy_fmt(curZ));
+        else
+          evalLines := cat(evalLines, "@L@@b@@L@@N@@Y@{@g@", sy_fmt(feasPts[idxK][1]), "@,@", sy_fmt(feasPts[idxK][2]), "@g@} -> z = @V@", sy_fmt(curZ));
+        end;
+      end;
+    else
+      evalLines := "NONE    (Empty Feasible Region)";
+    end;
+  end;
+
+  if hasObj == 1 then
+    fullBan := cat("z = ", objStr, "  (", fmt_num(size(ineqL)), " Constr)");
+  else
+    fullBan := cat("Inequality System (", fmt_num(size(ineqL)), " Constr)");
+  end;
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "LINEAR PROGRAMMING"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if hasObj == 1 then
+    if size(feasPts) > 0 then
+      cardRows := cat(cardRows, ui_row("1. Maximum Value @S@max z@S@:", cat("Max z: ", sy_vcard(maxV), ";;At: @Y@{@g@", sy_fmt(maxPt[1]), "@,@", sy_fmt(maxPt[2]), "@g@}"), cat("@B@@L@@N@@M@6-Dec Max = ", fmt_num(sy_dec6(maxV)), "@L@@b@@L@@N@@M@Model:  z = ", objStr), "Maximum"));
+      cardRows := cat(cardRows, ui_row("2. Minimum Value @S@min z@S@:", cat("Min z: ", sy_vcard(minV), ";;At: @Y@{@g@", sy_fmt(minPt[1]), "@,@", sy_fmt(minPt[2]), "@g@}"), cat("@B@@L@@N@@M@6-Dec Min = ", fmt_num(sy_dec6(minV))), "Minimum"));
+    else
+      cardRows := cat(cardRows, ui_row("1. Feasibility Check:", "FALSE    (No Feasible Corner Points Found)", "", "Infeasible"));
+    end;
+  end;
+  cardRows := cat(cardRows, ui_row("Feasible Corner Vertices:", sy_pts_card(feasPts, "Corner "), cat("@B@@L@@N@@M@Found ", fmt_num(size(feasPts)), " feasible intersection vertex/vertices"), "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#1. CORNER POINT TABLE", "", "", "OBJECTIVE z"));
+  cardRows := cat(cardRows, ui_row("Evaluate Objective @S@z(x, y)@S@:", evalLines, "@B@@L@@N@@M@Optimal values always occur at feasible corner points", "Corner Table"));
+
+  cardRows := cat(cardRows, ui_row("#2. CONSTRAINT BOUNDARIES", "", "", "HALF-PLANES"));
+  cardRows := cat(cardRows, ui_row("Given Inequality Constraints:", bndLines, "@B@@L@@N@@M@Test (0, 0) on each inequality to shade feasible half-plane", "Constraints"));
+
+  cardRows := cat(cardRows, ui_row("#3. LINEAR PROGRAMMING RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Corner-Point Theorem:", "@M@Bounded feasible region -> both max and min occur at corners", "@B@@L@@N@@M@Strict < or > uses dashed boundary; ≤ or ≥ uses solid line", "Core Rules"));
+  return ui_out(cardRows, "LP & INEQUALITIES", "1:MML", "2:TAB", "3:INEQ", "4:RULE", "sy_fml");
+END;
+
+//=============================================================================
+//  7. Helper - Builds Augmented Matrix [A | B] via Flat list2mat()
+//=============================================================================
+sy_build_aug() :=
+BEGIN
+  local argValues, eqList, nEqs, hasZ, idxK, flatL;
+  local curEx, cX, cY, cZ, cRhs, nCols;
+  approx_mode := 0;
+  argValues := args;
+  eqList    := argValues[2];
+  nEqs      := size(eqList);
+  hasZ      := 0;
+  for idxK from 1 to nEqs do
+    if has(eqList[idxK], z) == 1 then hasZ := 1; end;
+  end;
+
+  if hasZ == 1 or nEqs == 3 then
+    nCols := 4;
+  else
+    nCols := 3;
+  end;
+
+  flatL := {};
+  for idxK from 1 to nEqs do
+    curEx := expand(eqList[idxK]);
+    cX    := sy_rat(coeff(curEx, x, 1));
+    cY    := sy_rat(coeff(curEx, y, 1));
+    cRhs  := sy_rat(-subst(subst(subst(curEx, x = 0), y = 0), z = 0));
+    flatL := append(flatL, cX);
+    flatL := append(flatL, cY);
+    if nCols == 4 then
+      cZ    := sy_rat(coeff(curEx, z, 1));
+      flatL := append(flatL, cZ);
+    end;
+    flatL := append(flatL, cRhs);
+  end;
+  return list2mat(flatL, nCols);
+END;
+
+//=============================================================================
+//  8. Sole Master Variadic Entry Point (a1Solve_Systems)
+//=============================================================================
+a1Solve_Systems() :=
+BEGIN
+  local argValues, argCount, firstTag, lastTag, cardRows, eq1P;
+  local eq2P, eq3P, augMat, dispIn, isLinAll, matIn;
+  local rCnt, cCnt;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y); purge(z);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML SYSTEMS", "", "", "AUTO-DETECT"));
+    cardRows := cat(cardRows, ui_row("1. 2×2 Linear System:", "@F@a1Solve_Systems('2x+3y=7', 'x-y=1')", "@B@@L@@N@@M@Exact RREF, Cramer's Rule, A⁻¹ & unique/dep/incon!", "2×2 Linear"));
+    cardRows := cat(cardRows, ui_row("2. 3×3 Linear System:", "@F@a1Solve_Systems('x+y+z=6','2x-y+z=3','x+2y-z=2')", "@B@@L@@N@@M@Full 3×4 augmented RREF, det(A), Cramer & A⁻¹!", "3×3 Linear"));
+    cardRows := cat(cardRows, ui_row("3. Nonlinear System (x, y):", "@F@a1Solve_Systems('x^2+y^2=25', 'y=x+1')", "@B@@L@@N@@M@Auto-detects nonlinear -> Exact real & complex pts!", "Nonlinear"));
+
+    cardRows := cat(cardRows, ui_row("#1. MATRICES, RREF & DETERMINANTS", "", "", "MATRIX OPS"));
+    cardRows := cat(cardRows, ui_row("4. Augmented Matrix RREF:", "@F@a1Solve_Systems({{1,2,5},{3,-1,1}})", "@B@@L@@N@@M@Auto-routes n×(n+1) matrix to RREF + Cramer + A⁻¹!", "Auto [A | B]"));
+    cardRows := cat(cardRows, ui_row("5. Det, Inverse & Transpose:", "@F@a1Solve_Systems({{2,1},{5,3}})", "@B@@L@@N@@M@Square A -> det(A), tr(A), A⁻¹, A^T, RREF & A^2!", "Single Mat"));
+    cardRows := cat(cardRows, ui_row("6. Matrix Algebra (A & B):", "@F@a1Solve_Systems({{1,2},{3,4}}, {{2,0},{1,2}})", "@B@@L@@N@@M@Computes A+B, A-B, A·B, B·A & X = A⁻¹B (if B is col)!", "2 Matrices"));
+
+    cardRows := cat(cardRows, ui_row("#2. PARTIAL FRACTIONS & LINEAR PROG", "", "", "PFD & LP"));
+    cardRows := cat(cardRows, ui_row("7. Partial Fractions (PFD):", "@F@a1Solve_Systems('(5x-1)/((x-1)*(x+2))')", "@B@@L@@N@@M@All 4 cases (distinct/repeated linear & irred quad)!", "Exact PFD"));
+    cardRows := cat(cardRows, ui_row("8. Linear Programming / Ineq:", "@F@a1Solve_Systems({'x+y<=10','2x+y<=16','x>=0','y>=0'},'3x+2y')", "@B@@L@@N@@M@Finds feasible corners & evaluates exact Max / Min z!", "LP Solver"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Yellow Points / Pink Eq:", "@Y@Saves intersections & LP corners straight to M1-M9!", "@B@@L@@N@@M@Tap any pink formula to copy into sy_fml!", "Touch Ready"));
+    return ui_out(cardRows, "SYSTEMS HELP", "1:SYS", "2:MAT", "3:PFD", "4:TIPS", "sy_fml");
+  end;
+
+  firstTag := sy_tag(argValues[2]);
+  lastTag  := sy_tag(argValues[argCount]);
+
+  if firstTag == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "SYSTEMS SUITE", "1:MML;;2:RREF;;3:CRAM;;4:RULE", "sy_fml");
+  end;
+
+  // 1. Explicit Tagged Modes (100% Nested Guards)
+  if lastTag == "pfd" then
+    return sy_pfd_suite(argValues[2]);
+  end;
+  if lastTag == "mat" then
+    if argCount == 3 then return sy_mat_suite(argValues[2]); end;
+    if argCount >= 4 then return sy_mat_suite(argValues[2], argValues[3]); end;
+  end;
+  if lastTag == "rref" then
+    return sy_linear_suite(argValues[2], "Augmented Matrix");
+  end;
+  if lastTag == "nonlin" then
+    if argCount >= 4 then return sy_nonlin_suite(argValues[2], argValues[3]); end;
+  end;
+  if lastTag == "lp" then
+    if argCount == 3 then return sy_lp_suite(argValues[2], ""); end;
+    if argCount >= 4 then return sy_lp_suite(argValues[2], argValues[3]); end;
+  end;
+
+  // 2. Smart Tag-Free Auto-Dispatcher
+  if argCount == 2 then
+    if sy_is_mat(argValues[2]) == 1 then
+      matIn := sy_to_mat(argValues[2]);
+      rCnt  := size(matIn);
+      cCnt  := size(matIn[1]);
+      if rCnt >= 2 then
+        if cCnt == rCnt + 1 then
+          return sy_linear_suite(matIn, cat(fmt_num(rCnt), "×", fmt_num(cCnt), " Augmented Matrix"));
+        end;
+      end;
+      return sy_mat_suite(matIn);
+    end;
+    if type(argValues[2]) == DOM_LIST then
+      return sy_lp_suite(argValues[2], "");
+    end;
+    return sy_pfd_suite(argValues[2]);
+  end;
+
+  if argCount == 3 then
+    if sy_is_mat(argValues[2]) == 1 then
+      return sy_mat_suite(argValues[2], argValues[3]);
+    end;
+    if type(argValues[2]) == DOM_LIST then
+      return sy_lp_suite(argValues[2], argValues[3]);
+    end;
+    eq1P     := sy_parse_eq(argValues[2]);
+    eq2P     := sy_parse_eq(argValues[3]);
+    isLinAll := 0;
+    if sy_is_lin(eq1P[1]) == 1 then
+      if sy_is_lin(eq2P[1]) == 1 then isLinAll := 1; end;
+    end;
+    if isLinAll == 1 then
+      augMat := sy_build_aug({eq1P[1], eq2P[1]});
+      dispIn := cat(eq1P[2], "  ;  ", eq2P[2]);
+      return sy_linear_suite(augMat, dispIn);
+    end;
+    return sy_nonlin_suite(argValues[2], argValues[3]);
+  end;
+
+  if argCount == 4 then
+    eq1P   := sy_parse_eq(argValues[2]);
+    eq2P   := sy_parse_eq(argValues[3]);
+    eq3P   := sy_parse_eq(argValues[4]);
+    augMat := sy_build_aug({eq1P[1], eq2P[1], eq3P[1]});
+    dispIn := cat(eq1P[2], " ; ", eq2P[2], " ; ", eq3P[2]);
+    return sy_linear_suite(augMat, dispIn);
+  end;
+
+  return sy_pfd_suite(argValues[2]);
+END;
+
+// Native CAS 10-Command Systems Benchmark Runner - Run sy_bench() in CAS View
+sy_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Systems();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems("2*x + 3*y = 7", "x - y = 1");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Lin_2x2_Unq ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems("x + y + z = 6", "2*x - y + z = 3", "x + 2*y - z = 2");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Lin_3x3_Unq ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems("2*x - 4*y = 6", "x - 2*y = 5");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Lin_Incons  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems({{1, 2, 5}, {3, -1, 1}});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Aug_RREF    ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems({{2, 1}, {5, 3}});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Mat_DetInv  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems({{1, 2}, {3, 4}}, {{2, 0}, {1, 2}});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Mat_Alg_AB  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems("(5*x - 1)/((x - 1)*(x + 2))");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_PartFrac_PFD", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems("x^2 + y^2 = 25", "y = x + 1");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Nonlin_Sys  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Systems({"x + y <= 10", "2*x + y <= 16", "x >= 0", "y >= 0"}, "3*x + 2*y");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Linear_Prog ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Systems modes
+sy_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_sy_Help");
+  dummyRes := a1Solve_Systems();
+
+  uishot_set("02_sy_Lin2x2");
+  dummyRes := a1Solve_Systems("2*x + 3*y = 7", "x - y = 1");
+
+  uishot_set("03_sy_Lin3x3");
+  dummyRes := a1Solve_Systems("x + y + z = 6", "2*x - y + z = 3", "x + 2*y - z = 2");
+
+  uishot_set("04_sy_Incons");
+  dummyRes := a1Solve_Systems("2*x - 4*y = 6", "x - 2*y = 5");
+
+  uishot_set("05_sy_AugRREF");
+  dummyRes := a1Solve_Systems({{1, 2, 5}, {3, -1, 1}});
+
+  uishot_set("06_sy_DetInv");
+  dummyRes := a1Solve_Systems({{2, 1}, {5, 3}});
+
+  uishot_set("07_sy_MatAlg");
+  dummyRes := a1Solve_Systems({{1, 2}, {3, 4}}, {{2, 0}, {1, 2}});
+
+  uishot_set("08_sy_PFD");
+  dummyRes := a1Solve_Systems("(5*x - 1)/((x - 1)*(x + 2))");
+
+  uishot_set("09_sy_Nonlin");
+  dummyRes := a1Solve_Systems("x^2 + y^2 = 25", "y = x + 1");
+
+  uishot_set("10_sy_LinProg");
+  dummyRes := a1Solve_Systems({"x + y <= 10", "2*x + y <= 16", "x >= 0", "y >= 0"}, "3*x + 2*y");
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

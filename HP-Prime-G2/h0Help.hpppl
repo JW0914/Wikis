@@ -1,0 +1,459 @@
+//=============================================================================
+//   HP Prime G2 | h0Help.hpppl (v2.0)
+//   Standalone Generic Syntax, 14-Suite Command, MML Format & Keystroke Guide
+//   0 Bytes in CAS Vars (Pure HP PPL Bytecode) | 10 Interactive Color Pages
+//   100% Generic Symbolic Templates | UI v12.4 Ready | Nested-Brace {{...}}
+//=============================================================================
+
+h0_shot := 0;
+
+EXPORT h0Help()
+BEGIN
+  LOCAL running, page, ev, etype, tx, ty;
+  LOCAL key, p_tag, p_name;
+
+  DIMGROB_P(G1, 320, 240, RGB(16, 18, 26));
+
+  page    := 1;
+  running := 1;
+
+  WHILE running == 1 DO
+    RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+
+    //=========================================================================
+    //  TAB 1 (ALG) - PAGE 1: a1Solve_Functions & a1Solve_Lines
+    //=========================================================================
+    IF page == 1 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(30, 80, 145), RGB(30, 80, 145));
+      TEXTOUT_P("=== [1A/10] FUNCTIONS, LOGS & LINES ===", G1, 30, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. FUNCTIONS, LOGS & EXPONENTIALS (a1Solve_Function):", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• 1-Func/Ratl: a1Solve_Function(f_expr, [xv])", G1, 8, 35, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• 2-Func Comp: a1Solve_Function(f_expr, g_expr, 'comp')", G1, 8, 46, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Log/Exp Eq:  a1Solve_Function('logb(u, a) = c')", G1, 8, 57, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  (Auto-filters extraneous roots; tap pink eq to copy!)", G1, 8, 68, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Exp Solve:   a1Solve_Function('a^(u_x) = b^(v_x)')", G1, 8, 79, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Change Base: a1Solve_Function(base_a, arg_M, 'base')", G1, 8, 90, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 102, 313, 102, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. LINES, CIRCLES, SYMMETRY & PIECEWISE (a1Solve_Line):", G1, 6, 106, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• 2 Points:    a1Solve_Line(x1, y1, x2, y2)", G1, 8, 117, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Line/Circle: a1Solve_Line('A*x + B*y = C')", G1, 8, 128, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Circle Eq:   a1Solve_Line('x^2+y^2+a*x+b*y+c=0')", G1, 8, 139, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Par/Perp Pt: a1Solve_Line(x1, y1, f_expr)", G1, 8, 150, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Piecewise:   a1Solve_Line({{x1,y1},{x2,y2},{x3,y3}})", G1, 8, 161, 1, RGB(180, 220, 255));
+
+      LINE_P(G1, 6, 174, 313, 174, RGB(55, 65, 90));
+      TEXTOUT_P("TIP: Run any suite with 0 args -> Full Mode Syntax Help!", G1, 8, 182, 1, RGB(255, 175, 60));
+      TEXTOUT_P("  (e.g., a1Solve_Function() or a1Solve_Line())", G1, 8, 194, 1, RGB(175, 195, 220));
+    END;
+
+    //=========================================================================
+    //  TAB 1 (ALG) - PAGE 2: b1Build_Polynomials & b1Build_Data
+    //=========================================================================
+    IF page == 2 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(30, 80, 145), RGB(30, 80, 145));
+      TEXTOUT_P("=== [1B/10] POLYNOMIALS & DATA MODELS ===", G1, 24, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. POLYNOMIAL ANALYZER & BUILDER (b1Build_Poly):", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• Full Analyze: b1Build_Poly(P_expr, [xv], [yt])", G1, 8, 35, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  (Exact Over-Q & Complex factors, RZT, IVT & Sign Chart)", G1, 8, 46, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• From Coeffs:  b1Build_Poly({a_n, ..., a_1, a_0})", G1, 8, 57, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Synth Div:    b1Build_Poly('div', P, c_or_div)", G1, 8, 68, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• IVT Check:    b1Build_Poly('ivt', P, a, b)", G1, 8, 79, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• From Zeros:   b1Build_Poly('zeros', {r1, r2})", G1, 8, 90, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Zeros + Pt:   b1Build_Poly('pts', {{r1,m}}, {x,y})", G1, 8, 101, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Vertex + Pt:  b1Build_Poly('vtx', {h,k}, {x,y})", G1, 8, 112, 1, RGB(230, 235, 245));
+
+      LINE_P(G1, 6, 125, 313, 125, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. DATA REGRESSION, FINANCE & GROWTH (b1Build_Data):", G1, 6, 129, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Fit 5 Models: b1Build_Data(x_L, y_L, [xp], [c], [yt])", G1, 8, 141, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  (Linear, Quad, Cubic, Exp & Logistic + Best R^2 Pick)", G1, 8, 152, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Finance / PV: b1Build_Data('fin', P, r, t, [n], [At])", G1, 8, 163, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Growth/Decay: b1Build_Data('exp', A0, k_or_t1, [A1])", G1, 8, 174, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Cooling:      b1Build_Data('cool', T, u0, t1, u1, [t])", G1, 8, 185, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Logistic:     b1Build_Data('logi', c, P0, t1, P1, [t])", G1, 8, 196, 1, RGB(180, 220, 255));
+    END;
+
+    //=========================================================================
+    //  TAB 2 (TRG) - PAGE 3: a1Solve_Trig, b1Build_Trig & b1Build_TrigArcs
+    //=========================================================================
+    IF page == 3 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(85, 35, 125), RGB(85, 35, 125));
+      TEXTOUT_P("=== [2A/10] TRIG, WAVES & INVERSE ARCS ===", G1, 22, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. TRIG RATIOS, IDENTITIES & EQUATIONS (a1Solve_Trig):", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• Angle / DMS: a1Solve_Trig(θ) | (deg,'deg') | (D,M,S,'dms')", G1, 8, 35, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Ratio+Quad:  a1Solve_Trig('sin', -3/5, 3)  [or Dual Quads]", G1, 8, 46, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Trig Eq:     a1Solve_Trig('2*sin(x) - 1 = 0')", G1, 8, 57, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Identity:    a1Solve_Trig('cot(x)*sec(x)')  [or Sum->Prod]", G1, 8, 68, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Inv Cancel:  a1Solve_Trig(val_v, 'icomp')  [f^-1(f(v))]", G1, 8, 79, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Piecewise:   a1Solve_Trig('pw', ...)", G1, 8, 90, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 102, 313, 102, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. WAVE & ARC BUILDERS (b1Build_Trig / b1Build_Arc):", G1, 6, 106, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• Wave Expr:   b1Build_Trig('2*sin(3*x - pi) + 1')", G1, 8, 118, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Wave Params: b1Build_Trig('sin', A, ω, φ, B)", G1, 8, 129, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  (Outputs Factored & Expanded forms + 5-Pt Key Cycle!)", G1, 8, 140, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Wave Fit:    b1Build_Trig('cos', x_L, y_L) ['sec','csc']", G1, 8, 151, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Arc Model:   b1Build_Arc('asin', A, ω, h, B, [xp])", G1, 8, 163, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Arc Expr:    b1Build_Arc('2*acos(x - 1) + pi/3')", G1, 8, 174, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  (Exact Dom/Rng, Coterm/Ref, Alg trig(arc) & Inverse)", G1, 8, 185, 1, RGB(175, 195, 220));
+      TEXTOUT_P("NOTE: Always-decimal degrees on all trig/arc angle cards!", G1, 8, 198, 1, RGB(255, 175, 60));
+    END;
+
+    //=========================================================================
+    //  TAB 2 (TRG) - PAGE 4: Triangles, Polar & Vectors
+    //=========================================================================
+    IF page == 4 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(85, 35, 125), RGB(85, 35, 125));
+      TEXTOUT_P("=== [2B/10] TRIANGLES, POLAR & VECTORS ===", G1, 20, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. OBLIQUE TRIANGLES & SHM (a1Solve_Triangles):", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• MML Labeled: a1Solve_Triangles('b=6', 'c=7', 'B=20')", G1, 8, 35, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  (Auto-detects SSS, SAS, ASA, AAS & Ambiguous SSA!)", G1, 8, 46, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Tagged Mode: a1Solve_Triangles(a, b, c, 'sss') | 'shm'", G1, 8, 57, 1, RGB(230, 235, 245));
+
+      LINE_P(G1, 6, 69, 313, 69, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. POLAR & COMPLEX / DE MOIVRE (a1Solve_Polar):", G1, 6, 73, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• Pt Convert:  a1Solve_Polar({r, θ}, 'p2r') | ({x,y}, 'r2p')", G1, 8, 84, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Polar Curve: a1Solve_Polar('r = 2 + 4*cos(θ)')", G1, 8, 95, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Complex z:   a1Solve_Polar('1 - sqrt(3)*i', 4)  [z^n]", G1, 8, 106, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Nth Roots:   a1Solve_Polar('16*i', 4, 'roots')", G1, 8, 117, 1, RGB(255, 225, 90));
+
+      LINE_P(G1, 6, 129, 313, 129, RGB(55, 65, 90));
+
+      TEXTOUT_P("3. 2D & 3D VECTORS & PHYSICS (a1Solve_Vectors):", G1, 6, 133, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Single Vec:  a1Solve_Vectors({3, -4, 12}) | '3i-4j+12k'", G1, 8, 144, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Pos P1->P2:  a1Solve_Vectors(P1, P2, 'pos') | (mag,α,'mag')", G1, 8, 155, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Dot & Cross: a1Solve_Vectors(u, v)  |  (u, v, c1, c2)", G1, 8, 166, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Box Volume:  a1Solve_Vectors(u, v, w)  [|u · (v x w)|]", G1, 8, 177, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Physics:     (F,d,θ,'work') | (W,α,β,'stat') | (...,'wind')", G1, 8, 188, 1, RGB(180, 220, 255));
+      TEXTOUT_P("  (Every card prints BOTH <a,b,c> AND ai + bj + ck!)", G1, 8, 199, 1, RGB(175, 195, 220));
+    END;
+
+    //=========================================================================
+    //  TAB 3 (ADV) - PAGE 5: Conics, Systems/Matrices & Discrete
+    //=========================================================================
+    IF page == 5 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(25, 105, 75), RGB(25, 105, 75));
+      TEXTOUT_P("=== [3A/10] CONICS, SYSTEMS & DISCRETE ===", G1, 20, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. CONICS & ROTATED AXES (a1Solve_Conics):", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• General Eq:  a1Solve_Conics('4*x^2 - 9*y^2 - 16*x = 20')", G1, 8, 35, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Rotated xy:  a1Solve_Conics('x^2 + 2*x*y + y^2 - 8*x = 0')", G1, 8, 46, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Polar Conic: a1Solve_Conics('r = 6 / (2 - 3*cos(θ))')", G1, 8, 57, 1, RGB(230, 235, 245));
+
+      LINE_P(G1, 6, 69, 313, 69, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. SYSTEMS, MATRICES & LP (a1Solve_Systems):", G1, 6, 73, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• RREF/Solve:  a1Solve_Systems({{1,2,5},{3,-1,1}}, 'rref')", G1, 8, 84, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Det / Inv:   a1Solve_Systems({{2,1},{5,3}}, 'inv')", G1, 8, 95, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Cramer/PFD:  (A, b, 'cram')  |  ('(3*x+1)/(x^2-1)', 'pfd')", G1, 8, 106, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Nonlin / LP: ({eq1, eq2}, 'nonlin') | (obj, cons, 'lp')", G1, 8, 117, 1, RGB(175, 195, 220));
+      TEXTOUT_P("  RULE: ALWAYS use nested braces {{...}}, NEVER [[...]]!", G1, 8, 128, 1, RGB(255, 140, 140));
+
+      LINE_P(G1, 6, 140, 313, 140, RGB(55, 65, 90));
+
+      TEXTOUT_P("3. SEQUENCES, SERIES & PROBABILITY (a1Solve_Discrete):", G1, 6, 144, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Arith/Geom:  a1Solve_Discrete({3, 7, 11, 15}, 20)", G1, 8, 155, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• General a_n: a1Solve_Discrete('2*n + 1', 1, 10, 'sum')", G1, 8, 166, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Binomial:    a1Solve_Discrete('2*x - 3', 5, 'bin')", G1, 8, 177, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Count/Prob:  a1Solve_Discrete(10, 3, 'cnt') | 'prob'", G1, 8, 188, 1, RGB(180, 220, 255));
+      TEXTOUT_P("  (Auto-tests convergence & S∞ on geometric series!)", G1, 8, 199, 1, RGB(175, 195, 220));
+    END;
+
+    //=========================================================================
+    //  TAB 3 (ADV) - PAGE 6: a1Solve_Calculus & a00System_Maintenance
+    //=========================================================================
+    IF page == 6 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(25, 105, 75), RGB(25, 105, 75));
+      TEXTOUT_P("=== [3B/10] CALCULUS & SYSTEM MAINTENANCE ===", G1, 16, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. DEDICATED CALCULUS SUITE (a1Solve_Calculus):", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• Limits:      a1Solve_Calculus('(x^2-9)/(x-3)', 3, 'lim')", G1, 8, 35, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Curve/Deriv: a1Solve_Calculus('x^3 - 3*x^2 - 9*x + 5')", G1, 8, 46, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Tan & Curv:  a1Solve_Calculus('x^3 - 2*x', 1, 'tan')", G1, 8, 57, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Integrals:   (f, 'int')  |  (f, a, b, 'int') [FTC/Arc/Vol]", G1, 8, 68, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• MVT / Diff:  (f, a, b, 'mvt')  |  (f, c, dx, 'diff')", G1, 8, 79, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Implicit:    a1Solve_Calculus('x^2+y^2=25', {3,4}, 'imp')", G1, 8, 90, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Kinematics:  a1Solve_Calculus('t^3-6*t^2+9*t', 2, 'shm')", G1, 8, 101, 1, RGB(180, 220, 255));
+
+      LINE_P(G1, 6, 114, 313, 114, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. MAINTENANCE & RECOMPILER (a00System_Maintenance):", G1, 6, 118, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Mode 1: Quick Env Reset (Radians HAngle:=0, Exact CAS)", G1, 8, 130, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Mode 2: Safe Scratch Clean + Env Reset (Keeps Programs)", G1, 8, 141, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Mode 3: Offline Recompile All (#cas -> CAS Vars, ~53ms)", G1, 8, 152, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Mode 4: Full Wipe (HVars + CAS Restart) + Recompile All", G1, 8, 163, 1, RGB(255, 140, 140));
+
+      LINE_P(G1, 6, 176, 313, 176, RGB(55, 65, 90));
+      TEXTOUT_P("• Visuals: a0Ref() | r0Ref_UnitCircle() | r0Ref_PolarLab()", G1, 8, 184, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• Benchmarks:  Each suite includes *_bench() & *_shots().", G1, 8, 196, 1, RGB(175, 195, 220));
+    END;
+
+    //=========================================================================
+    //  TAB 4 (UNT) - PAGE 7: u0Unit_Circle() Interactive Controls & Modes
+    //=========================================================================
+    IF page == 7 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(140, 75, 20), RGB(140, 75, 20));
+      TEXTOUT_P("=== [4/10] INTERACTIVE UNIT CIRCLE (r0Ref_UnitCircle) ===", G1, 4, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. VISUALIZER MODES & TOP PILLS:", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• [MODE] (or ▲): Cycle 6R (cos/sin/tan) -> TAN/COT/SEC -> ARC", G1, 8, 36, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [WAVE] (or Plot): Split-Screen Synchronized Sine/Cosine", G1, 8, 47, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [15°:ON/OFF]: Toggle 15° (π/12) Exact Radical Spokes", G1, 8, 58, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• [SYM:ON/OFF]: Toggle 4-Quadrant Reflections & ASTC Signs", G1, 8, 69, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 81, 313, 81, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. 2-PAGE [INFO] DASHBOARD & [ANGLE] MENU:", G1, 6, 85, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• [INFO] (Enter): 2-Page Exact 6 Ratios, PRIN/SEC, Ref Arc,", G1, 8, 96, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  Double/Half-Angle, Exact π Arc Length & Sector Area!", G1, 8, 107, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• [ANGLE] (Symb/▼): Custom Menu for Degrees, Radians,", G1, 8, 118, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  Inverse Ratios, Terminal (x,y)->(R,θ), Radius/RPM, Wave", G1, 8, 129, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Safe Exit: Automatically restores your original HAngle!", G1, 8, 140, 1, RGB(255, 225, 90));
+
+      LINE_P(G1, 6, 152, 313, 152, RGB(55, 65, 90));
+
+      TEXTOUT_P("3. KEYPAD PAN, ZOOM & ANGLE SHORTCUTS:", G1, 6, 156, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• [7] / [9] : -360° / +360° Coils  |  [Bksp] : Unwind Coils", G1, 8, 168, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• [÷] : Complement (90°-θ)  |  [×] : Supplement (180°-θ)", G1, 8, 179, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• [+/-] : Negative (-θ)     |  [+] / [-] : Zoom In / Out", G1, 8, 190, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Numpad [4][6][8][2] : Pan View  |  Touch Circle : Drag Ray", G1, 8, 201, 1, RGB(180, 220, 255));
+    END;
+
+    //=========================================================================
+    //  TAB 5 (KEY) - PAGE 8: Keypad Shortcuts & UI v12.4 Touch Controls
+    //=========================================================================
+    IF page == 8 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(120, 35, 65), RGB(120, 35, 65));
+      TEXTOUT_P("=== [5/10] KEYPAD & UI v12.4 TOUCH CONTROLS ===", G1, 12, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. UI v12.4 CARD GESTURES & COLOR LEGEND:", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• Tap Pink Formula : Copy to CAS Line or Save to *_fml!", G1, 8, 35, 1, RGB(255, 105, 180));
+      TEXTOUT_P("• Tap Yellow Point : Auto-Save {{x,y}} to Free M1-M9 Slot!", G1, 8, 46, 1, RGB(255, 255, 0));
+      TEXTOUT_P("• Lime-Green Value : Primary Exact/6-Dec MML Answer", G1, 8, 57, 1, RGB(170, 210, 0));
+      TEXTOUT_P("• Bottom Tabs 1-4  : Instant Jump to Sections #0 - #3", G1, 8, 68, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Keys ▲/▼ & L/R   : Scroll 1 Row / 4 Rows | [Esc]: Exit", G1, 8, 79, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 91, 313, 91, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. PHYSICAL KEYPAD CONSTANTS & TEMPLATES:", G1, 6, 95, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• Pi (π)         : [Shift] + [3]   |  Imaginary i: [Shift]+[2]", G1, 8, 107, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Euler's e (e^1): [Shift] + [LN], type 1, press [►] (Right)", G1, 8, 118, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Sqrt √ / Power : [Shift] + [x²]  |  Power x^y : [x^y] key", G1, 8, 129, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Log Base a     : [Template] -> logb (or ln(u)/ln(a))", G1, 8, 140, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Inverse Trig   : [Shift]+[SIN] / [COS] / [TAN]", G1, 8, 151, 1, RGB(230, 235, 245));
+
+      LINE_P(G1, 6, 163, 313, 163, RGB(55, 65, 90));
+
+      TEXTOUT_P("3. EQUATIONS, BRACES & LAUNCHING SUITES:", G1, 6, 167, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Equals = / Ineq: [Shift] + [.]   |  Ineq: [Shift] + [6]", G1, 8, 179, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Braces { }     : [Shift] + [8] (Use {{...}} for Matrices!)", G1, 8, 190, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Run Scripts    : [Toolbox] -> [CAS] or [User] softkey", G1, 8, 201, 1, RGB(180, 220, 255));
+    END;
+
+    //=========================================================================
+    //  TAB 6 (MML) - PAGE 9: MML Input & Formatting Rules (Algebra & Systems)
+    //=========================================================================
+    IF page == 9 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(155, 30, 30), RGB(155, 30, 30));
+      TEXTOUT_P("=== [6A/10] MML RULES: ALG, LOGS & MATRICES ===", G1, 10, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. RADIANS & EXACT CAS ENVIRONMENT:", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• Top-right status bar MUST show ∡π (Radians), NOT ∡°!", G1, 8, 35, 1, RGB(255, 150, 150));
+      TEXTOUT_P("• If trig outputs unsimplified cos(θ), run Mode 1 in", G1, 8, 46, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  a00System_Maintenance() to reset HAngle:=0 & Exact CAS!", G1, 8, 57, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 69, 313, 69, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. LOGARITHMS, EULER'S e & EXPONENTIALS:", G1, 6, 73, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• ALWAYS use [Shift]+[LN] (e^1) or exp(1), NEVER alpha 'e'!", G1, 8, 84, 1, RGB(255, 150, 150));
+      TEXTOUT_P("• Expand Log:   lnexpand(ln(u * v^n / w)) in CAS View", G1, 8, 95, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Condense Log: lncollect(a*ln(u) - b*ln(v)) in CAS View", G1, 8, 106, 1, RGB(230, 235, 245));
+      TEXTOUT_P("• Graph Fit:    Enter full C*a^x (not just base a) in MML.", G1, 8, 117, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 129, 313, 129, RGB(55, 65, 90));
+
+      TEXTOUT_P("3. MATRICES, POLYNOMIALS & RADICAL INPUTS:", G1, 6, 133, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Matrices: ALWAYS pass nested braces {{a,b},{c,d}} —", G1, 8, 144, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  NEVER [[...]] brackets in a1Solve_Systems or Piecewise!", G1, 8, 155, 1, RGB(255, 150, 150));
+      TEXTOUT_P("• Radicals: 2D textbook √ box works directly; inside quoted", G1, 8, 166, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  strings, group compound radicands as 'sqrt(3*x)'.", G1, 8, 177, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Over-Q Factors: b1Build_Poly works with Use √ ON!", G1, 8, 189, 1, RGB(180, 220, 255));
+      TEXTOUT_P("• Precision: All decimals round cleanly to 6 decimal places.", G1, 8, 200, 1, RGB(175, 195, 220));
+    END;
+
+    //=========================================================================
+    //  TAB 6 (MML) - PAGE 10: MML Rules (Trig, Vectors, Conics & Calculus)
+    //=========================================================================
+    IF page == 10 THEN
+      RECT_P(G1, 0, 0, 319, 20, RGB(20, 110, 130), RGB(20, 110, 130));
+      TEXTOUT_P("=== [6B/10] MML RULES: TRIG, VEC & CALCULUS ===", G1, 10, 4, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("4. TRIG, WAVES & TRIANGLES:", G1, 6, 24, 1, RGB(100, 210, 255));
+      TEXTOUT_P("• Wave Phase: Check Factored A*trig(ω(x-h))+B vs Expanded", G1, 8, 35, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  A*trig(ωx-φ)+B on Section #0 MML before typing into MML!", G1, 8, 46, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Triangles: Pass exact MML letters ('b=6','c=7','B=20') so", G1, 8, 57, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  both SSA triangles keep exact a,b,c / A,B,C labels!", G1, 8, 68, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 80, 313, 80, RGB(55, 65, 90));
+
+      TEXTOUT_P("5. POLAR, VECTORS & CONICS:", G1, 6, 84, 1, RGB(80, 235, 130));
+      TEXTOUT_P("• Vectors: Accepts {a,b,c}, '<a,b,c>', or '3*i - 4*j + 5*k'.", G1, 8, 95, 1, RGB(255, 225, 90));
+      TEXTOUT_P("• Degrees: All angle cards show exact integers (30°) or", G1, 8, 106, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  clean decimals (112.5°) — never awkward degree fractions!", G1, 8, 117, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Periodic Roots: Use -∞ < k < ∞ (matches MML k integer).", G1, 8, 128, 1, RGB(175, 195, 220));
+
+      LINE_P(G1, 6, 140, 313, 140, RGB(55, 65, 90));
+
+      TEXTOUT_P("6. CALCULUS SUITE & RECOMPILING AFTER EDITS:", G1, 6, 144, 1, RGB(255, 175, 60));
+      TEXTOUT_P("• Limits: Pass string '(x^2-9)/(x-3)' so 0/0 L-Hopital and", G1, 8, 155, 1, RGB(255, 225, 90));
+      TEXTOUT_P("  removable holes are detected BEFORE factor cancellation!", G1, 8, 166, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• Integrals: Indefinite adds + C; Definite gives exact FTC,", G1, 8, 177, 1, RGB(230, 235, 245));
+      TEXTOUT_P("  piecewise unsigned area, f_avg, arc length & disk V_x.", G1, 8, 188, 1, RGB(175, 195, 220));
+      TEXTOUT_P("• After Any Edit: Run a00System_Maintenance() -> Mode 3!", G1, 8, 199, 1, RGB(255, 140, 140));
+    END;
+
+    //=========================================================================
+    //  Bottom 6 Softkey Tab Bar (y: 212..239) — Multi-Page Tabs Toggle A / B
+    //=========================================================================
+    RECT_P(G1, 0, 212, 319, 239, RGB(25, 27, 36), RGB(25, 27, 36));
+    LINE_P(G1, 0, 212, 319, 212, RGB(75, 85, 110));
+
+    IF (page == 1) OR (page == 2) THEN
+      RECT_P(G1, 2, 215, 45, 237, RGB(90, 170, 255), RGB(30, 80, 145));
+    ELSE
+      RECT_P(G1, 2, 215, 45, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+    END;
+    IF page == 1 THEN TEXTOUT_P("1:ALG1", G1, 5, 221, 1, RGB(255, 255, 255));
+    ELSE IF page == 2 THEN TEXTOUT_P("1:ALG2", G1, 5, 221, 1, RGB(255, 230, 100));
+    ELSE TEXTOUT_P("1:ALG", G1, 7, 221, 1, RGB(255, 255, 255)); END; END;
+
+    IF (page == 3) OR (page == 4) THEN
+      RECT_P(G1, 47, 215, 90, 237, RGB(190, 110, 255), RGB(85, 35, 125));
+    ELSE
+      RECT_P(G1, 47, 215, 90, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+    END;
+    IF page == 3 THEN TEXTOUT_P("2:TRG1", G1, 50, 221, 1, RGB(255, 255, 255));
+    ELSE IF page == 4 THEN TEXTOUT_P("2:TRG2", G1, 50, 221, 1, RGB(255, 230, 100));
+    ELSE TEXTOUT_P("2:TRG", G1, 52, 221, 1, RGB(255, 255, 255)); END; END;
+
+    IF (page == 5) OR (page == 6) THEN
+      RECT_P(G1, 92, 215, 135, 237, RGB(60, 220, 140), RGB(25, 105, 75));
+    ELSE
+      RECT_P(G1, 92, 215, 135, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+    END;
+    IF page == 5 THEN TEXTOUT_P("3:ADV1", G1, 95, 221, 1, RGB(255, 255, 255));
+    ELSE IF page == 6 THEN TEXTOUT_P("3:ADV2", G1, 95, 221, 1, RGB(255, 230, 100));
+    ELSE TEXTOUT_P("3:ADV", G1, 97, 221, 1, RGB(255, 255, 255)); END; END;
+
+    IF page == 7 THEN
+      RECT_P(G1, 137, 215, 180, 237, RGB(255, 170, 50), RGB(140, 75, 20));
+    ELSE
+      RECT_P(G1, 137, 215, 180, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+    END;
+    TEXTOUT_P("4:UNT", G1, 142, 221, 1, RGB(255, 255, 255));
+
+    IF page == 8 THEN
+      RECT_P(G1, 182, 215, 225, 237, RGB(255, 100, 150), RGB(120, 35, 65));
+    ELSE
+      RECT_P(G1, 182, 215, 225, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+    END;
+    TEXTOUT_P("5:KEY", G1, 187, 221, 1, RGB(255, 255, 255));
+
+    IF (page == 9) OR (page == 10) THEN
+      RECT_P(G1, 227, 215, 274, 237, RGB(255, 90, 90), RGB(155, 30, 30));
+    ELSE
+      RECT_P(G1, 227, 215, 274, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+    END;
+    IF page == 9 THEN TEXTOUT_P("6:MML1", G1, 229, 221, 1, RGB(255, 255, 255));
+    ELSE IF page == 10 THEN TEXTOUT_P("6:MML2", G1, 229, 221, 1, RGB(255, 230, 100));
+    ELSE TEXTOUT_P("6:MML", G1, 233, 221, 1, RGB(255, 230, 100)); END; END;
+
+    RECT_P(G1, 276, 215, 317, 237, RGB(180, 60, 70), RGB(75, 25, 30));
+    TEXTOUT_P("EXIT", G1, 284, 221, 1, RGB(255, 220, 220));
+
+    BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+
+    IF h0_shot == 1 THEN
+      IF page < 10 THEN p_tag := "0" + STRING(page); ELSE p_tag := STRING(page); END;
+      p_name := p_tag + "_h0_p" + p_tag + ".png";
+      IFERR AFiles(p_name) := G1; THEN END;
+      PRINT("Saved PNG: " + p_name);
+      IF page >= 10 THEN
+        running := 0;
+      ELSE
+        page := page + 1;
+      END;
+      CONTINUE;
+    END;
+
+    //=========================================================================
+    //  Event Handler (Touch Tabs Toggle A/B, Arrows Cycle 1..10, Numpad 1-6)
+    //=========================================================================
+    ev  := WAIT(-1);
+    key := -1;
+
+    IF TYPE(ev) == 6 THEN
+      IF SIZE(ev) >= 3 THEN
+        etype := ev(1);
+        tx    := ev(2);
+        ty    := ev(3);
+        IF ((etype == 0) OR (etype == 3) OR (etype == 5)) AND (ty >= 210) THEN
+          IF tx <= 45 THEN IF page == 1 THEN page := 2; ELSE page := 1; END; END;
+          IF (tx >= 46) AND (tx <= 90) THEN IF page == 3 THEN page := 4; ELSE page := 3; END; END;
+          IF (tx >= 91) AND (tx <= 135) THEN IF page == 5 THEN page := 6; ELSE page := 5; END; END;
+          IF (tx >= 136) AND (tx <= 180) THEN page := 7; END;
+          IF (tx >= 181) AND (tx <= 225) THEN page := 8; END;
+          IF (tx >= 226) AND (tx <= 274) THEN IF page == 9 THEN page := 10; ELSE page := 9; END; END;
+          IF tx >= 275 THEN running := 0; END;
+        END;
+      END;
+    ELSE
+      key := ev;
+    END;
+
+    IF (key == 4) OR (key == 30) THEN running := 0; END;
+    IF (key == 7) OR (key == 2) THEN page := page - 1; IF page < 1 THEN page := 10; END; END;
+    IF (key == 8) OR (key == 12) THEN page := page + 1; IF page > 10 THEN page := 1; END; END;
+
+    IF key == 42 THEN IF page == 1 THEN page := 2; ELSE page := 1; END; END;
+    IF key == 43 THEN IF page == 3 THEN page := 4; ELSE page := 3; END; END;
+    IF key == 44 THEN IF page == 5 THEN page := 6; ELSE page := 5; END; END;
+    IF key == 37 THEN page := 7; END;
+    IF key == 38 THEN page := 8; END;
+    IF key == 39 THEN IF page == 9 THEN page := 10; ELSE page := 9; END; END;
+  END;
+
+  DIMGROB_P(G1, 1, 1, 0);
+  RETURN "Help Closed";
+END;
+
+EXPORT help_shots()
+BEGIN
+  LOCAL f_list, f_cnt, f_idx, f_name;
+  IFERR
+    f_list := AFiles;
+    f_cnt  := SIZE(f_list);
+    IF f_cnt > 0 THEN
+      FOR f_idx FROM 1 TO f_cnt DO
+        f_name := f_list(f_idx);
+        IF (TYPE(f_name) == 2) AND (INSTRING(f_name, "_h0_") > 0) THEN
+          DelAFiles(f_name);
+        END;
+      END;
+    END;
+  THEN
+  END;
+  PRINT();
+  h0_shot := 1;
+  h0Help();
+  h0_shot := 0;
+  RETURN AFiles;
+END;

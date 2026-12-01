@@ -1,0 +1,1792 @@
+//=============================================================================
+//   HP Prime G2 | a1Solve_Calculus.hpppl (v1.0)
+//   Limits, Derivatives, Curve Sketching, Tangent/Normal, Curvature,
+//   Integrals, MVT, Differentials, Implicit Diff & SHM Kinematics
+//   Clean-Room 1.0 - UI v12.4 | Exact Symbolic + 6-Dec | 4-Tab Complete
+//                         38-Ch Banner Caps | Muted Model Lines | Red NONE
+//                         Zero Chapter Labels | 100% Nested #cas Guards
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Formatters, MML Parsers, Real Root Extractor & Sign-Interval Helper
+//=============================================================================
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+ca_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Checks whether expression contains trig or inverse trig tokens
+ca_has_trig() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "sin") > 0 or inString(rawStr, "cos") > 0 or inString(rawStr, "tan") > 0 or
+     inString(rawStr, "csc") > 0 or inString(rawStr, "sec") > 0 or inString(rawStr, "cot") > 0 or
+     inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Fast-exit cleaner for inverse trig, exp, infinity and undef tokens
+ca_clean_str() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := cat("", argValues[2]);
+  if workStr == "+infinity" or workStr == "infinity" or workStr == "inf" then return "∞"; end;
+  if workStr == "-infinity" or workStr == "-inf" then return "-∞"; end;
+  if inString(workStr, "undef") > 0 or inString(workStr, "bounded") > 0 or inString(workStr, "..") > 0 then
+    return "DNE";
+  end;
+  if inString(workStr, "a") > 0 then
+    if inString(workStr, "asin(") > 0 then workStr := ts_swap_all(workStr, "asin(", "sin⁻¹("); end;
+    if inString(workStr, "acos(") > 0 then workStr := ts_swap_all(workStr, "acos(", "cos⁻¹("); end;
+    if inString(workStr, "atan(") > 0 then workStr := ts_swap_all(workStr, "atan(", "tan⁻¹("); end;
+  end;
+  if inString(workStr, "exp(") > 0 then
+    workStr := ts_swap_all(workStr, "exp(", "e^(");
+  end;
+  if inString(workStr, "ln(") > 0 then
+    workStr := ts_swap_all(workStr, "ln(", "@l@(");
+  end;
+  return workStr;
+END;
+
+// Cleans raw user input for banner display
+ca_raw_disp() :=
+BEGIN
+  local argValues, rawIn, outS, trimStep, opName;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  if type(rawIn) == DOM_STRING then
+    outS := rawIn;
+  else
+    outS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        outS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(outS) >= 2 then
+      if left(outS, 1) == char(39) or left(outS, 1) == char(34) then
+        outS := mid(outS, 2, size(outS) - 2);
+      end;
+    end;
+  end;
+  outS := ts_swap_all(outS, "*", "");
+  outS := ts_swap_all(outS, "theta", "θ");
+  outS := ts_swap_all(outS, "pi", "π");
+  outS := ts_swap_all(outS, "sqrt(", "√(");
+  return outS;
+END;
+
+// Normalizes mode tags without quotes or spaces
+ca_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opName;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opName := cat("", part(rawVal, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "LIM" or tagStr == "lim" or tagStr == "LIMIT" or tagStr == "limit" then return "lim"; end;
+  if tagStr == "DER" or tagStr == "der" or tagStr == "DERIV" or tagStr == "deriv" or tagStr == "CURVE" or tagStr == "curve" then return "der"; end;
+  if tagStr == "TAN" or tagStr == "tan" or tagStr == "TANGENT" or tagStr == "tangent" or tagStr == "CURV" or tagStr == "curv" then return "tan"; end;
+  if tagStr == "INT" or tagStr == "int" or tagStr == "AREA" or tagStr == "area" then return "int"; end;
+  if tagStr == "MVT" or tagStr == "mvt" or tagStr == "ROLLE" or tagStr == "rolle" then return "mvt"; end;
+  if tagStr == "DIFF" or tagStr == "diff" or tagStr == "LIN" or tagStr == "lin" then return "diff"; end;
+  if tagStr == "IMP" or tagStr == "imp" or tagStr == "IMPLICIT" or tagStr == "implicit" then return "imp"; end;
+  if tagStr == "SHM" or tagStr == "shm" or tagStr == "KIN" or tagStr == "kin" then return "shm"; end;
+  if tagStr == "TEST" or tagStr == "test" then return "test"; end;
+  return tagStr;
+END;
+
+// Rationalizes exact radical denominators cleanly
+ca_rat() :=
+BEGIN
+  local argValues, inVal, denStr;
+  approx_mode := 0;
+  argValues := args;
+  if type(argValues[2]) == DOM_STRING then return argValues[2]; end;
+  inVal := ts_ex(argValues[2]);
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_RAT then return ratnormal(inVal); end;
+  if type(inVal) == DOM_FLOAT then return ts_r6(inVal); end;
+  if has(inVal, x) == 1 or has(inVal, y) == 1 or has(inVal, t) == 1 then return normal(inVal); end;
+  if ca_has_trig(inVal) == 1 then return normal(inVal); end;
+  inVal  := normal(inVal);
+  denStr := cat("", denom(inVal));
+  if inString(denStr, "sqrt") > 0 or inString(denStr, "√") > 0 then
+    return ratnormal(mult_conjugate(inVal));
+  end;
+  return inVal;
+END;
+
+// Fast O(1) scalar, list, or symbolic formatter
+ca_fmt() :=
+BEGIN
+  local argValues, inVal, rawS, numEx, denEx, isUnitDen;
+  local signPfx, numS;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return ca_clean_str(inVal); end;
+  if type(inVal) == DOM_LIST then return ca_clean_str(ui_fmt_brace(inVal)); end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_FLOAT then
+    return ca_clean_str(fmt_num(inVal));
+  end;
+  if type(inVal) == DOM_RAT then
+    if inVal < 0 then
+      return cat("-@Q@", fmt_num(-numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+    end;
+    return cat("@Q@", fmt_num(numer(inVal)), "@D@", fmt_num(denom(inVal)), "@Q@");
+  end;
+
+  rawS := cat("", inVal);
+  if rawS == "+infinity" or rawS == "infinity" or rawS == "inf" then return "∞"; end;
+  if rawS == "-infinity" or rawS == "-inf" then return "-∞"; end;
+  if inString(rawS, "undef") > 0 or inString(rawS, "bounded") > 0 or inString(rawS, "..") > 0 then
+    return "DNE";
+  end;
+
+  if has(inVal, x) == 1 or has(inVal, y) == 1 or has(inVal, t) == 1 then
+    return ca_clean_str(fmt_num(normal(inVal)));
+  end;
+
+  numEx     := numer(normal(inVal));
+  denEx     := denom(normal(inVal));
+  isUnitDen := 0;
+  if type(denEx) == DOM_INT then
+    if denEx == 1 then isUnitDen := 1; end;
+  end;
+  if isUnitDen == 1 then
+    return ca_clean_str(fmt_num(normal(inVal)));
+  end;
+
+  signPfx := "";
+  if type(numEx) == DOM_INT then
+    if numEx < 0 then signPfx := "-"; numEx := -numEx; end;
+  else
+    numS := cat("", numEx);
+    if left(numS, 1) == "-" then
+      if inString(mid(numS, 2, size(numS) - 1), "+") == 0 and inString(mid(numS, 2, size(numS) - 1), "-") == 0 then
+        signPfx := "-";
+        numEx   := normal(-numEx);
+      end;
+    end;
+  end;
+  return ca_clean_str(cat(signPfx, "@Q@", fmt_num(numEx), "@D@", fmt_num(denEx), "@Q@"));
+END;
+
+// Formats expression swapping x -> varStr while protecting exp(
+ca_fmtv() :=
+BEGIN
+  local argValues, inVal, varStr, outStr;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  varStr    := cat("", argValues[3]);
+  outStr    := ca_fmt(inVal);
+  if varStr != "x" then
+    outStr := ts_swap_all(outStr, "exp(", "@Z1@");
+    outStr := ts_swap_all(outStr, "x", varStr);
+    outStr := ts_swap_all(outStr, "@Z1@", "exp(");
+  end;
+  return outStr;
+END;
+
+// Strips @Q@/@D@ and @l@ into flat text so 18px section banners never clip
+ca_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := ca_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  if inString(workStr, "@l@") > 0 then
+    workStr := ts_swap_all(workStr, "@l@", "ln");
+  end;
+  return workStr;
+END;
+
+ca_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 3) == "DNE" or left(inVal, 5) == "FALSE" then return inVal; end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", ca_fmt(inVal));
+END;
+
+// Evaluates 6-decimal float approximation safely
+ca_dec6() :=
+BEGIN
+  local argValues, inVal, idxK, outList, fltVal, rawS;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  rawS := cat("", inVal);
+  if rawS == "+infinity" or rawS == "infinity" or rawS == "inf" then return "∞"; end;
+  if rawS == "-infinity" or rawS == "-inf" then return "-∞"; end;
+  if inString(rawS, "undef") > 0 or inString(rawS, "bounded") > 0 then return "DNE"; end;
+  if type(inVal) == DOM_LIST then
+    outList := {};
+    for idxK from 1 to size(inVal) do
+      outList := append(outList, ca_dec6(inVal[idxK]));
+    end;
+    return outList;
+  end;
+  approx_mode := 1;
+  fltVal := evalf(inVal);
+  approx_mode := 0;
+  if type(fltVal) == DOM_FLOAT or type(fltVal) == DOM_INT then
+    return ts_r6(fltVal);
+  end;
+  if ts_is0(im(fltVal)) == 1 then
+    return ts_r6(re(fltVal));
+  end;
+  return ca_fmt(inVal);
+END;
+
+// Always-decimal degree formatter
+ca_deg() :=
+BEGIN
+  local argValues, inVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if ts_is0(inVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((inVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+// Parses scalar, symbolic, or infinity value safely
+ca_parse_val() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName, parsedV;
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+  if type(rawIn) == DOM_INT or type(rawIn) == DOM_RAT or type(rawIn) == DOM_FLOAT then
+    return ts_ex(rawIn);
+  end;
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+  cleanS := ts_swap_all(cleanS, " ", "");
+  if cleanS == "inf" or cleanS == "+inf" or cleanS == "oo" or cleanS == "+oo" or cleanS == "infinity" or cleanS == "+infinity" or cleanS == "∞" or cleanS == "+∞" then
+    return +infinity;
+  end;
+  if cleanS == "-inf" or cleanS == "-oo" or cleanS == "-infinity" or cleanS == "-∞" then
+    return -infinity;
+  end;
+  cleanS  := ts_swap_all(cleanS, "°", "*(pi/180)");
+  cleanS  := ts_swap_all(cleanS, "e^(", "exp(");
+  cleanS  := ts_norm_str(cleanS);
+  parsedV := ts_ex(expr(cleanS));
+  if has(parsedV, expr("e")) == 1 then parsedV := subst(parsedV, expr("e") = exp(1)); end;
+  approx_mode := 0;
+  return parsedV;
+END;
+
+// Parses MML function string/symbolic into [exprInX, origVarStr, rawDispStr]
+ca_parse_fn() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName, rawDisp;
+  local eqPos, varStr, parsedE;
+  approx_mode := 0;
+  purge(x); purge(t);
+  argValues := args;
+  rawIn     := argValues[2];
+  rawDisp   := ca_raw_disp(rawIn);
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  eqPos := inString(cleanS, "=");
+  if eqPos > 0 then
+    cleanS := right(cleanS, size(cleanS) - eqPos);
+  end;
+
+  cleanS := ts_swap_all(cleanS, "[", "(");
+  cleanS := ts_swap_all(cleanS, "]", ")");
+  cleanS := ts_swap_all(cleanS, "sin^-1(", "asin(");
+  cleanS := ts_swap_all(cleanS, "cos^-1(", "acos(");
+  cleanS := ts_swap_all(cleanS, "tan^-1(", "atan(");
+  cleanS := ts_swap_all(cleanS, "sin⁻¹(", "asin(");
+  cleanS := ts_swap_all(cleanS, "cos⁻¹(", "acos(");
+  cleanS := ts_swap_all(cleanS, "tan⁻¹(", "atan(");
+  cleanS := ts_swap_all(cleanS, "°", "*(pi/180)");
+  cleanS := ts_swap_all(cleanS, "θ", "theta");
+  cleanS := ts_norm_str(cleanS);
+
+  parsedE := ts_ex(expr(cleanS));
+  if has(parsedE, expr("e")) == 1 then
+    parsedE := subst(parsedE, expr("e") = exp(1));
+  end;
+
+  varStr := "x";
+  if has(parsedE, x) == 0 then
+    if has(parsedE, t) == 1 then
+      varStr  := "t";
+      parsedE := subst(parsedE, t = x);
+    else
+      if has(parsedE, expr("theta")) == 1 then
+        varStr  := "θ";
+        parsedE := subst(parsedE, expr("theta") = x);
+      end;
+    end;
+  end;
+
+  approx_mode := 0;
+  return [parsedE, varStr, rawDisp];
+END;
+
+// Extracts sorted, deduplicated real roots of exprX = 0 safely
+ca_real_roots() :=
+BEGIN
+  local argValues, exprX, rawSols, idxK, solK, fltK;
+  local realL, isDup, idxJ, fltJ, outL, swapTmp;
+  approx_mode  := 0;
+  angle_radian := 1;
+  complex_mode := 0;
+  argValues := args;
+  exprX     := argValues[2];
+
+  if has(exprX, x) == 0 then return {}; end;
+  rawSols := zeros(normal(exprX), x);
+  if type(rawSols) != DOM_LIST then return {}; end;
+  if size(rawSols) == 0 then return {}; end;
+
+  realL := {};
+  for idxK from 1 to size(rawSols) do
+    solK := rawSols[idxK];
+    if has(solK, x) == 0 then
+      approx_mode := 1;
+      fltK        := evalf(solK);
+      approx_mode := 0;
+      if type(fltK) == DOM_FLOAT or type(fltK) == DOM_INT then
+        isDup := 0;
+        for idxJ from 1 to size(realL) do
+          approx_mode := 1;
+          fltJ        := evalf(realL[idxJ]);
+          approx_mode := 0;
+          if abs(fltK - fltJ) < 1 / 1000000 then isDup := 1; end;
+        end;
+        if isDup == 0 then realL := append(realL, ca_rat(solK)); end;
+      else
+        if ts_is0(im(fltK)) == 1 then
+          fltK  := re(fltK);
+          isDup := 0;
+          for idxJ from 1 to size(realL) do
+            approx_mode := 1;
+            fltJ        := evalf(realL[idxJ]);
+            approx_mode := 0;
+            if abs(fltK - fltJ) < 1 / 1000000 then isDup := 1; end;
+          end;
+          if isDup == 0 then realL := append(realL, ca_rat(re(solK))); end;
+        end;
+      end;
+    end;
+  end;
+
+  // Sort ascending by numeric value
+  outL := realL;
+  if size(outL) > 1 then
+    for idxK from 1 to size(outL) - 1 do
+      for idxJ from idxK + 1 to size(outL) do
+        approx_mode := 1;
+        fltK := evalf(outL[idxK]);
+        fltJ := evalf(outL[idxJ]);
+        approx_mode := 0;
+        if fltJ < fltK then
+          swapTmp    := outL[idxK];
+          outL[idxK] := outL[idxJ];
+          outL[idxJ] := swapTmp;
+        end;
+      end;
+    end;
+  end;
+
+  approx_mode := 0;
+  return outL;
+END;
+
+// Builds positive and negative sign intervals of testFn using sorted split points
+ca_sign_intervals() :=
+BEGIN
+  local argValues, testFn, splits, posS, negS, nPts;
+  local idxK, leftB, rightB, sampleX, valF, segS;
+  approx_mode := 0;
+  argValues := args;
+  testFn    := argValues[2];
+  splits    := argValues[3];
+  nPts      := size(splits);
+  posS      := "";
+  negS      := "";
+
+  for idxK from 0 to nPts do
+    if idxK == 0 then
+      leftB := "-∞";
+      if nPts == 0 then
+        rightB  := "∞";
+        sampleX := 0;
+      else
+        rightB  := ca_fmt(splits[1]);
+        sampleX := splits[1] - 1;
+      end;
+    else
+      if idxK == nPts then
+        leftB   := ca_fmt(splits[nPts]);
+        rightB  := "∞";
+        sampleX := splits[nPts] + 1;
+      else
+        leftB   := ca_fmt(splits[idxK]);
+        rightB  := ca_fmt(splits[idxK + 1]);
+        sampleX := (splits[idxK] + splits[idxK + 1]) / 2;
+      end;
+    end;
+
+    approx_mode := 1;
+    valF        := evalf(subst(testFn, x = sampleX));
+    approx_mode := 0;
+
+    if type(valF) == DOM_FLOAT or type(valF) == DOM_INT then
+      segS := cat("(", leftB, "@,@", rightB, ")");
+      if valF > 1 / 1000000000 then
+        if posS == "" then posS := segS; else posS := cat(posS, " ∪ ", segS); end;
+      else
+        if valF < -1 / 1000000000 then
+          if negS == "" then negS := segS; else negS := cat(negS, " ∪ ", segS); end;
+        end;
+      end;
+    end;
+  end;
+
+  if posS == "" then posS := "NONE"; end;
+  if negS == "" then negS := "NONE"; end;
+  return [posS, negS];
+END;
+
+//=============================================================================
+//  2. Limits, One-Sided Limits, Continuity & L-Hopital Suite
+//=============================================================================
+// Splits top-level rational string into [numExpr, denExpr, foundFlag] without cancelling factors
+ca_split_frac() :=
+BEGIN
+  local argValues, rawIn, cleanS, trimStep, opName, eqPos;
+  local strLen, idxK, depCnt, chS, slashPos, nPack;
+  local dPack;
+
+  approx_mode := 0;
+  argValues := args;
+  rawIn     := argValues[2];
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  eqPos := inString(cleanS, "=");
+  if eqPos > 0 then
+    cleanS := right(cleanS, size(cleanS) - eqPos);
+  end;
+
+  strLen   := size(cleanS);
+  depCnt   := 0;
+  slashPos := 0;
+  for idxK from 1 to strLen do
+    chS := mid(cleanS, idxK, 1);
+    if chS == "(" or chS == "[" then depCnt := depCnt + 1; end;
+    if chS == ")" or chS == "]" then
+      if depCnt > 0 then depCnt := depCnt - 1; end;
+    end;
+    if depCnt == 0 then
+      if chS == "+" or chS == "-" then
+        if idxK > 1 then slashPos := -1; end;
+      end;
+      if chS == "/" then
+        if slashPos == 0 then slashPos := idxK; else slashPos := -1; end;
+      end;
+    end;
+  end;
+
+  if slashPos > 1 then
+    if slashPos < strLen then
+      nPack := ca_parse_fn(left(cleanS, slashPos - 1));
+      dPack := ca_parse_fn(right(cleanS, strLen - slashPos));
+      return [nPack[1], dPack[1], 1];
+    end;
+  end;
+
+  return [0, 1, 0];
+END;
+
+ca_limit_suite() :=
+BEGIN
+  local argValues, fnPack, fExpr, varS, rawDisp, ptVal;
+  local ptStr, isInf, limTwo, limL, limR, fAtC;
+  local limTwoS, limLS, limRS, fAtCS, contVerd, indForm;
+  local numF, denF, dNum, dDen, lhopStr, cardRows;
+  local fullBan, topBan, fAtN, fAtD, isUndefF; fracP
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  fExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+  ptVal     := ca_parse_val(argValues[3]);
+  ptStr     := ca_flat(ptVal);
+
+  // Extract raw numerator and denominator BEFORE comDenom cancels common factors
+  fracP := ca_split_frac(argValues[2]);
+  if fracP[3] == 1 then
+    numF := fracP[1];
+    denF := fracP[2];
+  else
+    numF := numer(comDenom(fExpr));
+    denF := denom(comDenom(fExpr));
+  end;
+
+  isInf := 0;
+  if ptStr == "∞" or ptStr == "-∞" then isInf := 1; end;
+
+  if isInf == 1 then
+    limTwo  := limit(fExpr, x, ptVal);
+    limTwoS := ca_fmt(limTwo);
+    limLS   := "N/A    (Limit at Infinity)";
+    limRS   := "N/A    (Limit at Infinity)";
+    fAtCS   := "N/A    (Horizontal Asymptote Check)";
+    if limTwoS == "∞" or limTwoS == "-∞" or limTwoS == "DNE" then
+      contVerd := cat("Unbounded / Oscillates as ", varS, " -> ", ptStr);
+    else
+      contVerd := cat("VERIFIED Horizontal Asymptote    (y = ", ca_flat(limTwo), ")");
+    end;
+  else
+    limL    := limit(fExpr, x, ptVal, -1);
+    limR    := limit(fExpr, x, ptVal, 1);
+    limLS   := ca_fmt(limL);
+    limRS   := ca_fmt(limR);
+
+    if limLS == limRS and limLS != "DNE" then
+      limTwo  := limL;
+      limTwoS := limLS;
+    else
+      limTwo  := "DNE";
+      limTwoS := "DNE    (Left ≠ Right Limit)";
+    end;
+
+    // Direct substitution check on uncancelled denominator
+    fAtD     := simplify(subst(denF, x = ptVal));
+    isUndefF := 0;
+    if ts_is0(fAtD) == 1 then
+      isUndefF := 1;
+      fAtCS    := "Undef    (Denominator = 0)";
+    else
+      fAtC  := ca_rat(simplify(subst(fExpr, x = ptVal)));
+      fAtCS := ca_fmt(fAtC);
+      if fAtCS == "DNE" or fAtCS == "∞" or fAtCS == "-∞" then
+        isUndefF := 1;
+        fAtCS    := "Undef    (Outside Domain)";
+      end;
+    end;
+
+    if limTwoS == "∞" or limTwoS == "-∞" or limLS == "∞" or limLS == "-∞" or limRS == "∞" or limRS == "-∞" then
+      contVerd := cat("Infinite Discontinuity    (Vertical Asymptote ", varS, " = ", ptStr, ")");
+    else
+      if left(limTwoS, 3) == "DNE" then
+        contVerd := cat("Jump / Oscillating Discontinuity at ", varS, " = ", ptStr);
+      else
+        if isUndefF == 1 then
+          contVerd := cat("Removable Discontinuity (Hole)    (at {", ptStr, "@,@", limTwoS, "})");
+        else
+          if ts_is0(simplify(limTwo - fAtC)) == 1 then
+            contVerd := cat("VERIFIED Continuous!    (lim f(", varS, ") = f(", ptStr, "))");
+          else
+            contVerd := "Removable Discontinuity    (Limit ≠ f(c))";
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  // Indeterminate Form & L-Hopital Derivative Ratio Check on raw numF / denF
+  indForm := "Direct Evaluation / Algebraic Simplification";
+  lhopStr := "Not Required    (Not a 0 / 0 or ∞ / ∞ Quotient)";
+
+  if has(denF, x) == 1 then
+    if isInf == 1 then
+      fAtN := ca_fmt(limit(numF, x, ptVal));
+      fAtD := ca_fmt(limit(denF, x, ptVal));
+      if (fAtN == "∞" or fAtN == "-∞") and (fAtD == "∞" or fAtD == "-∞") then
+        indForm := "Indeterminate Form ∞ / ∞    (L-Hopital Applies)";
+        dNum    := simplify(diff(numF, x));
+        dDen    := simplify(diff(denF, x));
+        lhopStr := cat("@F@@Q@", ca_fmtv(dNum, varS), "@D@", ca_fmtv(dDen, varS), "@Q@", ui_cstr(dNum / dDen));
+      end;
+    else
+      fAtN := simplify(subst(numF, x = ptVal));
+      fAtD := simplify(subst(denF, x = ptVal));
+      if ts_is0(fAtN) == 1 and ts_is0(fAtD) == 1 then
+        indForm := "Indeterminate Form 0 / 0    (Factor or L-Hopital)";
+        dNum    := simplify(diff(numF, x));
+        dDen    := simplify(diff(denF, x));
+        lhopStr := cat("@F@@Q@", ca_fmtv(dNum, varS), "@D@", ca_fmtv(dDen, varS), "@Q@", ui_cstr(dNum / dDen));
+      else
+        if ts_is0(fAtD) == 1 then
+          indForm := "Non-Zero / 0 Form    (Vertical Asymptote / ±∞)";
+        end;
+      end;
+    end;
+  end;
+
+  fullBan := cat("lim(", varS, "->", ptStr, ") ", rawDisp);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat("LIMIT AT ", varS, " = ", ptStr); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Limit:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("1. Limit as @S@", varS, " -> ", ptStr, "@S@:"), ca_vcard(limTwoS), cat("@B@@L@@N@@M@6-Dec Value = ", fmt_num(ca_dec6(limTwo)), "@L@@b@@L@@N@@M@Model:  lim(", varS, " -> c) f(", varS, ") = L"), "Two-Sided"));
+  cardRows := cat(cardRows, ui_row(cat("2. Direct Value @S@f(", ptStr, ")@S@:"), ca_vcard(fAtCS), cat("@B@@L@@N@@M@Form -> ", indForm), "Substitution"));
+  cardRows := cat(cardRows, ui_row("3. Continuity & Behavior:", contVerd, "@B@@L@@N@@M@Continuous iff f(c) exists, lim exists & lim = f(c)", "Verdict"));
+
+  cardRows := cat(cardRows, ui_row("#1. ONE-SIDED LIMITS", "", "", "LEFT & RIGHT"));
+  cardRows := cat(cardRows, ui_row(cat("Left-Hand Limit @S@", varS, " -> ", ptStr, "⁻@S@:"), ca_vcard(limLS), "@B@@L@@N@@M@Approach from values strictly less than c", "Left (-)"));
+  cardRows := cat(cardRows, ui_row(cat("Right-Hand Limit @S@", varS, " -> ", ptStr, "⁺@S@:"), ca_vcard(limRS), "@B@@L@@N@@M@Approach from values strictly greater than c", "Right (+)"));
+
+  cardRows := cat(cardRows, ui_row("#2. L-HOPITAL & SIMPLIFICATION", "", "", "N'(x) / D'(x)"));
+  cardRows := cat(cardRows, ui_row("L-Hopital Ratio @S@N'(x) / D'(x)@S@:", lhopStr, cat("@B@@L@@N@@M@Simplified f(", varS, ") = ", ca_fmtv(simplify(fExpr), varS)), "L-Hopital"));
+
+  cardRows := cat(cardRows, ui_row("#3. LIMIT & CONTINUITY RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Existence & L-Hopital:", "@M@lim(x->c) f(x) = L  <->  lim(c⁻) = lim(c⁺) = L", "@B@@L@@N@@M@0 / 0 or ∞ / ∞ -> lim @Q@N(x)@D@D(x)@Q@ = lim @Q@N'(x)@D@D'(x)@Q@", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "LIMITS & CONTINUITY", "1:MML", "2:SIDE", "3:LHOP", "4:RULE", "ca_fml");
+END;
+
+//=============================================================================
+//  3. Derivatives, Curve Sketching, Tangent/Normal Lines & Curvature
+//=============================================================================
+
+// Merges, deduplicates and sorts two real-number lists ascending
+ca_merge_sorted() :=
+BEGIN
+  local argValues, listA, listB, mergedL, idxK, idxJ;
+  local fltK, fltJ, isDup, swapTmp;
+  approx_mode := 0;
+  argValues := args;
+  listA     := argValues[2];
+  listB     := argValues[3];
+  mergedL   := {};
+
+  if type(listA) == DOM_LIST then
+    for idxK from 1 to size(listA) do
+      mergedL := append(mergedL, listA[idxK]);
+    end;
+  end;
+
+  if type(listB) == DOM_LIST then
+    for idxK from 1 to size(listB) do
+      approx_mode := 1;
+      fltK        := evalf(listB[idxK]);
+      approx_mode := 0;
+      isDup       := 0;
+      for idxJ from 1 to size(mergedL) do
+        approx_mode := 1;
+        fltJ        := evalf(mergedL[idxJ]);
+        approx_mode := 0;
+        if abs(fltK - fltJ) < 1 / 1000000 then isDup := 1; end;
+      end;
+      if isDup == 0 then mergedL := append(mergedL, listB[idxK]); end;
+    end;
+  end;
+
+  if size(mergedL) > 1 then
+    for idxK from 1 to size(mergedL) - 1 do
+      for idxJ from idxK + 1 to size(mergedL) do
+        approx_mode := 1;
+        fltK := evalf(mergedL[idxK]);
+        fltJ := evalf(mergedL[idxJ]);
+        approx_mode := 0;
+        if fltJ < fltK then
+          swapTmp       := mergedL[idxK];
+          mergedL[idxK] := mergedL[idxJ];
+          mergedL[idxJ] := swapTmp;
+        end;
+      end;
+    end;
+  end;
+
+  approx_mode := 0;
+  return mergedL;
+END;
+
+// Full Derivative & Curve Sketching Suite (1st, 2nd, 3rd Deriv, Extrema & Concavity)
+ca_deriv_suite() :=
+BEGIN
+  local argValues, fnPack, fExpr, varS, rawDisp, df1;
+  local df2, df3, fDen, cNums, d1Sing, split1;
+  local monoInt, iCands, d2Sing, split2, concInt, maxPts;
+  local minPts, inflPts, idxK, cVal, yVal, fltL;
+  local fltR, cardRows, fullBan, topBan, critStr;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  fExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+
+  df1  := simplify(diff(fExpr, x));
+  df2  := simplify(diff(df1, x));
+  df3  := simplify(diff(df2, x));
+  fDen := denom(comDenom(fExpr));
+
+  // Critical numbers (df1 = 0) and sign intervals of df1
+  cNums   := ca_real_roots(numer(comDenom(df1)));
+  d1Sing  := ca_real_roots(denom(comDenom(df1)));
+  split1  := ca_merge_sorted(cNums, d1Sing);
+  monoInt := ca_sign_intervals(df1, split1);
+
+  // Classify local maxima and local minima via First Derivative sign change
+  maxPts := {};
+  minPts := {};
+  for idxK from 1 to size(cNums) do
+    cVal := cNums[idxK];
+    if ts_is0(simplify(subst(fDen, x = cVal))) == 0 then
+      yVal        := ca_rat(simplify(subst(fExpr, x = cVal)));
+      approx_mode := 1;
+      fltL        := evalf(subst(df1, x = evalf(cVal) - 0.001));
+      fltR        := evalf(subst(df1, x = evalf(cVal) + 0.001));
+      approx_mode := 0;
+      if type(fltL) == DOM_FLOAT or type(fltL) == DOM_INT then
+        if type(fltR) == DOM_FLOAT or type(fltR) == DOM_INT then
+          if fltL > 0 and fltR < 0 then
+            maxPts := append(maxPts, {cVal, yVal});
+          else
+            if fltL < 0 and fltR > 0 then
+              minPts := append(minPts, {cVal, yVal});
+            end;
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  // Inflection candidates (df2 = 0) and concavity intervals
+  iCands  := ca_real_roots(numer(comDenom(df2)));
+  d2Sing  := ca_real_roots(denom(comDenom(df2)));
+  split2  := ca_merge_sorted(iCands, d2Sing);
+  concInt := ca_sign_intervals(df2, split2);
+
+  inflPts := {};
+  for idxK from 1 to size(iCands) do
+    cVal := iCands[idxK];
+    if ts_is0(simplify(subst(fDen, x = cVal))) == 0 then
+      approx_mode := 1;
+      fltL        := evalf(subst(df2, x = evalf(cVal) - 0.001));
+      fltR        := evalf(subst(df2, x = evalf(cVal) + 0.001));
+      approx_mode := 0;
+      if type(fltL) == DOM_FLOAT or type(fltL) == DOM_INT then
+        if type(fltR) == DOM_FLOAT or type(fltR) == DOM_INT then
+          if (fltL > 0 and fltR < 0) or (fltL < 0 and fltR > 0) then
+            yVal    := ca_rat(simplify(subst(fExpr, x = cVal)));
+            inflPts := append(inflPts, {cVal, yVal});
+          end;
+        end;
+      end;
+    end;
+  end;
+
+  if size(cNums) == 0 then
+    critStr := "NONE    (No Real Solutions to f' = 0)";
+  else
+    critStr := cat("@V@", ca_fmt(cNums));
+  end;
+
+  fullBan := cat("f(", varS, ") = ", rawDisp);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := "DERIVATIVES & CURVE"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Function:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("1. First Derivative @S@f'(", varS, ")@S@:"), cat("@F@", ca_fmtv(df1, varS), ui_cstr(df1)), cat("@B@@L@@N@@M@Model:  f'(", varS, ") = @Q@d@D@d", varS, "@Q@[f(", varS, ")]"), "Slope f'"));
+  cardRows := cat(cardRows, ui_row(cat("2. Second Derivative @S@f''(", varS, ")@S@:"), cat("@F@", ca_fmtv(df2, varS), ui_cstr(df2)), cat("@B@@L@@N@@M@Model:  f''(", varS, ") = @Q@d^2@D@d", varS, "^2@Q@[f(", varS, ")]"), "Concavity f''"));
+  cardRows := cat(cardRows, ui_row(cat("3. Third Derivative @S@f@E@(3)@E@(", varS, ")@S@:"), cat("@F@", ca_fmtv(df3, varS), ui_cstr(df3)), "", "Jerk f@E@(3)@E@"));
+  cardRows := cat(cardRows, ui_row("4. Critical Numbers @S@f' = 0@S@:", critStr, "@B@@L@@N@@M@Stationary points where tangent slope = 0", "Critical x"));
+
+  cardRows := cat(cardRows, ui_row("#1. EXTREMA & MONOTONICITY", "", "", "1ST DERIV TEST"));
+  cardRows := cat(cardRows, ui_row("Increasing & Decreasing Intervals:", cat("Inc (f' > 0): ", monoInt[1]), cat("@B@@L@@N@Dec (f' < 0): ", monoInt[2]), "Sign of f'"));
+  cardRows := cat(cardRows, ui_row("Local Maxima @S@{x, f(x)}@S@:", ca_pts_card(maxPts, "Max "), "@B@@L@@N@@M@f' changes from + to -  (Tap -> M1-M9)", "Peaks"));
+  cardRows := cat(cardRows, ui_row("Local Minima @S@{x, f(x)}@S@:", ca_pts_card(minPts, "Min "), "@B@@L@@N@@M@f' changes from - to +  (Tap -> M1-M9)", "Valleys"));
+
+  cardRows := cat(cardRows, ui_row("#2. CONCAVITY & INFLECTION", "", "", "2ND DERIV TEST"));
+  cardRows := cat(cardRows, ui_row("Concave Up & Concave Down:", cat("Up (f'' > 0): ", concInt[1]), cat("@B@@L@@N@Down (f'' < 0): ", concInt[2]), "Sign of f''"));
+  cardRows := cat(cardRows, ui_row("Inflection Points @S@{x, f(x)}@S@:", ca_pts_card(inflPts, "IP "), "@B@@L@@N@@M@Points where concavity changes sign (Tap -> M1-M9)", "Inflection"));
+
+  cardRows := cat(cardRows, ui_row("#3. DERIVATIVE TEST RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Extrema & Concavity Tests:", "@M@f'(c) = 0 & f''(c) < 0 -> Local Max  |  f''(c) > 0 -> Local Min", "@B@@L@@N@@M@f''(x) > 0 -> Concave Up  |  f''(x) < 0 -> Concave Down", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "DERIVATIVES & CURVE", "1:MML", "2:EXTR", "3:CONC", "4:RULE", "ca_fml");
+END;
+
+// Tangent Line, Normal Line, Linearization L(x) & Curvature Suite at x = c
+ca_tangent_suite() :=
+BEGIN
+  local argValues, fnPack, fExpr, varS, rawDisp, cVal;
+  local cStr, df1, df2, y0, mTan, d2Val;
+  local tanExpr, normStr, normCas, mNorm, angRad, curvK;
+  local radR, radRS, concStr, cardRows, fullBan, topBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  fExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+  cVal      := ca_parse_val(argValues[3]);
+  cStr      := ca_flat(cVal);
+
+  df1   := simplify(diff(fExpr, x));
+  df2   := simplify(diff(df1, x));
+  y0    := ca_rat(simplify(subst(fExpr, x = cVal)));
+  mTan  := ca_rat(simplify(subst(df1, x = cVal)));
+  d2Val := ca_rat(simplify(subst(df2, x = cVal)));
+
+  tanExpr := simplify(expand(mTan * (x - cVal) + y0));
+  if ts_is0(mTan) == 1 then
+    normStr := cat(varS, " = ", ca_fmt(cVal));
+    normCas := "";
+  else
+    mNorm   := ca_rat(-1 / mTan);
+    normCas := simplify(expand(mNorm * (x - cVal) + y0));
+    normStr := cat("y = ", ca_fmtv(normCas, varS), ui_cstr(normCas));
+  end;
+
+  angRad := atan(mTan);
+  curvK  := ca_rat(simplify(abs(d2Val) / ((1 + mTan^2) ^ (3 / 2))));
+  if ts_is0(curvK) == 1 then
+    radRS := "∞    (Flat / Inflection Point, κ = 0)";
+  else
+    radR  := ca_rat(simplify(1 / curvK));
+    radRS := cat("@V@", ca_fmt(radR), "    (6-Dec = ", fmt_num(ca_dec6(radR)), ")");
+  end;
+
+  if ts_is0(d2Val) == 1 then
+    concStr := "Zero Curvature    (f''(c) = 0, Possible Inflection)";
+  else
+    if ts_sgn(d2Val) == 1 then
+      concStr := cat("Concave UP    (f''(", cStr, ") = ", ca_flat(d2Val), " > 0)");
+    else
+      concStr := cat("Concave DOWN    (f''(", cStr, ") = ", ca_flat(d2Val), " < 0)");
+    end;
+  end;
+
+  fullBan := cat("f(", varS, ")=", rawDisp, ", ", varS, "=", cStr);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat("TANGENT AT ", varS, " = ", cStr); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Curve & Point:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Point of Tangency @S@{c, f(c)}@S@:", ca_pts_card({{cVal, y0}}, "Pt "), cat("@B@@L@@N@@M@6-Dec Point = ", ui_fmt_brace(ca_dec6({cVal, y0}))), "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row(cat("2. Tangent Slope @S@m = f'(", cStr, ")@S@:"), ca_vcard(mTan), cat("@B@@L@@N@@M@6-Dec Slope = ", fmt_num(ca_dec6(mTan)), "  |  Inclination = ", ca_deg(angRad)), "Slope m"));
+  cardRows := cat(cardRows, ui_row("3. Tangent Line & Linearization:", cat("@F@y = ", ca_fmtv(tanExpr, varS), ui_cstr(tanExpr)), "@B@@L@@N@@M@Model:  L(x) = f(c) + f'(c)(x - c)", "Tangent L(x)"));
+  cardRows := cat(cardRows, ui_row("4. Normal Line @S@(Perpendicular)@S@:", cat("@F@", normStr), "@B@@L@@N@@M@Model:  y - f(c) = (-1 / f'(c))(x - c)", "Normal Line"));
+
+  cardRows := cat(cardRows, ui_row("#1. DERIVATIVES & INCLINATION", "", "", "AT x = c"));
+  cardRows := cat(cardRows, ui_row(cat("Derivatives @S@f'(", varS, ") & f''(", varS, ")@S@:"), cat("f': @F@", ca_fmtv(df1, varS)), cat("@B@@L@@N@f'': @F@", ca_fmtv(df2, varS)), "Symbolic"));
+  cardRows := cat(cardRows, ui_row("Tangent Inclination Angle θ:", cat("@V@", ca_deg(angRad), "    (", fmt_num(ca_dec6(angRad)), " rad)"), "@B@@L@@N@@M@Model:  θ = tan⁻¹(f'(c))", "Angle θ"));
+
+  cardRows := cat(cardRows, ui_row("#2. CURVATURE & OSCULATING RADIUS", "", "", "κ & R"));
+  cardRows := cat(cardRows, ui_row(cat("Curvature @S@κ(", cStr, ")@S@:"), ca_vcard(curvK), cat("@B@@L@@N@@M@6-Dec κ = ", fmt_num(ca_dec6(curvK)), "@L@@b@@L@@N@@M@Model:  κ = |f''(c)| / (1 + [f'(c)]^2)^(3/2)"), "Curvature κ"));
+  cardRows := cat(cardRows, ui_row(cat("Radius of Curvature @S@R = 1 / κ@S@:"), radRS, cat("@B@@L@@N@@M@Concavity -> ", concStr), "Radius R"));
+
+  cardRows := cat(cardRows, ui_row("#3. TANGENT & CURVATURE RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Line & Curvature Formulas:", "@M@Tangent -> y = f(c) + f'(c)(x - c)  |  m_norm = -1 / f'(c)", "@B@@L@@N@@M@κ(x) = @Q@|f''(x)|@D@(1 + [f'(x)]^2)^(3/2)@Q@,    R = @Q@1@D@κ@Q@", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "TANGENT & CURVATURE", "1:MML", "2:DER", "3:CURV", "4:RULE", "ca_fml");
+END;
+
+//=============================================================================
+//  4. Integrals, FTC, Average Value, Unsigned Area, Arc Length & Volume
+//=============================================================================
+ca_integral_suite() :=
+BEGIN
+  local argValues, fnPack, fExpr, varS, rawDisp, isDef;
+  local aVal, bVal, aStr, bStr, antiF, isSymAnti;
+  local antiStr, verStr, defVal, defStr, isSymDef, avgVal;
+  local aFlt, bFlt, df1, arcNum, absVal, volEx;
+  local volStr, cardRows, fullBan, topBan, rList, subPts;
+  local loF, hiF, endPt, idxK, fltR, segInt;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  fExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+  isDef     := argValues[3];
+
+  antiF     := simplify(integrate(fExpr, x));
+  isSymAnti := 1;
+  if inString(cat("", antiF), "integrate") > 0 or inString(cat("", antiF), "int(") > 0 then
+    isSymAnti := 0;
+  end;
+
+  if isSymAnti == 1 then
+    antiStr := cat("@F@", ca_fmtv(antiF, varS), " + C", ui_cstr(antiF));
+    if ts_is0(simplify(diff(antiF, x) - fExpr)) == 1 then
+      verStr := cat("VERIFIED    (@Q@d@D@d", varS, "@Q@[F(", varS, ")] = f(", varS, "))");
+    else
+      verStr := "Symbolic Antiderivative Computed";
+    end;
+  else
+    antiStr := "NONE    (No Elementary Closed-Form Antiderivative)";
+    verStr  := "Numeric Integration Only";
+  end;
+
+  //---------------------------------------------------------------------------
+  //  Branch A - Indefinite Integral ∫ f(x) dx
+  //---------------------------------------------------------------------------
+  if isDef == 0 then
+    fullBan := cat("∫ (", rawDisp, ") d", varS);
+    topBan  := fullBan;
+    if size(topBan) > 38 then topBan := "INDEFINITE INTEGRAL"; end;
+
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+    if size(fullBan) > 38 then
+      cardRows := cat(cardRows, ui_row("0. Given Integral:", cat("@F@", fullBan), "", "Input"));
+    end;
+    cardRows := cat(cardRows, ui_row(cat("1. Antiderivative @S@F(", varS, ") + C@S@:"), antiStr, cat("@B@@L@@N@@M@Model:  ∫ f(", varS, ") d", varS, " = F(", varS, ") + C"), "Indefinite"));
+    cardRows := cat(cardRows, ui_row("2. Differentiation Check:", verStr, "@B@@L@@N@@M@Differentiating F(x) + C must recover the integrand f(x)", "Check F' = f"));
+
+    cardRows := cat(cardRows, ui_row("#1. INTEGRAND & DERIVATIVE", "", "", "COMPARISON"));
+    cardRows := cat(cardRows, ui_row(cat("Integrand @S@f(", varS, ")@S@:"), cat("@F@", ca_fmtv(fExpr, varS)), "", "Given f"));
+    cardRows := cat(cardRows, ui_row(cat("Derivative @S@f'(", varS, ")@S@:"), cat("@F@", ca_fmtv(simplify(diff(fExpr, x)), varS)), "", "Slope f'"));
+
+    cardRows := cat(cardRows, ui_row("#2. DEFINITE INTEGRAL TIP", "", "", "BOUNDS [a, b]"));
+    cardRows := cat(cardRows, ui_row("Add Bounds for FTC & Volume:", "@M@Pass (f, a, b, 'int') for Exact FTC, f@U@avg@U@, Arc Length & Volume!", "", "Definite Mode"));
+
+    cardRows := cat(cardRows, ui_row("#3. CORE INTEGRATION RULES", "", "", "REFERENCE"));
+    cardRows := cat(cardRows, ui_row("Power, Log & Exp Rules:", "@M@∫ x^n dx = @Q@x^(n+1)@D@n + 1@Q@ + C (n ≠ -1)  |  ∫ @Q@1@D@x@Q@ dx = @l@|x| + C", "@B@@L@@N@@M@∫ e^x dx = e^x + C  |  ∫ sin(x) dx = -cos(x) + C", "Core Rules"));
+
+    purge(x); purge(t);
+    approx_mode := 0;
+    return ui_out(cardRows, "INDEFINITE INTEGRAL", "1:MML", "2:FN", "3:TIP", "4:RULE", "ca_fml");
+  end;
+
+  //---------------------------------------------------------------------------
+  //  Branch B - Definite Integral ∫[a..b] f(x) dx + Geometric Applications
+  //---------------------------------------------------------------------------
+  aVal := ca_parse_val(argValues[4]);
+  bVal := ca_parse_val(argValues[5]);
+  aStr := ca_flat(aVal);
+  bStr := ca_flat(bVal);
+
+  approx_mode := 1;
+  aFlt        := evalf(aVal);
+  bFlt        := evalf(bVal);
+  approx_mode := 0;
+
+  defVal   := simplify(integrate(fExpr, x, aVal, bVal));
+  isSymDef := 1;
+  if inString(cat("", defVal), "integrate") > 0 or inString(cat("", defVal), "int(") > 0 then
+    isSymDef    := 0;
+    approx_mode := 1;
+    defVal      := ts_r6(evalf(romberg(fExpr, x, aFlt, bFlt)));
+    approx_mode := 0;
+  else
+    defVal := ca_rat(defVal);
+  end;
+  defStr := ca_vcard(defVal);
+
+  if ts_is0(bVal - aVal) == 1 then
+    avgVal := "Undef    (a = b)";
+  else
+    avgVal := ca_rat(simplify(defVal / (bVal - aVal)));
+  end;
+
+  // Exact piecewise unsigned area by splitting [a, b] at interior real roots
+  rList := ca_real_roots(numer(comDenom(fExpr)));
+  if aFlt <= bFlt then
+    loF    := aFlt;
+    hiF    := bFlt;
+    subPts := {aVal};
+    endPt  := bVal;
+  else
+    loF    := bFlt;
+    hiF    := aFlt;
+    subPts := {bVal};
+    endPt  := aVal;
+  end;
+  for idxK from 1 to size(rList) do
+    approx_mode := 1;
+    fltR        := evalf(rList[idxK]);
+    approx_mode := 0;
+    if fltR > (loF + 1 / 1000000) and fltR < (hiF - 1 / 1000000) then
+      subPts := append(subPts, rList[idxK]);
+    end;
+  end;
+  subPts := append(subPts, endPt);
+
+  absVal := 0;
+  for idxK from 1 to size(subPts) - 1 do
+    segInt := simplify(integrate(fExpr, x, subPts[idxK], subPts[idxK + 1]));
+    if inString(cat("", segInt), "integrate") > 0 or inString(cat("", segInt), "int(") > 0 then
+      approx_mode := 1;
+      segInt      := ts_r6(evalf(romberg(fExpr, x, evalf(subPts[idxK]), evalf(subPts[idxK + 1]))));
+      approx_mode := 0;
+    end;
+    absVal := ca_rat(simplify(absVal + abs(segInt)));
+  end;
+
+  // Numeric Arc Length via safe Romberg quadrature
+  df1         := simplify(diff(fExpr, x));
+  approx_mode := 1;
+  arcNum      := ts_r6(evalf(romberg(sqrt(1 + df1^2), x, aFlt, bFlt)));
+  approx_mode := 0;
+
+  // Disk Volume about X-axis - V = pi * int f(x)^2 dx
+  volEx := simplify(pi * integrate(fExpr^2, x, aVal, bVal));
+  if inString(cat("", volEx), "integrate") > 0 or inString(cat("", volEx), "int(") > 0 then
+    approx_mode := 1;
+    volEx       := ts_r6(evalf(pi * romberg(fExpr^2, x, aFlt, bFlt)));
+    approx_mode := 0;
+  else
+    volEx := ca_rat(volEx);
+  end;
+  volStr := ca_vcard(volEx);
+
+  fullBan := cat("∫[", aStr, "..", bStr, "] (", rawDisp, ") d", varS);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat("INTEGRAL [", aStr, ", ", bStr, "]"); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Definite Integral:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("1. Definite Integral @S@[", aStr, ", ", bStr, "]@S@:"), defStr, cat("@B@@L@@N@@M@6-Dec Net Area = ", fmt_num(ca_dec6(defVal)), "@L@@b@@L@@N@@M@Model:  ∫[a..b] f(x) dx = F(b) - F(a)"), "Signed Area"));
+  cardRows := cat(cardRows, ui_row("2. Average Value @S@f@U@avg@U@@S@:", ca_vcard(avgVal), cat("@B@@L@@N@@M@6-Dec f@U@avg@U@ = ", fmt_num(ca_dec6(avgVal)), "@L@@b@@L@@N@@M@Model:  f@U@avg@U@ = @Q@1@D@b - a@Q@ ∫[a..b] f(x) dx"), "Mean Value"));
+  cardRows := cat(cardRows, ui_row("3. Total Unsigned Area @S@∫|f(x)|@S@:", ca_vcard(absVal), cat("@B@@L@@N@@M@6-Dec Total Area = ", fmt_num(ca_dec6(absVal)), "  (Geometric area to x-axis)"), "Total Area"));
+
+  cardRows := cat(cardRows, ui_row("#1. ANTIDERIVATIVE & FTC", "", "", "F(b) - F(a)"));
+  cardRows := cat(cardRows, ui_row(cat("Indefinite @S@F(", varS, ") + C@S@:"), antiStr, cat("@B@@L@@N@", verStr), "Antideriv"));
+
+  cardRows := cat(cardRows, ui_row("#2. ARC LENGTH & REVOLUTION VOLUME", "", "", "GEOMETRY"));
+  cardRows := cat(cardRows, ui_row(cat("Arc Length @S@L on [", aStr, ", ", bStr, "]@S@:"), ca_vcard(arcNum), "@B@@L@@N@@M@Model:  L = ∫[a..b] √(1 + [f'(x)]^2) dx", "6-Dec Arc L"));
+  cardRows := cat(cardRows, ui_row("Disk Volume About X-Axis @S@V_x@S@:", volStr, cat("@B@@L@@N@@M@6-Dec Volume V_x = ", fmt_num(ca_dec6(volEx)), "@L@@b@@L@@N@@M@Model:  V_x = π ∫[a..b] [f(x)]^2 dx"), "Disk Method"));
+
+  cardRows := cat(cardRows, ui_row("#3. FTC & GEOMETRY FORMULAS", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("FTC, Arc Length & Disk Volume:", "@M@∫[a..b] f(x) dx = F(b) - F(a)  |  f@U@avg@U@ = @Q@F(b) - F(a)@D@b - a@Q@", "@B@@L@@N@@M@L = ∫ √(1 + (f')^2) dx  |  V_x = π ∫ [f(x)]^2 dx", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "DEFINITE INTEGRAL", "1:MML", "2:ANTI", "3:GEOM", "4:RULE", "ca_fml");
+END;
+
+//=============================================================================
+//  5. MVT, Differentials, Implicit Differentiation & SHM Kinematics
+//=============================================================================
+
+// Mean Value Theorem & Rolles Theorem Suite on [a, b]
+ca_mvt_suite() :=
+BEGIN
+  local argValues, fnPack, fExpr, varS, rawDisp, aVal;
+  local bVal, aStr, bStr, faVal, fbVal, mSec;
+  local df1, allC, inC, cPts, idxK, cVal;
+  local fltA, fltB, fltC, loF, hiF, yVal;
+  local rolleS, cStr, secExpr, cardRows, fullBan, topBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  fExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+  aVal      := ca_parse_val(argValues[3]);
+  bVal      := ca_parse_val(argValues[4]);
+  aStr      := ca_flat(aVal);
+  bStr      := ca_flat(bVal);
+
+  faVal := ca_rat(simplify(subst(fExpr, x = aVal)));
+  fbVal := ca_rat(simplify(subst(fExpr, x = bVal)));
+  df1   := simplify(diff(fExpr, x));
+
+  if ts_is0(bVal - aVal) == 1 then
+    mSec    := "Undef    (a = b)";
+    secExpr := faVal;
+    rolleS  := "Invalid Interval    (Requires a ≠ b)";
+    inC     := {};
+    cPts    := {};
+  else
+    mSec    := ca_rat(simplify((fbVal - faVal) / (bVal - aVal)));
+    secExpr := simplify(expand(mSec * (x - aVal) + faVal));
+    if ts_is0(fbVal - faVal) == 1 then
+      rolleS := "VERIFIED Rolle's Case    (f(a) = f(b), m_sec = 0)";
+    else
+      rolleS := "Standard MVT    (f(a) ≠ f(b), Non-Zero Secant Slope)";
+    end;
+
+    approx_mode := 1;
+    fltA        := evalf(aVal);
+    fltB        := evalf(bVal);
+    approx_mode := 0;
+    if fltA <= fltB then loF := fltA; hiF := fltB; else loF := fltB; hiF := fltA; end;
+
+    allC := ca_real_roots(numer(comDenom(df1 - mSec)));
+    inC  := {};
+    cPts := {};
+    for idxK from 1 to size(allC) do
+      cVal        := allC[idxK];
+      approx_mode := 1;
+      fltC        := evalf(cVal);
+      approx_mode := 0;
+      if fltC > (loF + 1 / 1000000) and fltC < (hiF - 1 / 1000000) then
+        if ts_is0(simplify(subst(denom(comDenom(df1)), x = cVal))) == 0 then
+          inC  := append(inC, cVal);
+          yVal := ca_rat(simplify(subst(fExpr, x = cVal)));
+          cPts := append(cPts, {cVal, yVal});
+        end;
+      end;
+    end;
+  end;
+
+  if size(inC) == 0 then
+    cStr := "NONE    (No Interior c Found on (a, b))";
+  else
+    cStr := cat("@V@", ca_fmt(inC));
+  end;
+
+  fullBan := cat("MVT: ", rawDisp, " on [", aStr, ",", bStr, "]");
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat("MVT ON [", aStr, ", ", bStr, "]"); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given MVT Setup:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("1. Secant Slope @S@m_sec on [", aStr, ", ", bStr, "]@S@:"), ca_vcard(mSec), cat("@B@@L@@N@@M@6-Dec m_sec = ", fmt_num(ca_dec6(mSec)), "@L@@b@@L@@N@@M@Model:  f'(c) = @Q@f(b) - f(a)@D@b - a@Q@"), "Avg Rate"));
+  cardRows := cat(cardRows, ui_row(cat("2. MVT Values @S@c ∈ (", aStr, ", ", bStr, ")@S@:"), cStr, cat("@B@@L@@N@@M@6-Dec c = ", ui_fmt_brace(ca_dec6(inC))), "Exact c"));
+  cardRows := cat(cardRows, ui_row("3. Rolle's Theorem Check:", rolleS, cat("@B@@L@@N@@M@f(", aStr, ") = ", ca_flat(faVal), ",  f(", bStr, ") = ", ca_flat(fbVal)), "Endpoints"));
+
+  cardRows := cat(cardRows, ui_row("#1. SECANT LINE & DERIVATIVE", "", "", "EQUATIONS"));
+  cardRows := cat(cardRows, ui_row("Secant Line Through Endpoints:", cat("@F@y = ", ca_fmtv(secExpr, varS), ui_cstr(secExpr)), "", "Secant"));
+  cardRows := cat(cardRows, ui_row(cat("Derivative Equation @S@f'(", varS, ") = m_sec@S@:"), cat("@F@", ca_fmtv(df1, varS), " = ", ca_fmt(mSec)), "", "Solve for c"));
+
+  cardRows := cat(cardRows, ui_row("#2. TANGENT POINTS & ENDPOINTS", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Interior MVT Points @S@{c, f(c)}@S@:", ca_pts_card(cPts, "cPt "), "@B@@L@@N@@M@Tangent at each cPt is parallel to the secant line", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Interval Endpoints @S@{a, f(a)}, {b, f(b)}@S@:", ca_pts_card({{aVal, faVal}, {bVal, fbVal}}, "End "), "", "Endpoints"));
+
+  cardRows := cat(cardRows, ui_row("#3. MVT & ROLLE HYPOTHESES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Theorem Conditions:", "@M@Continuous on [a, b] and Differentiable on (a, b)", "@B@@L@@N@@M@Guarantees at least one c ∈ (a, b) with f'(c) = (f(b)-f(a))/(b-a)", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "MEAN VALUE THEOREM", "1:MML", "2:SEC", "3:PTS", "4:RULE", "ca_fml");
+END;
+
+// Differentials dy = df1(c)*dx, Actual Change & Linear Approximation Suite
+ca_diff_suite() :=
+BEGIN
+  local argValues, fnPack, fExpr, varS, rawDisp, cVal;
+  local dxVal, cStr, dxStr, df1, y0, mVal;
+  local dyVal, y1Val, delY, linY, errAbs, errPct;
+  local pctStr, linExpr, cardRows, fullBan, topBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  fExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+  cVal      := ca_parse_val(argValues[3]);
+  dxVal     := ca_parse_val(argValues[4]);
+  cStr      := ca_flat(cVal);
+  dxStr     := ca_flat(dxVal);
+
+  df1     := simplify(diff(fExpr, x));
+  y0      := ca_rat(simplify(subst(fExpr, x = cVal)));
+  mVal    := ca_rat(simplify(subst(df1, x = cVal)));
+  dyVal   := ca_rat(simplify(mVal * dxVal));
+  y1Val   := ca_rat(simplify(subst(fExpr, x = cVal + dxVal)));
+  delY    := ca_rat(simplify(y1Val - y0));
+  linY    := ca_rat(simplify(y0 + dyVal));
+  errAbs  := ca_rat(simplify(abs(delY - dyVal)));
+  linExpr := simplify(expand(mVal * (x - cVal) + y0));
+
+  if ts_is0(delY) == 1 then
+    pctStr := "0%    (Exact Linear Fit, Δy = 0)";
+  else
+    errPct := ca_dec6(abs((delY - dyVal) / delY) * 100);
+    pctStr := cat("@V@", fmt_num(errPct), "%");
+  end;
+
+  fullBan := cat("dy: ", rawDisp, " at ", cStr, ", dx=", dxStr);
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := cat("DIFF AT ", varS, "=", cStr); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Differential:", cat("@F@", fullBan), "", "Inputs"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Differential @S@dy = f'(c)·dx@S@:", ca_vcard(dyVal), cat("@B@@L@@N@@M@6-Dec dy = ", fmt_num(ca_dec6(dyVal)), "@L@@b@@L@@N@@M@Model:  dy = f'(x)·dx"), "Approx Change"));
+  cardRows := cat(cardRows, ui_row("2. Actual Change @S@Δy = f(c+dx) - f(c)@S@:", ca_vcard(delY), cat("@B@@L@@N@@M@6-Dec Δy = ", fmt_num(ca_dec6(delY))), "Exact Change"));
+  cardRows := cat(cardRows, ui_row("3. Linear Approx @S@L(c + dx)@S@:", ca_vcard(linY), cat("@B@@L@@N@@M@6-Dec L(c+dx) = ", fmt_num(ca_dec6(linY)), "  |  Exact f(c+dx) = ", fmt_num(ca_dec6(y1Val))), "Estimate"));
+
+  cardRows := cat(cardRows, ui_row("#1. ERROR ANALYSIS", "", "", "|Δy - dy|"));
+  cardRows := cat(cardRows, ui_row("Absolute Error @S@|Δy - dy|@S@:", ca_vcard(errAbs), cat("@B@@L@@N@@M@6-Dec Abs Error = ", fmt_num(ca_dec6(errAbs))), "Residual"));
+  cardRows := cat(cardRows, ui_row("Relative Error @S@|Δy - dy| / |Δy|@S@:", pctStr, "@B@@L@@N@@M@Smaller |dx| yields quadratic error reduction O(dx^2)", "% Error"));
+
+  cardRows := cat(cardRows, ui_row("#2. LINEARIZATION & DERIVATIVE", "", "", "L(x)"));
+  cardRows := cat(cardRows, ui_row(cat("Linearization @S@L(", varS, ")@S@:"), cat("@F@y = ", ca_fmtv(linExpr, varS), ui_cstr(linExpr)), cat("@B@@L@@N@Slope f'(", cStr, "): ", ca_vcard(mVal)), "Tangent Line"));
+
+  cardRows := cat(cardRows, ui_row("#3. DIFFERENTIAL FORMULAS", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Linear Approximation Rules:", "@M@dy = f'(c)·dx  |  Δy = f(c + dx) - f(c)", "@B@@L@@N@@M@f(c + dx) ≈ L(c + dx) = f(c) + f'(c)·dx", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "DIFFERENTIALS & LIN", "1:MML", "2:ERR", "3:LIN", "4:RULE", "ca_fml");
+END;
+
+// Implicit Differentiation Suite F(x, y) = 0 with Optional Point {x0, y0}
+ca_imp_suite() :=
+BEGIN
+  local argValues, rawIn, rawDisp, cleanS, trimStep, opName;
+  local eqPos, lhsS, rhsS, fXY, fxEx, fyEx;
+  local dydx, d2ydx2, hasPt, ptX, ptY, fyPt;
+  local mVal, mStr, tanStr, normStr, tanExpr, normExpr;
+  local cardRows, fullBan, topBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y);
+  argValues := args;
+  rawIn     := argValues[2];
+  rawDisp   := ca_raw_disp(rawIn);
+
+  if type(rawIn) == DOM_STRING then
+    cleanS := rawIn;
+  else
+    cleanS := cat("", rawIn);
+    if type(rawIn) == DOM_SYMBOLIC then
+      opName := cat("", part(rawIn, 0));
+      if opName == "quote" or opName == "QUOTE" then
+        cleanS := cat("", part(rawIn, 1));
+      end;
+    end;
+  end;
+
+  for trimStep from 1 to 3 do
+    if size(cleanS) >= 2 then
+      if left(cleanS, 1) == char(39) or left(cleanS, 1) == char(34) then
+        cleanS := mid(cleanS, 2, size(cleanS) - 2);
+      end;
+    end;
+  end;
+
+  cleanS := ts_norm_str(cleanS);
+  eqPos  := inString(cleanS, "=");
+  if eqPos > 0 then
+    lhsS := left(cleanS, eqPos - 1);
+    rhsS := right(cleanS, size(cleanS) - eqPos);
+    fXY  := expand(expr(lhsS) - expr(rhsS));
+  else
+    fXY := expand(expr(cleanS));
+  end;
+
+  fxEx := simplify(diff(fXY, x));
+  fyEx := simplify(diff(fXY, y));
+
+  if ts_is0(fyEx) == 1 then
+    dydx   := "Undef    (F_y = 0, Vertical Curve)";
+    d2ydx2 := "Undef    (F_y = 0)";
+  else
+    dydx   := simplify(-fxEx / fyEx);
+    d2ydx2 := simplify(diff(dydx, x) + diff(dydx, y) * dydx);
+  end;
+
+  hasPt := 0;
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_LIST then
+      if size(argValues[3]) >= 2 then
+        hasPt := 1;
+        ptX   := ca_parse_val(argValues[3][1]);
+        ptY   := ca_parse_val(argValues[3][2]);
+      end;
+    end;
+  end;
+
+  if hasPt == 1 then
+    if type(dydx) == DOM_STRING then
+      mStr    := dydx;
+      tanStr  := cat("x = ", ca_fmt(ptX));
+      normStr := cat("y = ", ca_fmt(ptY));
+    else
+      fyPt := simplify(subst(fyEx, [x = ptX, y = ptY]));
+      if ts_is0(fyPt) == 1 then
+        mStr    := "Undef    (Vertical Tangent, F_y = 0)";
+        tanStr  := cat("x = ", ca_fmt(ptX));
+        normStr := cat("y = ", ca_fmt(ptY));
+      else
+        mVal    := ca_rat(simplify(subst(dydx, [x = ptX, y = ptY])));
+        mStr    := cat("@V@", ca_fmt(mVal), "    (6-Dec = ", fmt_num(ca_dec6(mVal)), ")");
+        tanExpr := simplify(expand(mVal * (x - ptX) + ptY));
+        tanStr  := cat("y = ", ca_fmt(tanExpr), ui_cstr(tanExpr));
+        if ts_is0(mVal) == 1 then
+          normStr := cat("x = ", ca_fmt(ptX));
+        else
+          normExpr := simplify(expand((-1 / mVal) * (x - ptX) + ptY));
+          normStr  := cat("y = ", ca_fmt(normExpr), ui_cstr(normExpr));
+        end;
+      end;
+    end;
+    fullBan := cat(rawDisp, " at {", ca_flat(ptX), ",", ca_flat(ptY), "}");
+  else
+    mStr    := "@M@Pass {x_0, y_0} as 2nd arg to evaluate slope & tangent!";
+    tanStr  := "";
+    normStr := "";
+    fullBan := rawDisp;
+  end;
+
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "IMPLICIT DIFF"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Relation:", cat("@F@", fullBan), "", "Input"));
+  end;
+  if type(dydx) == DOM_STRING then
+    cardRows := cat(cardRows, ui_row("1. First Derivative @S@dy / dx@S@:", dydx, "@B@@L@@N@@M@Model:  @Q@dy@D@dx@Q@ = -@Q@F_x@D@F_y@Q@", "Implicit dy/dx"));
+    cardRows := cat(cardRows, ui_row("2. Second Derivative @S@d^2y / dx^2@S@:", d2ydx2, "", "Implicit y''"));
+  else
+    cardRows := cat(cardRows, ui_row("1. First Derivative @S@dy / dx@S@:", cat("@F@", ca_fmt(dydx), ui_cstr(dydx)), "@B@@L@@N@@M@Model:  @Q@dy@D@dx@Q@ = -@Q@F_x@D@F_y@Q@", "Implicit dy/dx"));
+    cardRows := cat(cardRows, ui_row("2. Second Derivative @S@d^2y / dx^2@S@:", cat("@F@", ca_fmt(d2ydx2), ui_cstr(d2ydx2)), "@B@@L@@N@@M@Substitutes dy/dx after chain-rule differentiation", "Implicit y''"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#1. PARTIAL DERIVATIVES (F(x, y) = 0)", "", "", "F_x & F_y"));
+  cardRows := cat(cardRows, ui_row("Zeroed Relation @S@F(x, y)@S@:", cat("@F@", ca_fmt(fXY), " = 0"), "", "F(x, y)"));
+  cardRows := cat(cardRows, ui_row("Partials @S@F_x & F_y@S@:", cat("F_x: @F@", ca_fmt(fxEx)), cat("@B@@L@@N@F_y: @F@", ca_fmt(fyEx)), "Partials"));
+
+  cardRows := cat(cardRows, ui_row("#2. TANGENT & NORMAL AT POINT", "", "", "EVALUATION"));
+  if hasPt == 1 then
+    cardRows := cat(cardRows, ui_row(cat("Slope at @S@{", ca_flat(ptX), ", ", ca_flat(ptY), "}@S@:"), mStr, cat("@B@@L@@N@Tangent: @F@", tanStr, "@L@@b@@L@@N@Normal: @F@", normStr), "At {x_0, y_0}"));
+  else
+    cardRows := cat(cardRows, ui_row("Point Evaluation:", mStr, "", "Optional {x,y}"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#3. IMPLICIT DIFF RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Implicit Function Theorem:", "@M@For F(x, y) = 0 -> @Q@dy@D@dx@Q@ = -@Q@F_x@D@F_y@Q@  (F_y ≠ 0)", "@B@@L@@N@@M@Differentiate y-terms via Chain Rule: d/dx[g(y)] = g'(y)·y'", "Core Rules"));
+
+  purge(x); purge(y);
+  approx_mode := 0;
+  return ui_out(cardRows, "IMPLICIT DIFF", "1:MML", "2:PART", "3:TAN", "4:RULE", "ca_fml");
+END;
+
+// SHM & Kinematics Suite (Position s(t), Velocity v(t), Acceleration a(t), Jerk)
+ca_shm_suite() :=
+BEGIN
+  local argValues, fnPack, sExpr, varS, rawDisp, hasT0;
+  local t0Val, t0Str, vExpr, aExpr, jExpr, sAt0;
+  local vAt0, spd0, aAt0, prodVA, motVerd, restT;
+  local restStr, cardRows, fullBan, topBan;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  argValues := args;
+  fnPack    := ca_parse_fn(argValues[2]);
+  sExpr     := fnPack[1];
+  varS      := fnPack[2];
+  rawDisp   := fnPack[3];
+  hasT0     := argValues[3];
+
+  vExpr := simplify(diff(sExpr, x));
+  aExpr := simplify(diff(vExpr, x));
+  jExpr := simplify(diff(aExpr, x));
+  restT := ca_real_roots(numer(comDenom(vExpr)));
+
+  if size(restT) == 0 then
+    restStr := "NONE    (No Real Solutions to v = 0)";
+  else
+    restStr := cat("@V@", ca_fmt(restT));
+  end;
+
+  if hasT0 == 1 then
+    t0Val  := ca_parse_val(argValues[4]);
+    t0Str  := ca_flat(t0Val);
+    sAt0   := ca_rat(simplify(subst(sExpr, x = t0Val)));
+    vAt0   := ca_rat(simplify(subst(vExpr, x = t0Val)));
+    spd0   := ca_rat(simplify(abs(vAt0)));
+    aAt0   := ca_rat(simplify(subst(aExpr, x = t0Val)));
+    prodVA := ca_rat(simplify(vAt0 * aAt0));
+
+    if ts_is0(vAt0) == 1 then
+      motVerd := "Momentarily At Rest    (v = 0)";
+    else
+      if ts_is0(aAt0) == 1 then
+        motVerd := "Constant Velocity    (a = 0)";
+      else
+        if ts_sgn(prodVA) == 1 then
+          motVerd := "VERIFIED Speeding Up    (v & a Same Sign)";
+        else
+          motVerd := "Slowing Down    (v & a Opposite Signs)";
+        end;
+      end;
+    end;
+    fullBan := cat("s(", varS, ")=", rawDisp, ", ", varS, "=", t0Str);
+  else
+    fullBan := cat("s(", varS, ") = ", rawDisp);
+  end;
+
+  topBan := fullBan;
+  if size(topBan) > 38 then topBan := "SHM & KINEMATICS"; end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Motion:", cat("@F@", fullBan), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("1. Velocity @S@v(", varS, ") = s'(", varS, ")@S@:"), cat("@F@", ca_fmtv(vExpr, varS), ui_cstr(vExpr)), "@B@@L@@N@@M@Model:  v(t) = @Q@ds@D@dt@Q@", "Velocity v"));
+  cardRows := cat(cardRows, ui_row(cat("2. Acceleration @S@a(", varS, ") = s''(", varS, ")@S@:"), cat("@F@", ca_fmtv(aExpr, varS), ui_cstr(aExpr)), "@B@@L@@N@@M@Model:  a(t) = @Q@dv@D@dt@Q@ = @Q@d^2s@D@dt^2@Q@", "Accel a"));
+  cardRows := cat(cardRows, ui_row(cat("3. Jerk @S@j(", varS, ") = s@E@(3)@E@(", varS, ")@S@:"), cat("@F@", ca_fmtv(jExpr, varS), ui_cstr(jExpr)), "", "Jerk j"));
+
+  cardRows := cat(cardRows, ui_row("#1. INSTANTANEOUS MOTION", "", "", "AT t = t_0"));
+  if hasT0 == 1 then
+    cardRows := cat(cardRows, ui_row(cat("Position & Velocity @S@at ", varS, " = ", t0Str, "@S@:"), cat("s(", t0Str, "): ", ca_vcard(sAt0), ";;v(", t0Str, "): ", ca_vcard(vAt0)), cat("@B@@L@@N@Speed |v|: ", ca_vcard(spd0), ";;a(", t0Str, "): ", ca_vcard(aAt0)), "Exact Values"));
+    cardRows := cat(cardRows, ui_row("Speeding Up vs Slowing Down:", motVerd, "@B@@L@@N@@M@Speeding up iff v(t)·a(t) > 0  |  Slowing down iff v·a < 0", "Motion State"));
+  else
+    cardRows := cat(cardRows, ui_row("Evaluate at Time t_0:", "@M@Pass (s(t), t_0, 'shm') for exact s, v, |v|, a & speed-up test!", "", "Optional t_0"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#2. REST TIMES & TURNING POINTS", "", "", "v(t) = 0"));
+  cardRows := cat(cardRows, ui_row("Moments At Rest @S@(v = 0)@S@:", restStr, cat("@B@@L@@N@@M@6-Dec Rest Times = ", ui_fmt_brace(ca_dec6(restT))), "v = 0"));
+
+  cardRows := cat(cardRows, ui_row("#3. KINEMATICS & SHM RULES", "", "", "REFERENCE"));
+  cardRows := cat(cardRows, ui_row("Motion Derivatives:", "@M@v(t) = s'(t)  |  Speed = |v(t)|  |  a(t) = v'(t) = s''(t)", "@B@@L@@N@@M@SHM:  d(t) = A·cos(ωt) -> v_max = |Aω|,  a@U@max@U@ = |A|ω^2", "Core Rules"));
+
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "SHM & KINEMATICS", "1:MML", "2:EVAL", "3:REST", "4:RULE", "ca_fml");
+END;
+
+//=============================================================================
+//  6. Sole Master Variadic Entry Point (a1Solve_Calculus), Bench & Shots
+//=============================================================================
+a1Solve_Calculus() :=
+BEGIN
+  local argValues, argCount, firstTag, lastTag, cardRows, rawS1;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y); purge(t);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML CALCULUS", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Limits & L-Hopital ('lim'):", "@F@a1Solve_Calculus('(x^2-9)/(x-3)', 3, 'lim')", "@B@@L@@N@@M@Pass 'inf' or '-inf' for HA -> Left/Right, Continuity & L-Hopital!", "Limits"));
+    cardRows := cat(cardRows, ui_row("2. Derivatives & Curve Sketch:", "@F@a1Solve_Calculus('x^3 - 3*x^2 - 9*x + 5')", "@B@@L@@N@@M@f', f'', f@E@(3)@E@, Critical x, Inc/Dec, Local Max/Min, Concavity & IP!", "Curve Sketch"));
+
+    cardRows := cat(cardRows, ui_row("#1. TANGENT, CURVATURE & DIFF", "", "", "LOCAL ANALYSIS"));
+    cardRows := cat(cardRows, ui_row("3. Tangent, Normal & Curvature:", "@F@a1Solve_Calculus('x^3 - 2*x', 1, 'tan')", "@B@@L@@N@@M@Exact tangent L(x), normal line, inclination θ, κ & radius R!", "Tan & Curv"));
+    cardRows := cat(cardRows, ui_row("4. Differentials dy vs Δy:", "@F@a1Solve_Calculus('sqrt(x)', 9, 0.2, 'diff')", "@B@@L@@N@@M@(f, c, dx, 'diff') -> dy, Δy, L(c+dx), |Δy-dy| & % Error!", "Differentials"));
+
+    cardRows := cat(cardRows, ui_row("#2. INTEGRALS & MVT", "", "", "AREA & FTC"));
+    cardRows := cat(cardRows, ui_row("5. Indefinite Integral ('int'):", "@F@a1Solve_Calculus('3*x^2 + cos(x)', 'int')", "@B@@L@@N@@M@Exact F(x) + C with automatic F'(x) = f(x) verification!", "Antideriv"));
+    cardRows := cat(cardRows, ui_row("6. Definite FTC, Arc & Volume:", "@F@a1Solve_Calculus('x^2', 0, 2, 'int')", "@B@@L@@N@@M@Signed area, f_avg, unsigned ∫|f|, arc length L & X-axis V_x!", "Definite FTC"));
+    cardRows := cat(cardRows, ui_row("7. Mean Value Theorem ('mvt'):", "@F@a1Solve_Calculus('x^3 - x', 0, 2, 'mvt')", "@B@@L@@N@@M@Secant slope, Rolle check & exact interior c ∈ (a, b)!", "MVT / Rolle"));
+
+    cardRows := cat(cardRows, ui_row("#3. IMPLICIT & KINEMATICS", "", "", "APPLICATIONS"));
+    cardRows := cat(cardRows, ui_row("8. Implicit Diff ('imp'):", "@F@a1Solve_Calculus('x^2 + y^2 = 25', {3, 4}, 'imp')", "@B@@L@@N@@M@Exact dy/dx, d^2y/dx^2, F_x, F_y & optional point tangent!", "Implicit"));
+    cardRows := cat(cardRows, ui_row("9. SHM & Kinematics ('shm'):", "@F@a1Solve_Calculus('t^3 - 6*t^2 + 9*t', 2, 'shm')", "@B@@L@@N@@M@v(t), a(t), j(t), rest times & speeding-up test at t_0!", "Kinematics"));
+    return ui_out(cardRows, "CALCULUS SUITE HELP", "1:LIM", "2:DER", "3:INT", "4:MOD", "ca_fml");
+  end;
+
+  firstTag := ca_tag(argValues[2]);
+  lastTag  := ca_tag(argValues[argCount]);
+  rawS1    := cat("", argValues[2]);
+
+  if firstTag == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "CALCULUS SUITE", "1:MML;;2:SEC1;;3:SEC2;;4:SEC3", "ca_fml");
+  end;
+
+  // 1. Explicit Tagged Modes (100% Nested Guards)
+  if lastTag == "lim" then
+    if argCount >= 4 then return ca_limit_suite(argValues[2], argValues[3]); end;
+    return ca_limit_suite(argValues[2], 0);
+  end;
+  if lastTag == "der" then return ca_deriv_suite(argValues[2]); end;
+  if lastTag == "tan" then
+    if argCount >= 4 then return ca_tangent_suite(argValues[2], argValues[3]); end;
+    return ca_tangent_suite(argValues[2], 0);
+  end;
+  if lastTag == "int" then
+    if argCount >= 5 then return ca_integral_suite(argValues[2], 1, argValues[3], argValues[4]); end;
+    return ca_integral_suite(argValues[2], 0);
+  end;
+  if lastTag == "mvt" then
+    if argCount >= 5 then return ca_mvt_suite(argValues[2], argValues[3], argValues[4]); end;
+    return ca_mvt_suite(argValues[2], 0, 1);
+  end;
+  if lastTag == "diff" then
+    if argCount >= 5 then return ca_diff_suite(argValues[2], argValues[3], argValues[4]); end;
+    return ca_diff_suite(argValues[2], 1, 0.1);
+  end;
+  if lastTag == "imp" then
+    if argCount >= 4 then return ca_imp_suite(argValues[2], argValues[3]); end;
+    return ca_imp_suite(argValues[2]);
+  end;
+  if lastTag == "shm" then
+    if argCount >= 4 then return ca_shm_suite(argValues[2], 1, argValues[3]); end;
+    return ca_shm_suite(argValues[2], 0);
+  end;
+
+  // 2. Smart Tag-Free Auto-Dispatcher
+  if argCount == 2 then
+    if inString(rawS1, "=") > 0 then
+      if inString(rawS1, "y") > 0 and inString(rawS1, "x") > 0 then
+        return ca_imp_suite(argValues[2]);
+      end;
+    end;
+    return ca_deriv_suite(argValues[2]);
+  end;
+
+  if argCount == 3 then
+    if type(argValues[3]) == DOM_LIST then
+      return ca_imp_suite(argValues[2], argValues[3]);
+    end;
+    return ca_tangent_suite(argValues[2], argValues[3]);
+  end;
+
+  if argCount == 4 then
+    return ca_integral_suite(argValues[2], 1, argValues[3], argValues[4]);
+  end;
+
+  return ca_deriv_suite(argValues[2]);
+END;
+
+// Native CAS 10-Command Calculus Suite Benchmark Runner - Run ca_bench() in CAS View
+ca_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := a1Solve_Calculus();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("(x^2 - 9)/(x - 3)", 3, "lim");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Lim_0over0  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("x^3 - 3*x^2 - 9*x + 5");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Deriv_Curve ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("x^3 - 2*x", 1, "tan");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Tan_Curv    ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("3*x^2 + cos(x)", "int");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Indef_Int   ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("x^2", 0, 2, "int");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Def_FTC_Vol ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("x^3 - x", 0, 2, "mvt");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_MVT_Secant  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("sqrt(x)", 9, 0.2, "diff");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Diff_Error  ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("x^2 + y^2 = 25", {3, 4}, "imp");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Implicit_Pt ", 0, 0, 0, 0);
+
+  dummyRes := a1Solve_Calculus("t^3 - 6*t^2 + 9*t", 2, "shm");
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_SHM_Kinemat ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Calculus modes
+ca_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_ca_Help");
+  dummyRes := a1Solve_Calculus();
+
+  uishot_set("02_ca_Lim00");
+  dummyRes := a1Solve_Calculus("(x^2 - 9)/(x - 3)", 3, "lim");
+
+  uishot_set("03_ca_Deriv");
+  dummyRes := a1Solve_Calculus("x^3 - 3*x^2 - 9*x + 5");
+
+  uishot_set("04_ca_TanCurv");
+  dummyRes := a1Solve_Calculus("x^3 - 2*x", 1, "tan");
+
+  uishot_set("05_ca_Indef");
+  dummyRes := a1Solve_Calculus("3*x^2 + cos(x)", "int");
+
+  uishot_set("06_ca_DefInt");
+  dummyRes := a1Solve_Calculus("x^2", 0, 2, "int");
+
+  uishot_set("07_ca_MVT");
+  dummyRes := a1Solve_Calculus("x^3 - x", 0, 2, "mvt");
+
+  uishot_set("08_ca_Diff");
+  dummyRes := a1Solve_Calculus("sqrt(x)", 9, 0.2, "diff");
+
+  uishot_set("09_ca_Imp");
+  dummyRes := a1Solve_Calculus("x^2 + y^2 = 25", {3, 4}, "imp");
+
+  uishot_set("10_ca_SHM");
+  dummyRes := a1Solve_Calculus("t^3 - 6*t^2 + 9*t", 2, "shm");
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

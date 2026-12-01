@@ -1,0 +1,1453 @@
+//=============================================================================
+//   HP Prime G2 | r0Ref_Suite.hpppl (v2.0)
+//   Interactive 18-Page 2D Pretty-Print Color Reference Suite (6 Tabs x 3)
+//   100% Generic Academic Reference | Zero Question Numbers | Zero Box Glyphs
+//   Pixel-Drawn Script 'ln' (draw_ln) & Italic Euler 'e' (draw_eu)
+//   Includes suite_shots() -> 6 Stitched 320x720 Tab PNGs in One Shot
+//=============================================================================
+
+rf_shot := 0;
+
+// Forward declarations for local helper subroutines (Manual p. 559)
+draw_frac();
+draw_txt();
+draw_pip();
+draw_exp();
+draw_sub();
+draw_logb();
+draw_ln();
+draw_eu();
+draw_lbl();
+draw_bndt();
+draw_dr_v();
+draw_cmd();
+
+EXPORT r0Ref()
+BEGIN
+  LOCAL running, page, ev, etype, tx, ty;
+  LOCAL key, cx, fx, s_tab, s_sub, s_name;
+  LOCAL c_sec, c_lbl, c_sym, c_fml, c_fm2;
+  LOCAL c_bnd, c_drl, c_neq, c_qsg, c_cm1, c_cm2;
+  LOCAL c_box, c_bg, c_pip;
+
+  // Strict Single-Purpose Semantic Palette
+  c_sec := RGB(100, 210, 255); // Section Headers (Sky Cyan)
+  c_lbl := RGB(215, 225, 240); // Descriptions / Labels (Ice White)
+  c_sym := RGB(130, 142, 165); // Target Symbol (m) & Muted Notes (Slate Grey)
+  c_fml := RGB(170, 210, 0);   // Primary Formulas (#aad200 Chartreuse)
+  c_fm2 := RGB(120, 150, 0);   // Secondary "= <val>" & "<trig> =" (#789600)
+  c_bnd := RGB(255, 195, 60);  // Domain & Range Interval Values (Amber Gold)
+  c_drl := RGB(190, 135, 30);  // Darker Hue for "D:", "R:", and "T:" Labels
+  c_neq := RGB(255, 75, 75);   // Crimson Red for "≠" (Cannot Equal)
+  c_qsg := RGB(95, 215, 195);  // Quadrant Signs, Periods & Properties (Soft Teal)
+  c_cm1 := RGB(185, 145, 255); // Suite Command Row Odd (Bright Lavender)
+  c_cm2 := RGB(140, 100, 210); // Suite Command Row Even (Darker Lavender)
+  c_box := RGB(45, 55, 78);    // 2D Card Border
+  c_bg  := RGB(22, 26, 38);    // 2D Card Fill
+  c_pip := RGB(80, 92, 115);   // Muted Pipe / Column Divider
+
+  DIMGROB_P(G1, 320, 240, RGB(16, 18, 26));
+  DIMGROB_P(G2, 320, 20, RGB(0, 0, 0));
+  IF rf_shot == 1 THEN
+    DIMGROB_P(G3, 320, 720, RGB(16, 18, 26));
+  END;
+
+  page    := 1;
+  running := 1;
+
+  WHILE running == 1 DO
+    RECT_P(G1, 0, 0, 319, 239, RGB(16, 18, 26), RGB(16, 18, 26));
+
+    //=========================================================================
+    //  TAB 1 (ALG) - PAGE 1: Functions, Radicals, Composition & Quadratics
+    //=========================================================================
+    IF page == 1 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(30, 80, 145), RGB(30, 80, 145));
+      TEXTOUT_P("=== [1A/18] FUNCTIONS, RADICALS & QUADRATICS ===", G1, 14, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. DIFFERENCE QUOTIENT, AROC & RADICALS:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• DQ", "(m_sec)", 8, 43);
+      cx := draw_frac("f(x + h) - f(x)", "h", cx, 46, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("AROC", "(m)", cx, 43);
+      draw_frac("f(b) - f(a)", "b - a", cx, 46, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 98, c_pip);
+      LINE_P(G1, 212, 66, 212, 98, c_pip);
+      draw_lbl("• Radical", "(f)", 6, 66);
+      draw_lbl("Bounds", "(a > 0)", 112, 66);
+      draw_lbl("Bounds", "(a < 0)", 218, 66);
+
+      TEXTOUT_P("a√(x - h) + k", G1, 14, 77, 1, c_fml);
+      draw_dr_v("[h,∞)", "[k,∞)", 112, 77);
+      draw_dr_v("[h,∞)", "(-∞,k]", 218, 77);
+
+      LINE_P(G1, 4, 100, 315, 100, RGB(40, 48, 68));
+
+      LINE_P(G1, 106, 103, 106, 135, c_pip);
+      LINE_P(G1, 212, 103, 212, 135, c_pip);
+      draw_lbl("• Composition", "", 6, 103);
+      draw_lbl("Comp Bounds", "", 112, 103);
+      draw_lbl("Mutual Inv", "(f⁻¹)", 218, 103);
+
+      TEXTOUT_P("(f ○ g)(x)", G1, 14, 114, 1, c_fml);
+      draw_dr_v("x∈D(g) , g∈D(f)", "R(f ○ g)", 112, 114);
+      TEXTOUT_P("f(f⁻¹(x)) = x", G1, 218, 114, 1, c_fml);
+
+      TEXTOUT_P("(g ○ f)(x)", G1, 14, 125, 1, c_fm2);
+      TEXTOUT_P("D(f⁻¹) = R, R=D", G1, 218, 125, 1, c_bnd);
+
+      LINE_P(G1, 4, 138, 315, 138, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. QUADRATIC FUNCTIONS f(x) = a(x - h)² + k:", G1, 6, 142, 1, c_sec);
+      RECT_P(G1, 4, 154, 315, 184, c_box, c_bg);
+      cx := draw_lbl("• Vertex", "(h)", 8, 165);
+      cx := draw_frac("-b", "2a", cx, 168, c_fml);
+      cx := TEXTOUT_P(" , k = f(h)", G1, cx, 165, 1, c_fm2);
+      cx := draw_pip(cx, 168, 1);
+      cx := draw_lbl("Roots", "(x)", cx, 165);
+      draw_frac("-b ± √(b² - 4ac)", "2a", cx, 168, c_fml);
+
+      LINE_P(G1, 106, 187, 106, 208, c_pip);
+      LINE_P(G1, 212, 187, 212, 208, c_pip);
+      draw_lbl("• Quad Bounds", "", 6, 188);
+      cx := TEXTOUT_P("D:  ", G1, 14, 199, 1, c_drl);
+      TEXTOUT_P("(-∞,∞)", G1, cx, 199, 1, c_bnd);
+      draw_lbl("Opens Up", "(a > 0)", 112, 188);
+      cx := TEXTOUT_P("R:  ", G1, 112, 199, 1, c_drl);
+      TEXTOUT_P("[k,∞)  (Min k)", G1, cx, 199, 1, c_bnd);
+      draw_lbl("Opens Dn", "(a < 0)", 218, 188);
+      cx := TEXTOUT_P("R:  ", G1, 218, 199, 1, c_drl);
+      TEXTOUT_P("(-∞,k] (Max k)", G1, cx, 199, 1, c_bnd);
+    END;
+
+    //=========================================================================
+    //  TAB 1 (ALG) - PAGE 2: Polynomials & Rational Functions
+    //=========================================================================
+    IF page == 2 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(30, 80, 145), RGB(30, 80, 145));
+      TEXTOUT_P("=== [1B/18] POLYNOMIALS & RATIONAL FUNCTIONS ===", G1, 14, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. POLYNOMIAL ZERO THEOREMS & BOUNDS:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Rational Zero", "(±p/q)", 8, 43);
+      cx := draw_txt("x = ±", cx, 46, c_fml);
+      TEXTOUT_P("p (factors of const a₀)", G1, cx + 2, 37, 1, c_fml);
+      LINE_P(G1, cx, 48, cx + 132, 48, c_fml);
+      fx := TEXTOUT_P("q (factors of lead a", G1, cx + 6, 50, 1, c_fml);
+      fx := TEXTOUT_P("n", G1, fx, 52, 1, c_fml);
+      TEXTOUT_P(")", G1, fx + 1, 50, 1, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 98, c_pip);
+      LINE_P(G1, 212, 66, 212, 98, c_pip);
+      draw_lbl("• Odd Poly", "(n)", 6, 66);
+      draw_lbl("Even Poly", "(n)", 112, 66);
+      cx := TEXTOUT_P("Mult", G1, 218, 66, 1, c_lbl);
+      cx := draw_exp(" (x - r)", "m", cx, 66, c_sym);
+      TEXTOUT_P(":", G1, cx, 66, 1, c_lbl);
+
+      draw_dr_v("(-∞,∞)", "(-∞,∞)", 14, 77);
+      draw_dr_v("(-∞,∞)", "[Ymin,∞)", 112, 77);
+      TEXTOUT_P("Odd m: Crosses", G1, 218, 77, 1, c_qsg);
+      TEXTOUT_P("Even m: Touches", G1, 218, 88, 1, c_qsg);
+
+      LINE_P(G1, 4, 101, 315, 101, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. RATIONAL FUNCTIONS R(x) = p(x) / q(x):", G1, 6, 105, 1, c_sec);
+
+      LINE_P(G1, 106, 117, 106, 149, c_pip);
+      LINE_P(G1, 212, 117, 212, 149, c_pip);
+      draw_lbl("• Ratl Bounds", "", 6, 117);
+      draw_lbl("Hole", "(x = c)", 112, 117);
+      draw_lbl("Vert Asymp", "(VA)", 218, 117);
+
+      cx := TEXTOUT_P("D:  ", G1, 14, 128, 1, c_drl);
+      draw_bndt("{x | q(x)≠0}", cx, 128, c_bnd);
+      TEXTOUT_P("Cancel (x - c)", G1, 112, 128, 1, c_fml);
+      TEXTOUT_P("q_red(x) = 0", G1, 218, 128, 1, c_fml);
+
+      cx := TEXTOUT_P("R:  ", G1, 14, 139, 1, c_drl);
+      draw_bndt("y≠HA, Yhole", cx, 139, c_bnd);
+      TEXTOUT_P("Pt: (c, R_red(c))", G1, 112, 139, 1, c_fm2);
+      TEXTOUT_P("Line: x = c", G1, 218, 139, 1, c_fml);
+
+      RECT_P(G1, 4, 154, 315, 184, c_box, c_bg);
+      cx := draw_lbl("• HA", "(°p<°q)", 6, 165);
+      cx := TEXTOUT_P("y = 0", G1, cx - 4, 165, 1, c_fml);
+      TEXTOUT_P("|", G1, cx + 8, 165, 1, c_pip);
+      cx := draw_lbl("HA", "(°p=°q)", cx + 18, 165);
+      cx := draw_txt("y =", cx - 4, 168, c_fml);
+      draw_sub("a", "n", cx + 2, 159, c_fml);
+      LINE_P(G1, cx, 170, cx + 16, 170, c_fml);
+      draw_sub("b", "m", cx + 2, 172, c_fml);
+      TEXTOUT_P("|", G1, cx + 24, 165, 1, c_pip);
+      cx := draw_lbl("OA", "", cx + 34, 165);
+      TEXTOUT_P("y = Q(x)", G1, cx - 5, 165, 1, c_fml);
+
+      LINE_P(G1, 106, 187, 106, 208, c_pip);
+      LINE_P(G1, 212, 187, 212, 208, c_pip);
+      draw_lbl("• Turns", "(Max)", 6, 188);
+      cx := TEXTOUT_P("n - 1 ", G1, 14, 199, 1, c_fml);
+      TEXTOUT_P("Extrema", G1, cx, 199, 1, c_sym);
+      draw_lbl("Descartes", "(±)", 112, 188);
+      TEXTOUT_P("V(P(x)) - 2k", G1, 112, 199, 1, c_fml);
+      draw_lbl("Cross HA", "", 218, 188);
+      TEXTOUT_P("R_red(x) = HA", G1, 218, 199, 1, c_fml);
+    END;
+
+    //=========================================================================
+    //  TAB 1 (ALG) - PAGE 3: Linear Equations, Slopes & Parallel/Perp
+    //=========================================================================
+    IF page == 3 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(30, 80, 145), RGB(30, 80, 145));
+      TEXTOUT_P("=== [1C/18] LINEAR EQUATIONS & SLOPES ===", G1, 28, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. SLOPE, PARALLEL & PERPENDICULAR:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Slope", "(m)", 8, 43);
+      cx := draw_frac("y₂ - y₁", "x₂ - x₁", cx, 46, c_fml);
+      cx := draw_txt("= tan(θ)", cx, 46, c_fm2);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("Perp", "(m_⊥)", cx, 43);
+      draw_frac("-1", "m", cx, 46, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 98, c_pip);
+      LINE_P(G1, 212, 66, 212, 98, c_pip);
+      draw_lbl("• Slope-Int", "(y)", 6, 66);
+      draw_lbl("Point-Slope", "(y)", 112, 66);
+      draw_lbl("Standard", "(Ax)", 218, 66);
+
+      TEXTOUT_P("y = mx + b", G1, 14, 77, 1, c_fml);
+      TEXTOUT_P("y - y₁ = m(x - x₁)", G1, 112, 77, 1, c_fml);
+      TEXTOUT_P("Ax + By = C", G1, 218, 77, 1, c_fml);
+
+      TEXTOUT_P("Y:(0,b)    X:(-b/m,0)", G1, 8, 88, 1, c_qsg);
+      TEXTOUT_P("= m(x - x₁) + y₁", G1, 112, 88, 1, c_fm2);
+      TEXTOUT_P("m = -A/B, b = C/B", G1, 218, 88, 1, c_fm2);
+
+      LINE_P(G1, 4, 101, 315, 101, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. LINE BOUNDS & RELATIONS:", G1, 6, 105, 1, c_sec);
+
+      LINE_P(G1, 106, 117, 106, 149, c_pip);
+      LINE_P(G1, 212, 117, 212, 149, c_pip);
+      cx := TEXTOUT_P("• Slanted ", G1, 6, 117, 1, c_lbl);
+      draw_bndt("(m≠0):", cx, 117, c_sym);
+      draw_lbl("Horiz", "(y = b)", 112, 117);
+      draw_lbl("Vert", "(x = a)", 218, 117);
+
+      draw_dr_v("(-∞,∞)", "(-∞,∞)", 14, 128);
+      draw_dr_v("(-∞,∞)", "{b}  [m = 0]", 112, 128);
+      draw_dr_v("{a}", "(-∞,∞) [Undef]", 218, 128);
+
+      LINE_P(G1, 4, 152, 315, 152, RGB(40, 48, 68));
+
+      LINE_P(G1, 106, 155, 106, 187, c_pip);
+      LINE_P(G1, 212, 155, 212, 187, c_pip);
+      draw_lbl("• Parallel", "(||)", 6, 155);
+      draw_lbl("Perp", "(⊥)", 112, 155);
+      draw_lbl("Inverse", "(f⁻¹)", 218, 155);
+
+      cx := draw_sub("m", "1", 14, 166, c_fml);
+      cx := TEXTOUT_P(" = ", G1, cx, 166, 1, c_fml);
+      draw_sub("m", "2", cx, 166, c_fml);
+
+      cx := draw_sub("m", "1", 112, 166, c_fml);
+      cx := draw_sub("m", "2", cx + 1, 166, c_fml);
+      TEXTOUT_P(" = -1", G1, cx, 166, 1, c_fml);
+
+      TEXTOUT_P("f⁻¹(x) = (x - b)/m", G1, 218, 166, 1, c_fml);
+
+      TEXTOUT_P("Same Slope", G1, 14, 177, 1, c_qsg);
+      TEXTOUT_P("Neg Reciprocal", G1, 112, 177, 1, c_qsg);
+      TEXTOUT_P("Slope m⁻¹ = 1/m", G1, 218, 177, 1, c_fm2);
+
+      LINE_P(G1, 4, 190, 315, 190, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 196);
+      TEXTOUT_P("a1Solve_Line('Ax + By = C')", G1, cx, 196, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 2 (EXP) - PAGE 4: Circles, Distance, Midpoint & Symmetry
+    //=========================================================================
+    IF page == 4 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(25, 105, 75), RGB(25, 105, 75));
+      TEXTOUT_P("=== [2A/18] CIRCLES, DISTANCE & SYMMETRY ===", G1, 24, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. DISTANCE, MIDPOINT & 2-VAR SYMMETRY:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Midpt", "(M)", 8, 43);
+      cx := draw_txt("(", cx, 46, c_fml);
+      cx := draw_frac("x₁ + x₂", "2", cx, 46, c_fml);
+      cx := draw_txt(",", cx, 46, c_fml);
+      cx := draw_frac("y₁ + y₂", "2", cx, 46, c_fml);
+      cx := draw_txt(")", cx, 46, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("Dist", "(d)", cx, 43);
+      TEXTOUT_P("√(Δx² + Δy²)", G1, cx, 43, 1, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 98, c_pip);
+      LINE_P(G1, 212, 66, 212, 98, c_pip);
+      draw_lbl("• X-Axis", "(Sym)", 6, 66);
+      draw_lbl("Y-Axis", "(Sym)", 112, 66);
+      draw_lbl("Origin", "(Sym)", 218, 66);
+
+      TEXTOUT_P("y ⇒ -y", G1, 14, 77, 1, c_qsg);
+      TEXTOUT_P("x ⇒ -x", G1, 112, 77, 1, c_qsg);
+      TEXTOUT_P("(x,y) ⇒ (-x,-y)", G1, 218, 77, 1, c_qsg);
+
+      TEXTOUT_P("Pt: (x, -y)", G1, 14, 88, 1, c_fml);
+      TEXTOUT_P("Pt: (-x, y)", G1, 112, 88, 1, c_fml);
+      TEXTOUT_P("Pt: (-x, -y)", G1, 218, 88, 1, c_fml);
+
+      LINE_P(G1, 4, 101, 315, 101, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. CIRCLES (COMPLETING THE SQUARE):", G1, 6, 105, 1, c_sec);
+      RECT_P(G1, 4, 117, 315, 147, c_box, c_bg);
+      cx := draw_lbl("• Center", "(h)", 8, 128);
+      cx := draw_frac("-a", "2", cx, 131, c_fml);
+      cx := draw_lbl(",", "(k)", cx, 128);
+      cx := draw_frac("-b", "2", cx, 131, c_fml);
+      cx := draw_pip(cx, 131, 1);
+      cx := draw_lbl("Radius", "(r)", cx, 128);
+      TEXTOUT_P("√(h² + k² - c)", G1, cx, 128, 1, c_fml);
+
+      LINE_P(G1, 106, 151, 106, 183, c_pip);
+      LINE_P(G1, 212, 151, 212, 183, c_pip);
+      draw_lbl("• Equations", "", 6, 151);
+      draw_lbl("Bounds", "(h, k)", 112, 151);
+      draw_lbl("Intercepts", "", 218, 151);
+
+      TEXTOUT_P("(x-h)²+(y-k)²=r²", G1, 14, 162, 1, c_fml);
+      draw_dr_v("[h - r,h + r]", "[k - r,k + r]", 112, 162);
+      cx := TEXTOUT_P("X: ", G1, 218, 162, 1, c_lbl);
+      TEXTOUT_P("h ± √(r² - k²)", G1, cx, 162, 1, c_fml);
+
+      TEXTOUT_P("x²+y²+ax+by+c=0", G1, 14, 173, 1, c_fm2);
+      cx := TEXTOUT_P("Y: ", G1, 218, 173, 1, c_lbl);
+      TEXTOUT_P("k ± √(r² - h²)", G1, cx, 173, 1, c_fml);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Line('x^2+y^2+a*x+b*y+c=0')", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 2 (EXP) - PAGE 5: Exponential & Logarithm Bounds and Laws
+    //=========================================================================
+    IF page == 5 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(25, 105, 75), RGB(25, 105, 75));
+      TEXTOUT_P("=== [2B/18] EXP & LOG BOUNDS + LOG LAWS ===", G1, 22, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. EXPONENTIAL & LOGARITHMIC BOUNDS:", G1, 6, 21, 1, c_sec);
+
+      LINE_P(G1, 106, 33, 106, 65, c_pip);
+      LINE_P(G1, 212, 33, 212, 65, c_pip);
+      draw_lbl("• Exp", "(C > 0)", 6, 33);
+      draw_lbl("Exp Bounds", "", 112, 33);
+      draw_lbl("Log Bounds", "", 218, 33);
+
+      cx := draw_exp("C a", "x - h", 14, 45, c_fml);
+      TEXTOUT_P(" + k", G1, cx, 45, 1, c_fml);
+      draw_dr_v("(-∞,∞)", "(k,∞)", 112, 44);
+      draw_dr_v("(h,∞)", "(-∞,∞) VA:x=h", 218, 44);
+
+      TEXTOUT_P("HA: y = k", G1, 14, 55, 1, c_bnd);
+
+      LINE_P(G1, 4, 68, 315, 68, RGB(40, 48, 68));
+
+      LINE_P(G1, 106, 71, 106, 103, c_pip);
+      LINE_P(G1, 212, 71, 212, 103, c_pip);
+      cx := TEXTOUT_P("• Parent ", G1, 6, 71, 1, c_lbl);
+      cx := draw_exp("(a", "x", cx, 71, c_sym);
+      TEXTOUT_P("):", G1, cx, 71, 1, c_lbl);
+
+      draw_lbl("Parent", "(log)", 112, 71);
+      draw_lbl("Inverse", "(IDs)", 218, 71);
+
+      draw_dr_v("(-∞,∞)", "(0,∞) HA:y=0", 14, 82);
+      draw_dr_v("(0,∞)", "(-∞,∞) VA:x=0", 112, 82);
+      cx := TEXTOUT_P("y = ", G1, 218, 82, 1, c_fml);
+      draw_logb("a", "(M)", cx, 82, c_fml);
+      cx := draw_exp("a", "y", 218, 93, c_fm2);
+      TEXTOUT_P(" = M", G1, cx, 93, 1, c_fm2);
+
+      LINE_P(G1, 4, 106, 315, 106, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. LOGARITHM LAWS & CHANGE OF BASE:", G1, 6, 110, 1, c_sec);
+      RECT_P(G1, 4, 122, 315, 152, c_box, c_bg);
+      cx := TEXTOUT_P("• CoB:  ", G1, 8, 133, 1, c_lbl);
+      cx := draw_logb("a", "(M) =", cx, 133, c_fml);
+      draw_ln("(M)", cx + 6, 127, c_fml);
+      LINE_P(G1, cx + 4, 138, cx + 38, 138, c_fml);
+      draw_ln("(a)", cx + 7, 140, c_fml);
+      cx := draw_txt("=", cx + 42, 136, c_fm2);
+      cx := draw_frac("log(M)", "log(a)", cx, 136, c_fm2);
+      cx := draw_pip(cx, 136, 1);
+      cx := draw_exp("a", "x", cx, 133, c_lbl);
+      cx := draw_lbl("=b", "(x)", cx, 133);
+      draw_ln("(b)", cx + 2, 127, c_fml);
+      LINE_P(G1, cx, 138, cx + 30, 138, c_fml);
+      draw_ln("(a)", cx + 2, 140, c_fml);
+
+      LINE_P(G1, 106, 156, 106, 206, c_pip);
+      LINE_P(G1, 212, 156, 212, 206, c_pip);
+      draw_lbl("• Product", "", 6, 156);
+      draw_lbl("Quotient", "", 112, 156);
+      cx := TEXTOUT_P("Power ", G1, 218, 156, 1, c_lbl);
+      cx := draw_exp("(M", "r", cx, 156, c_sym);
+      TEXTOUT_P("):", G1, cx, 156, 1, c_lbl);
+
+      draw_logb("a", "(M N)", 14, 167, c_fml);
+      draw_logb("a", "(M / N)", 112, 167, c_fml);
+      cx := draw_logb("a", "(", 218, 167, c_fml);
+      cx := draw_exp("M", "r", cx, 167, c_fml);
+      TEXTOUT_P(")", G1, cx, 167, 1, c_fml);
+
+      TEXTOUT_P("= logM + logN", G1, 24, 178, 1, c_fm2);
+      TEXTOUT_P("= logM - logN", G1, 128, 178, 1, c_fm2);
+      cx := TEXTOUT_P("= r ", G1, 234, 178, 1, c_fm2);
+      draw_logb("a", "(M)", cx, 178, c_fm2);
+
+      cx := draw_ln("[", 14, 193, c_fml);
+      cx := draw_eu("", cx, 193, c_fml);
+      TEXTOUT_P("(x + a)]", G1, cx, 193, 1, c_fml);
+      cx := TEXTOUT_P("= 1 + ", G1, 112, 193, 1, c_fml);
+      draw_ln("(x + a)", cx, 193, c_fml);
+      cx := draw_logb("a", "(", 218, 193, c_fml);
+      cx := draw_exp("a", "r", cx, 193, c_fml);
+      TEXTOUT_P(") = r", G1, cx, 193, 1, c_fml);
+    END;
+
+    //=========================================================================
+    //  TAB 2 (EXP) - PAGE 6: Finance, Growth/Decay, Cooling & Logistic
+    //=========================================================================
+    IF page == 6 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(25, 105, 75), RGB(25, 105, 75));
+      TEXTOUT_P("=== [2C/18] FINANCE, GROWTH & LOGISTIC ===", G1, 26, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. COMPOUND, CONTINUOUS & PRESENT VALUE:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Present Val", "(A)", 8, 43);
+      cx := draw_frac("P", "(1 + r)ⁿ", cx, 46, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("Time", "(t)", cx, 43);
+      draw_ln("(A / P)", cx + 2, 37, c_fml);
+      LINE_P(G1, cx, 48, cx + 44, 48, c_fml);
+      TEXTOUT_P("r", G1, cx + 20, 50, 1, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 98, c_pip);
+      LINE_P(G1, 212, 66, 212, 98, c_pip);
+      draw_lbl("• Compound", "(A)", 6, 66);
+      draw_lbl("Cont Int", "(A)", 112, 66);
+      draw_lbl("Fin Bounds", "", 218, 66);
+
+      draw_exp("P(1 + r/n)", "nt", 14, 77, c_fml);
+      cx := TEXTOUT_P("P ", G1, 112, 77, 1, c_fml);
+      draw_eu("rt", cx, 77, c_fml);
+      draw_dr_v("[0,∞)", "[P,∞) PV:(0,P]", 218, 77);
+
+      TEXTOUT_P("APY: (1+r/n)ⁿ - 1", G1, 14, 88, 1, c_fml);
+      cx := TEXTOUT_P("APY: ", G1, 112, 88, 1, c_fml);
+      cx := draw_eu("r", cx, 88, c_fml);
+      TEXTOUT_P(" - 1", G1, cx, 88, 1, c_fml);
+
+      LINE_P(G1, 4, 101, 315, 101, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. GROWTH, COOLING & LOGISTIC MODELS:", G1, 6, 105, 1, c_sec);
+      RECT_P(G1, 4, 117, 315, 147, c_box, c_bg);
+      cx := draw_lbl("• Logistic", "(P)", 8, 128);
+      TEXTOUT_P("c  (Carrying Cap)", G1, cx + 4, 122, 1, c_fml);
+      LINE_P(G1, cx, 133, cx + 98, 133, c_fml);
+      fx := TEXTOUT_P("1 + a ", G1, cx + 22, 135, 1, c_fml);
+      draw_eu("-bt", fx, 135, c_fml);
+
+      cx := draw_pip(cx + 102, 131, 1);
+      cx := draw_lbl("Init", "(P₀)", cx, 128);
+      draw_frac("c", "1 + a", cx, 131, c_fml);
+
+      LINE_P(G1, 106, 151, 106, 183, c_pip);
+      LINE_P(G1, 212, 151, 212, 183, c_pip);
+      draw_lbl("• Growth", "(A)", 6, 151);
+      draw_lbl("Cooling", "(u)", 112, 151);
+      draw_lbl("Logi Bounds", "", 218, 151);
+
+      cx := TEXTOUT_P("A₀ ", G1, 14, 162, 1, c_fml);
+      draw_eu("kt", cx, 162, c_fml);
+      cx := TEXTOUT_P("T + (u₀ - T)", G1, 112, 162, 1, c_fml);
+      draw_eu("kt", cx + 1, 162, c_fml);
+      draw_dr_v("(-∞,∞) [0,∞)", "(0,c)  [P₀,c)", 218, 162);
+
+      cx := TEXTOUT_P("D:", G1, 8, 173, 1, c_drl);
+      cx := TEXTOUT_P("[0,∞)    ", G1, cx, 173, 1, c_bnd);
+      cx := TEXTOUT_P("R:", G1, cx, 173, 1, c_drl);
+      TEXTOUT_P("[A₀,∞)", G1, cx, 173, 1, c_bnd);
+
+      cx := TEXTOUT_P("D:", G1, 112, 173, 1, c_drl);
+      cx := TEXTOUT_P("[0,∞)    ", G1, cx, 173, 1, c_bnd);
+      cx := TEXTOUT_P("R:", G1, cx, 173, 1, c_drl);
+      TEXTOUT_P("(T,u₀]", G1, cx, 173, 1, c_bnd);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("b1Build_Data('fin', P, r, t, [n])", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 3 (TRG) - PAGE 7: Six Trig Functions, Domain, Range & Period
+    //=========================================================================
+    IF page == 7 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(85, 35, 125), RGB(85, 35, 125));
+      TEXTOUT_P("=== [3A/18] SIX TRIG FUNCTIONS (DOM & RNG) ===", G1, 16, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. RATIOS, ALIGNED DOMAIN, RANGE & PERIOD:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• sin", "(θ)", 8, 43);
+      cx := draw_frac("y", "r", cx, 46, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("cos", "(θ)", cx, 43);
+      cx := draw_frac("x", "r", cx, 46, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("tan", "(θ)", cx, 43);
+      draw_frac("sin θ", "cos θ", cx, 46, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 109, c_pip);
+      LINE_P(G1, 212, 66, 212, 109, c_pip);
+      draw_lbl("• sin / cos", "", 6, 66);
+      draw_lbl("tan / cot", "", 112, 66);
+      draw_lbl("csc / sec", "", 218, 66);
+
+      draw_dr_v("(-∞,∞)", "[-1,1]", 14, 77);
+      cx := TEXTOUT_P("T:  ", G1, 14, 99, 1, c_drl);
+      TEXTOUT_P("2π", G1, cx, 99, 1, c_qsg);
+
+      cx := TEXTOUT_P("D_tan: ", G1, 112, 77, 1, c_drl);
+      draw_bndt("x≠π/2+kπ", cx, 77, c_bnd);
+      cx := TEXTOUT_P("D_cot: ", G1, 112, 88, 1, c_drl);
+      draw_bndt("x≠kπ", cx, 88, c_bnd);
+      cx := TEXTOUT_P("R: ", G1, 112, 99, 1, c_drl);
+      cx := TEXTOUT_P("(-∞,∞)  ", G1, cx, 99, 1, c_bnd);
+      cx := TEXTOUT_P("T: ", G1, cx, 99, 1, c_drl);
+      TEXTOUT_P("π", G1, cx, 99, 1, c_qsg);
+
+      cx := TEXTOUT_P("D_csc: ", G1, 218, 77, 1, c_drl);
+      draw_bndt("x≠kπ", cx, 77, c_bnd);
+      cx := TEXTOUT_P("D_sec: ", G1, 218, 88, 1, c_drl);
+      draw_bndt("x≠π/2+kπ", cx, 88, c_bnd);
+      cx := TEXTOUT_P("R: ", G1, 218, 99, 1, c_drl);
+      TEXTOUT_P("(-∞,-1]U[1,∞)", G1, cx, 99, 1, c_bnd);
+
+      LINE_P(G1, 4, 113, 315, 113, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. PARITY, ASTC SIGNS & REFERENCE ANGLES:", G1, 6, 117, 1, c_sec);
+
+      LINE_P(G1, 106, 129, 106, 183, c_pip);
+      LINE_P(G1, 212, 129, 212, 183, c_pip);
+      draw_lbl("• Parity", "", 6, 129);
+      draw_lbl("Quad Signs", "", 112, 129);
+      draw_lbl("Ref Angle", "(θ_r)", 218, 129);
+
+      TEXTOUT_P("EVEN (Y-Axis):", G1, 14, 140, 1, c_qsg);
+      TEXTOUT_P("Q1: All 6 (+)", G1, 112, 140, 1, c_qsg);
+      cx := TEXTOUT_P("Q1: ", G1, 218, 140, 1, c_qsg);
+      TEXTOUT_P("θ_r = θ", G1, cx, 140, 1, c_fml);
+
+      TEXTOUT_P("cos(-θ) = cos θ", G1, 14, 151, 1, c_fml);
+      TEXTOUT_P("Q2: sin, csc (+)", G1, 112, 151, 1, c_qsg);
+      cx := TEXTOUT_P("Q2: ", G1, 218, 151, 1, c_qsg);
+      TEXTOUT_P("θ_r = π - θ", G1, cx, 151, 1, c_fml);
+
+      TEXTOUT_P("ODD (Origin):", G1, 14, 162, 1, c_qsg);
+      TEXTOUT_P("Q3: tan, cot (+)", G1, 112, 162, 1, c_qsg);
+      cx := TEXTOUT_P("Q3: ", G1, 218, 162, 1, c_qsg);
+      TEXTOUT_P("θ_r = θ - π", G1, cx, 162, 1, c_fml);
+
+      TEXTOUT_P("sin,tan,csc,cot", G1, 14, 173, 1, c_fml);
+      TEXTOUT_P("Q4: cos, sec (+)", G1, 112, 173, 1, c_qsg);
+      cx := TEXTOUT_P("Q4: ", G1, 218, 173, 1, c_qsg);
+      TEXTOUT_P("θ_r = 2π - θ", G1, cx, 173, 1, c_fml);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Trig('sin', -3/5, 3)", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 3 (TRG) - PAGE 8: Sinusoidal Waves & Piecewise Trig Graphs
+    //=========================================================================
+    IF page == 8 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(85, 35, 125), RGB(85, 35, 125));
+      TEXTOUT_P("=== [3B/18] SINUSOIDAL WAVES & PIECEWISE ===", G1, 18, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. SINUSOIDAL WAVE PROPERTIES:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Amp", "(|A|)", 8, 43);
+      cx := TEXTOUT_P("|A|", G1, cx, 43, 1, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("Period", "(T)", cx, 43);
+      cx := draw_frac("2π", "ω", cx, 46, c_fml);
+      cx := draw_pip(cx, 46, 1);
+      cx := draw_lbl("Phase", "(h)", cx, 43);
+      draw_frac("φ", "ω", cx, 46, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 98, c_pip);
+      LINE_P(G1, 212, 66, 212, 98, c_pip);
+      draw_lbl("• Wave Form", "", 6, 66);
+      draw_lbl("sin/cos Bnd", "", 112, 66);
+      draw_lbl("sec/csc Bnd", "", 218, 66);
+
+      TEXTOUT_P("A sin(ωx - φ) + B", G1, 14, 77, 1, c_fml);
+      draw_dr_v("(-∞,∞)", "[B - |A|,B + |A|]", 112, 77);
+      cx := TEXTOUT_P("D:  ", G1, 218, 77, 1, c_drl);
+      draw_bndt("x≠VAs", cx, 77, c_bnd);
+
+      TEXTOUT_P("= A sin(ω(x-h))+B", G1, 14, 88, 1, c_fm2);
+      cx := TEXTOUT_P("R:  ", G1, 218, 88, 1, c_drl);
+      TEXTOUT_P("≤B-|A|, ≥B+|A|", G1, cx, 88, 1, c_bnd);
+
+      LINE_P(G1, 4, 101, 315, 101, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. 5-POINT CYCLE & PIECEWISE TRIG GRAPHS:", G1, 6, 105, 1, c_sec);
+
+      LINE_P(G1, 106, 117, 106, 181, c_pip);
+      LINE_P(G1, 212, 117, 212, 181, c_pip);
+      draw_lbl("• 5-Pt Cycle", "", 6, 117);
+      draw_lbl("2-Piecewise", "", 112, 117);
+      draw_lbl("3-Piecewise", "", 218, 117);
+
+      cx := TEXTOUT_P("1st X: ", G1, 10, 128, 1, c_qsg);
+      TEXTOUT_P("x₁ = φ/ω", G1, cx, 128, 1, c_fml);
+      TEXTOUT_P("-sin x  [0,5π/4)", G1, 112, 128, 1, c_fml);
+      TEXTOUT_P("sec x  [0,π/2)", G1, 218, 128, 1, c_fml);
+
+      cx := TEXTOUT_P("Step : ", G1, 10, 139, 1, c_qsg);
+      TEXTOUT_P("dx = T/4", G1, cx, 139, 1, c_fml);
+      TEXTOUT_P("-cos x  [5π/4,2π]", G1, 112, 139, 1, c_fm2);
+      TEXTOUT_P("0 at π/2 | tan(π/2,π]", G1, 218, 139, 1, c_fm2);
+
+      cx := TEXTOUT_P("5 X's: ", G1, 10, 152, 1, c_qsg);
+      TEXTOUT_P("x₁ + k dx", G1, cx, 152, 1, c_fml);
+      draw_dr_v("[0,2π]", "[-1,1]", 112, 152);
+      draw_dr_v("[0,π]", "(-∞,0] U [1,∞)", 218, 152);
+
+      TEXTOUT_P("(for k = 0,1,2,3,4)", G1, 10, 163, 1, c_sym);
+
+      LINE_P(G1, 4, 186, 315, 186, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("b1Build_Trig('2*sin(3*x - pi)')", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 3 (TRG) - PAGE 9: 2D Trig Identities & Oblique Triangles
+    //=========================================================================
+    IF page == 9 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(85, 35, 125), RGB(85, 35, 125));
+      TEXTOUT_P("=== [3C/18] 2D TRIG IDENTITIES & TRIANGLES ===", G1, 14, 3, 1, RGB(255, 230, 100));
+
+      RECT_P(G1, 4, 21, 315, 51, c_box, c_bg);
+      cx := draw_lbl("• Pythag", "", 8, 24);
+      TEXTOUT_P("sin²θ+cos²θ = 1  |  sec²θ-tan²θ = 1  |  csc²-cot² = 1", G1, cx, 24, 1, c_fml);
+      cx := draw_lbl("• Rewrite", "", 8, 37);
+      TEXTOUT_P("cot θ sec θ = (cos θ / sin θ)(1 / cos θ) = 1 / sin θ", G1, cx, 37, 1, c_fml);
+
+      RECT_P(G1, 4, 54, 315, 84, c_box, c_bg);
+      cx := draw_lbl("• Sum Cot", "cot(α+β)", 8, 65);
+      cx := draw_frac("cos(α + β)", "sin(α + β)", cx, 68, c_fml);
+      cx := draw_txt("=", cx, 68, c_fm2);
+      draw_frac("cot α cot β - 1", "cot β + cot α", cx, 68, c_fml);
+
+      RECT_P(G1, 4, 87, 315, 117, c_box, c_bg);
+      cx := draw_lbl("• Half-Ang", "cot²(w/2)", 8, 98);
+      cx := draw_frac("1 + cos w", "1 - cos w", cx, 101, c_fml);
+      cx := draw_txt("=", cx, 101, c_fm2);
+      cx := draw_frac("1 + 1/sec w", "1 - 1/sec w", cx, 101, c_fml);
+      cx := draw_txt("=", cx, 101, c_fm2);
+      draw_frac("sec w + 1", "sec w - 1", cx, 101, c_fml);
+
+      RECT_P(G1, 4, 120, 315, 150, c_box, c_bg);
+      cx := draw_lbl("• Sum->Prod", "", 8, 131);
+      cx := draw_txt("sin α + sin β = 2 sin(", cx, 134, c_fml);
+      cx := draw_frac("α + β", "2", cx, 134, c_fml);
+      cx := draw_txt(") cos(", cx, 134, c_fml);
+      cx := draw_frac("α - β", "2", cx, 134, c_fml);
+      draw_txt(")", cx, 134, c_fml);
+
+      RECT_P(G1, 4, 153, 315, 183, c_box, c_bg);
+      cx := draw_lbl("• Law Sines", "", 8, 164);
+      cx := draw_frac("sin A", "a", cx, 167, c_fml);
+      cx := draw_txt("=", cx, 167, c_fm2);
+      cx := draw_frac("sin B", "b", cx, 167, c_fml);
+      cx := draw_pip(cx, 167, 1);
+      cx := draw_lbl("Heron", "", cx, 164);
+      TEXTOUT_P("√(s(s-a)(s-b)(s-c))", G1, cx, 164, 1, c_fml);
+
+      RECT_P(G1, 4, 186, 315, 209, c_box, c_bg);
+      cx := draw_lbl("• Arc", "(s)", 8, 193);
+      cx := TEXTOUT_P("rθ", G1, cx, 193, 1, c_fml);
+      cx := draw_pip(cx, 193, 0);
+      cx := draw_lbl("Area", "(A)", cx, 193);
+      cx := TEXTOUT_P("½ab sinC", G1, cx, 193, 1, c_fml);
+      cx := draw_pip(cx, 193, 0);
+      TEXTOUT_P("c² = a²+b²-2ab cosC", G1, cx, 193, 1, c_fml);
+    END;
+
+    //=========================================================================
+    //  TAB 4 (ARC) - PAGE 10: Inverse Trig Branches, Domain, Range & Models
+    //=========================================================================
+    IF page == 10 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(140, 75, 20), RGB(140, 75, 20));
+      TEXTOUT_P("=== [4A/18] INVERSE TRIG (ARCS) DOM & RNG ===", G1, 18, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. PRINCIPAL INVERSE BRANCHES:", G1, 6, 21, 1, c_sec);
+
+      LINE_P(G1, 106, 33, 106, 76, c_pip);
+      LINE_P(G1, 212, 33, 212, 76, c_pip);
+      draw_lbl("• sin⁻¹", "(x)", 6, 33);
+      draw_lbl("cos⁻¹", "(x)", 112, 33);
+      draw_lbl("tan⁻¹", "(x)", 218, 33);
+
+      draw_dr_v("[-1,1]", "[-π/2,π/2]", 14, 44);
+      draw_dr_v("[-1,1]", "[0,π]", 112, 44);
+      draw_dr_v("(-∞,∞)", "(-π/2,π/2)", 218, 44);
+
+      TEXTOUT_P("Q1 & Q4 (Odd)", G1, 14, 66, 1, c_qsg);
+      TEXTOUT_P("Q1 & Q2 (π-acos)", G1, 112, 66, 1, c_qsg);
+      TEXTOUT_P("HAs: y = ±π/2", G1, 218, 66, 1, c_bnd);
+
+      LINE_P(G1, 4, 79, 315, 79, RGB(40, 48, 68));
+
+      LINE_P(G1, 106, 82, 106, 125, c_pip);
+      LINE_P(G1, 212, 82, 212, 125, c_pip);
+      draw_lbl("• cot⁻¹", "(x)", 6, 82);
+      draw_lbl("sec⁻¹", "(x)", 112, 82);
+      draw_lbl("csc⁻¹", "(x)", 218, 82);
+
+      draw_dr_v("(-∞,∞)", "(0,π)", 14, 93);
+      cx := TEXTOUT_P("D:  ", G1, 112, 93, 1, c_drl);
+      TEXTOUT_P("(-∞,-1]U[1,∞)", G1, cx, 93, 1, c_bnd);
+      cx := TEXTOUT_P("R:  ", G1, 112, 104, 1, c_drl);
+      draw_bndt("[0,π], y≠π/2", cx, 104, c_bnd);
+
+      cx := TEXTOUT_P("D:  ", G1, 218, 93, 1, c_drl);
+      TEXTOUT_P("(-∞,-1]U[1,∞)", G1, cx, 93, 1, c_bnd);
+      cx := TEXTOUT_P("R:  ", G1, 218, 104, 1, c_drl);
+      draw_bndt("[-π/2,π/2]≠0", cx, 104, c_bnd);
+
+      TEXTOUT_P("HAs: y = 0, π", G1, 14, 115, 1, c_bnd);
+      cx := TEXTOUT_P("HA: y=π/2 ", G1, 112, 115, 1, c_bnd);
+      TEXTOUT_P("acos(1/x)", G1, cx, 115, 1, c_fml);
+      cx := TEXTOUT_P("HA: y=0 ", G1, 218, 115, 1, c_bnd);
+      TEXTOUT_P("asin(1/x)", G1, cx, 115, 1, c_fml);
+
+      LINE_P(G1, 4, 128, 315, 128, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. TRANSFORMED ARC MODELS A arc(ω(x - h)) + B:", G1, 6, 132, 1, c_sec);
+      RECT_P(G1, 4, 144, 315, 174, c_box, c_bg);
+      cx := draw_lbl("• asin/acos", "(D)", 8, 155);
+      cx := draw_txt("[h -", cx, 158, c_bnd);
+      cx := draw_frac("1", "|ω|", cx, 158, c_bnd);
+      cx := draw_txt(", h +", cx, 158, c_bnd);
+      cx := draw_frac("1", "|ω|", cx, 158, c_bnd);
+      cx := draw_txt("]", cx, 158, c_bnd);
+      cx := draw_pip(cx - 8, 158, 1);
+      cx := TEXTOUT_P("R_asin: ", G1, cx - 8, 155, 1, c_drl);
+      TEXTOUT_P("[B±|A|π/2]", G1, cx, 155, 1, c_bnd);
+
+      LINE_P(G1, 150, 177, 150, 208, c_pip);
+      cx := TEXTOUT_P("• R_acos: ", G1, 6, 180, 1, c_drl);
+      TEXTOUT_P("[B,B+Aπ]", G1, cx, 180, 1, c_bnd);
+      cx := TEXTOUT_P("• R_atan: ", G1, 6, 194, 1, c_drl);
+      TEXTOUT_P("(B-|A|π/2,B+|A|π/2)", G1, cx, 194, 1, c_bnd);
+
+      draw_lbl("• Suite Command", "", 156, 180);
+      TEXTOUT_P("b1Build_Arc('asin',A,ω,h,B)", G1, 156, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 4 (ARC) - PAGE 11: Composite Cancellation & Alg trig(arc)
+    //=========================================================================
+    IF page == 11 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(140, 75, 20), RGB(140, 75, 20));
+      TEXTOUT_P("=== [4B/18] ARC CANCELLATION & ALG TRIG(ARC) ===", G1, 10, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. COMPOSITE CANCELLATION RULES:", G1, 6, 21, 1, c_sec);
+
+      LINE_P(G1, 106, 33, 106, 87, c_pip);
+      LINE_P(G1, 212, 33, 212, 87, c_pip);
+      draw_lbl("• cos⁻¹[cos θ]", "", 6, 33);
+      draw_lbl("sin⁻¹[sin θ]", "", 112, 33);
+      draw_lbl("Outer Trig", "", 218, 33);
+
+      TEXTOUT_P("θ in [0,π] ONLY!", G1, 10, 44, 1, c_bnd);
+      TEXTOUT_P("θ in [-π/2,π/2]!", G1, 112, 44, 1, c_bnd);
+      TEXTOUT_P("sin[tan⁻¹(1)]", G1, 218, 44, 1, c_fml);
+
+      TEXTOUT_P("cos⁻¹[cos(-5π/8)]", G1, 10, 57, 1, c_fml);
+      TEXTOUT_P("If Q2 (e.g. 5π/6):", G1, 112, 57, 1, c_fml);
+      TEXTOUT_P("= sin(π / 4)", G1, 218, 57, 1, c_fm2);
+
+      TEXTOUT_P("= +5π/8  (Even)", G1, 10, 68, 1, c_fm2);
+      TEXTOUT_P("= π - θ = π/6", G1, 112, 68, 1, c_fm2);
+      cx := TEXTOUT_P("= ", G1, 218, 68, 1, c_fm2);
+      TEXTOUT_P("√2 / 2", G1, cx, 68, 1, c_fml);
+
+      LINE_P(G1, 4, 91, 315, 91, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. ALGEBRAIC TRIG(INV(u)) (2D RADICALS):", G1, 6, 95, 1, c_sec);
+      RECT_P(G1, 4, 108, 315, 138, c_box, c_bg);
+      cx := draw_lbl("• asin(u)", "[-1,1]", 8, 119);
+      cx := draw_txt("cos =", cx, 122, c_fm2);
+      cx := draw_txt("√(1 - u²)", cx, 122, c_fml);
+      cx := draw_pip(cx, 122, 1);
+      cx := draw_txt("tan =", cx, 122, c_fm2);
+      draw_frac("u", "√(1 - u²)", cx, 122, c_fml);
+
+      RECT_P(G1, 4, 142, 315, 172, c_box, c_bg);
+      cx := draw_lbl("• acos(u)", "[-1,1]", 8, 153);
+      cx := draw_txt("sin =", cx, 156, c_fm2);
+      cx := draw_txt("√(1 - u²)", cx, 156, c_fml);
+      cx := draw_pip(cx, 156, 1);
+      cx := draw_txt("tan =", cx, 156, c_fm2);
+      draw_frac("√(1 - u²)", "u", cx, 156, c_fml);
+
+      RECT_P(G1, 4, 176, 315, 206, c_box, c_bg);
+      cx := draw_lbl("• atan(u)", "(-∞,∞)", 8, 187);
+      cx := draw_txt("sin =", cx, 190, c_fm2);
+      cx := draw_frac("u", "√(1 + u²)", cx, 190, c_fml);
+      cx := draw_pip(cx, 190, 1);
+      cx := draw_txt("cos =", cx, 190, c_fm2);
+      draw_frac("1", "√(1 + u²)", cx, 190, c_fml);
+    END;
+
+    //=========================================================================
+    //  TAB 4 (ARC) - PAGE 12: Polar Coordinates, Curves & De Moivre
+    //=========================================================================
+    IF page == 12 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(140, 75, 20), RGB(140, 75, 20));
+      TEXTOUT_P("=== [4C/18] POLAR CURVES & DE MOIVRE ===", G1, 22, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. POLAR <-> RECTANGULAR & SYMMETRY:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Rect", "", 8, 43);
+      cx := TEXTOUT_P("x=rcosθ, y=rsinθ", G1, cx - 4, 43, 1, c_fml);
+      cx := draw_pip(cx - 8, 46, 1);
+      cx := draw_lbl("Polar", "", cx - 8, 43);
+      draw_frac("y", "x", cx - 4, 46, c_fml);
+      TEXTOUT_P("=tanθ  r²=x²+y²", G1, cx + 18, 43, 1, c_fm2);
+
+      LINE_P(G1, 106, 66, 106, 103, c_pip);
+      LINE_P(G1, 212, 66, 212, 103, c_pip);
+      draw_lbl("• Limacons", "", 6, 66);
+      draw_lbl("Roses", "(n)", 112, 66);
+      draw_lbl("Lemniscate", "", 218, 66);
+
+      TEXTOUT_P("r = a ± b cosθ", G1, 10, 77, 1, c_fml);
+      TEXTOUT_P("r = a cos(nθ)", G1, 112, 77, 1, c_fml);
+      TEXTOUT_P("r² = a² cos(2θ)", G1, 218, 77, 1, c_fml);
+
+      TEXTOUT_P("a<b Loop | a=b Card", G1, 8, 89, 1, c_qsg);
+      TEXTOUT_P("Odd: n | Even: 2n", G1, 112, 89, 1, c_qsg);
+      TEXTOUT_P("2-Loop Figure-8", G1, 218, 89, 1, c_qsg);
+
+      LINE_P(G1, 4, 106, 315, 106, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. COMPLEX POLAR FORM & DE MOIVRE'S THEOREM:", G1, 6, 110, 1, c_sec);
+      RECT_P(G1, 4, 122, 315, 152, c_box, c_bg);
+      cx := draw_lbl("• Powers", "(zⁿ)", 8, 133);
+      cx := TEXTOUT_P("rⁿ cis(nθ)", G1, cx - 4, 133, 1, c_fml);
+      cx := draw_pip(cx - 6, 136, 1);
+      cx := draw_lbl("Roots", "(z_k)", cx - 6, 133);
+      cx := TEXTOUT_P("r^(1/n)cis(", G1, cx - 4, 133, 1, c_fml);
+      cx := draw_frac("θ + 2πk", "n", cx, 136, c_fml);
+      TEXTOUT_P(")", G1, cx, 133, 1, c_fml);
+
+      LINE_P(G1, 158, 155, 158, 184, c_pip);
+      draw_lbl("• Product", "(z₁z₂)", 6, 156);
+      TEXTOUT_P("r₁r₂ cis(θ₁ + θ₂)", G1, 14, 169, 1, c_fml);
+      draw_lbl("Quotient", "(z₁/z₂)", 164, 156);
+      TEXTOUT_P("(r₁/r₂) cis(θ₁ - θ₂)", G1, 164, 169, 1, c_fml);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Polar('16*i', 4, 'roots')", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 5 (GEO) - PAGE 13: 2D & 3D Vectors, Dot/Cross, Proj & Work
+    //=========================================================================
+    IF page == 13 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(40, 95, 115), RGB(40, 95, 115));
+      TEXTOUT_P("=== [5A/18] 2D & 3D VECTORS + PHYSICS ===", G1, 24, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. MAGNITUDE, UNIT VECTOR & DOT PRODUCT:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Unit", "(u)", 8, 43);
+      cx := draw_frac("v", "‖v‖", cx - 4, 46, c_fml);
+      cx := draw_pip(cx - 8, 46, 1);
+      cx := draw_lbl("Angle", "(cosθ)", cx - 8, 43);
+      cx := draw_frac("u · v", "‖u‖ ‖v‖", cx - 4, 46, c_fml);
+      cx := draw_pip(cx - 8, 46, 1);
+      cx := draw_lbl("Work", "", cx - 8, 43);
+      TEXTOUT_P("F · AB", G1, cx - 4, 43, 1, c_fml);
+
+      LINE_P(G1, 106, 66, 106, 103, c_pip);
+      LINE_P(G1, 212, 66, 212, 103, c_pip);
+      draw_lbl("• Position", "", 6, 66);
+      draw_lbl("Dot Test", "", 112, 66);
+      draw_lbl("Dir Cosines", "", 218, 66);
+
+      TEXTOUT_P("v = P₂ - P₁", G1, 12, 77, 1, c_fml);
+      TEXTOUT_P("u · v = 0 -> Perp", G1, 112, 77, 1, c_qsg);
+      TEXTOUT_P("cosα=a/‖v‖", G1, 218, 77, 1, c_fml);
+
+      TEXTOUT_P("‖v‖=√(a²+b²+c²)", G1, 10, 89, 1, c_fm2);
+      TEXTOUT_P("u = k·v -> Parallel", G1, 112, 89, 1, c_qsg);
+      TEXTOUT_P("cos²α+cos²β+cos²γ=1", G1, 216, 89, 1, c_fm2);
+
+      LINE_P(G1, 4, 106, 315, 106, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. PROJECTION, 3D CROSS PRODUCT & EQUILIBRIUM:", G1, 6, 110, 1, c_sec);
+      RECT_P(G1, 4, 122, 315, 152, c_box, c_bg);
+      cx := draw_lbl("• Proj", "(v₁)", 8, 133);
+      cx := draw_frac("u · v", "‖v‖²", cx - 4, 136, c_fml);
+      cx := draw_txt("v", cx, 136, c_fml);
+      cx := draw_pip(cx - 8, 136, 1);
+      cx := draw_lbl("Tension", "(T₁)", cx - 8, 133);
+      draw_frac("W cos β", "sin(α + β)", cx - 4, 136, c_fml);
+
+      LINE_P(G1, 158, 155, 158, 184, c_pip);
+      draw_lbl("• 3D Cross Area", "", 6, 156);
+      TEXTOUT_P("Area = ‖u×v‖ | Tri = ½‖u×v‖", G1, 8, 169, 1, c_fml);
+      draw_lbl("Box Volume", "", 164, 156);
+      TEXTOUT_P("V = |u · (v × w)|", G1, 164, 169, 1, c_fml);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Vectors({2,3,-1}, {1,-2,4})", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 5 (GEO) - PAGE 14: Conic Sections, Rotation & Polar Conics
+    //=========================================================================
+    IF page == 14 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(40, 95, 115), RGB(40, 95, 115));
+      TEXTOUT_P("=== [5B/18] CONIC SECTIONS & ROTATION ===", G1, 22, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. STANDARD CONICS & FOCI RELATIONS:", G1, 6, 21, 1, c_sec);
+
+      LINE_P(G1, 106, 33, 106, 86, c_pip);
+      LINE_P(G1, 212, 33, 212, 86, c_pip);
+      draw_lbl("• Parabola", "", 6, 33);
+      draw_lbl("Ellipse", "(a>b)", 112, 33);
+      draw_lbl("Hyperbola", "", 218, 33);
+
+      TEXTOUT_P("(x-h)²=4a(y-k)", G1, 10, 44, 1, c_fml);
+      TEXTOUT_P("x²/a² + y²/b² = 1", G1, 112, 44, 1, c_fml);
+      TEXTOUT_P("x²/a² - y²/b² = 1", G1, 218, 44, 1, c_fml);
+
+      TEXTOUT_P("Focus: (h, k+a)", G1, 10, 56, 1, c_fm2);
+      TEXTOUT_P("c² = a² - b²", G1, 112, 56, 1, c_fm2);
+      TEXTOUT_P("c² = a² + b²", G1, 218, 56, 1, c_fm2);
+
+      TEXTOUT_P("LR = |4a|, e = 1", G1, 10, 68, 1, c_qsg);
+      TEXTOUT_P("e = c/a  (0<e<1)", G1, 112, 68, 1, c_qsg);
+      TEXTOUT_P("y = ±(b/a)x, e>1", G1, 218, 68, 1, c_qsg);
+
+      LINE_P(G1, 4, 89, 315, 89, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. ROTATED CONICS (Bxy) & POLAR CONIC FORM:", G1, 6, 93, 1, c_sec);
+      RECT_P(G1, 4, 105, 315, 135, c_box, c_bg);
+      cx := draw_lbl("• Rot", "cot(2θ)", 8, 116);
+      cx := draw_frac("A - C", "B", cx - 4, 119, c_fml);
+      cx := draw_pip(cx - 8, 119, 1);
+      cx := draw_lbl("Polar", "(r)", cx - 8, 116);
+      draw_frac("e p", "1 ± e cos θ", cx - 4, 119, c_fml);
+
+      LINE_P(G1, 106, 139, 106, 183, c_pip);
+      LINE_P(G1, 212, 139, 212, 183, c_pip);
+      draw_lbl("• Discrim", "(Δ)", 6, 139);
+      draw_lbl("Rotate X", "", 112, 139);
+      draw_lbl("Rotate Y", "", 218, 139);
+
+      TEXTOUT_P("Δ = B² - 4AC", G1, 10, 150, 1, c_fml);
+      TEXTOUT_P("x=x'cosθ-y'sinθ", G1, 112, 150, 1, c_fml);
+      TEXTOUT_P("y=x'sinθ+y'cosθ", G1, 218, 150, 1, c_fml);
+
+      TEXTOUT_P("<0 Ell | =0 Par", G1, 10, 162, 1, c_qsg);
+      TEXTOUT_P("cos(2θ) = cot/√", G1, 112, 162, 1, c_fm2);
+      TEXTOUT_P("sinθ=√((1-c2)/2)", G1, 218, 162, 1, c_fm2);
+
+      TEXTOUT_P(">0 Hyperbola", G1, 10, 173, 1, c_qsg);
+      TEXTOUT_P("cosθ=√((1+c2)/2)", G1, 112, 173, 1, c_fm2);
+      TEXTOUT_P("0° < θ < 90°", G1, 218, 173, 1, c_bnd);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Conics('4x^2-9y^2-16x=20')", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 5 (GEO) - PAGE 15: Matrices, Systems, Sequences & Counting
+    //=========================================================================
+    IF page == 15 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(40, 95, 115), RGB(40, 95, 115));
+      TEXTOUT_P("=== [5C/18] SYSTEMS, MATRICES & DISCRETE ===", G1, 16, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. MATRICES, CRAMER'S RULE & INVERSE A⁻¹:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• 2x2 Inv", "", 8, 43);
+      cx := draw_frac("1", "ad - bc", cx - 4, 46, c_fml);
+      cx := draw_txt("{{d,-b},{-c,a}}", cx, 46, c_fml);
+      cx := draw_pip(cx - 10, 46, 1);
+      cx := draw_lbl("Cramer", "", cx - 10, 43);
+      draw_frac("D_x", "D", cx - 4, 46, c_fml);
+
+      LINE_P(G1, 4, 65, 315, 65, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. SEQUENCES, SERIES & COUNTING / PROBABILITY:", G1, 6, 69, 1, c_sec);
+      RECT_P(G1, 4, 81, 315, 111, c_box, c_bg);
+      cx := draw_lbl("• Arith", "(S_n)", 8, 92);
+      cx := draw_frac("n", "2", cx - 4, 95, c_fml);
+      cx := draw_txt("(a₁+a_n)", cx, 95, c_fml);
+      cx := draw_pip(cx - 8, 95, 1);
+      cx := draw_lbl("Geom", "(S∞)", cx - 8, 92);
+      draw_frac("a₁", "1 - r", cx - 4, 95, c_fml);
+      TEXTOUT_P("|r|<1", G1, cx + 32, 92, 1, c_bnd);
+
+      LINE_P(G1, 106, 115, 106, 168, c_pip);
+      LINE_P(G1, 212, 115, 212, 168, c_pip);
+      draw_lbl("• Arithmetic", "", 6, 115);
+      draw_lbl("Geometric", "", 112, 115);
+      draw_lbl("Counting", "", 218, 115);
+
+      TEXTOUT_P("a_n = a₁+(n-1)d", G1, 10, 126, 1, c_fml);
+      TEXTOUT_P("a_n = a₁ · r^(n-1)", G1, 112, 126, 1, c_fml);
+      TEXTOUT_P("P(n,r) = n!/(n-r)!", G1, 218, 126, 1, c_fml);
+
+      TEXTOUT_P("d = a_n - a_(n-1)", G1, 10, 138, 1, c_fm2);
+      TEXTOUT_P("S_n=a₁(1-rⁿ)/(1-r)", G1, 112, 138, 1, c_fm2);
+      TEXTOUT_P("C(n,r) = P/r!", G1, 218, 138, 1, c_fml);
+
+      TEXTOUT_P("Linear Growth", G1, 10, 150, 1, c_qsg);
+      TEXTOUT_P("r = a_n / a_(n-1)", G1, 112, 150, 1, c_qsg);
+      TEXTOUT_P("(a+b)ⁿ=Σ C(n,k)", G1, 218, 150, 1, c_qsg);
+
+      LINE_P(G1, 4, 171, 315, 171, RGB(55, 65, 90));
+      cx := draw_lbl("• Sys", "", 6, 178);
+      TEXTOUT_P("a1Solve_Systems({{1,2,5},{3,-1,1}},'rref')", G1, cx, 178, 1, c_cm1);
+      cx := draw_lbl("• Disc", "", 6, 194);
+      TEXTOUT_P("a1Solve_Discrete({3,7,11,15}, 20)", G1, cx, 194, 1, c_cm2);
+    END;
+
+    //=========================================================================
+    //  TAB 6 (CLC) - PAGE 16: Calculus I (Limits, Derivatives & MVT)
+    //=========================================================================
+    IF page == 16 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(155, 30, 30), RGB(155, 30, 30));
+      TEXTOUT_P("=== [6A/18] CALCULUS I: LIMITS, DERIV & MVT ===", G1, 10, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. LIMITS, L-HOPITAL & CORE DERIVATIVE RULES:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• L-Hop", "0/0", 8, 43);
+      cx := draw_frac("N'(x)", "D'(x)", cx - 4, 46, c_fml);
+      cx := draw_pip(cx - 8, 46, 1);
+      cx := draw_lbl("Quot", "", cx - 8, 43);
+      cx := draw_frac("u'v - uv'", "v²", cx - 4, 46, c_fml);
+      cx := draw_pip(cx - 8, 46, 1);
+      cx := draw_lbl("Imp", "", cx - 8, 43);
+      draw_frac("-F_x", "F_y", cx - 4, 46, c_fml);
+
+      RECT_P(G1, 4, 66, 315, 96, c_box, c_bg);
+      cx := draw_lbl("• Log", "(ln u)'", 8, 77);
+      cx := draw_frac("u'", "u", cx - 4, 80, c_fml);
+      cx := draw_pip(cx - 8, 80, 1);
+      cx := draw_lbl("atan", "", cx - 8, 77);
+      cx := draw_frac("u'", "1 + u²", cx - 4, 80, c_fml);
+      cx := draw_pip(cx - 8, 80, 1);
+      cx := draw_lbl("asin", "", cx - 8, 77);
+      draw_frac("u'", "√(1-u²)", cx - 4, 80, c_fml);
+
+      LINE_P(G1, 4, 99, 315, 99, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. CURVE SKETCHING, TANGENT LINE & MVT:", G1, 6, 103, 1, c_sec);
+
+      LINE_P(G1, 106, 115, 106, 152, c_pip);
+      LINE_P(G1, 212, 115, 212, 152, c_pip);
+      draw_lbl("• 1st Deriv", "", 6, 115);
+      draw_lbl("2nd Deriv", "", 112, 115);
+      draw_lbl("Extrema", "", 218, 115);
+
+      TEXTOUT_P("f'>0: Increasing", G1, 10, 126, 1, c_qsg);
+      TEXTOUT_P("f''>0: Conc Up", G1, 112, 126, 1, c_qsg);
+      TEXTOUT_P("f'=0, f''<0: Max", G1, 218, 126, 1, c_fml);
+
+      TEXTOUT_P("f'<0: Decreasing", G1, 10, 138, 1, c_qsg);
+      TEXTOUT_P("f''<0: Conc Dn", G1, 112, 138, 1, c_qsg);
+      TEXTOUT_P("f'=0, f''>0: Min", G1, 218, 138, 1, c_fml);
+
+      RECT_P(G1, 4, 156, 315, 186, c_box, c_bg);
+      cx := draw_lbl("• MVT", "f'(c)", 8, 167);
+      cx := draw_frac("f(b) - f(a)", "b - a", cx - 4, 170, c_fml);
+      cx := draw_pip(cx - 8, 170, 1);
+      cx := draw_lbl("Tan", "", cx - 8, 167);
+      TEXTOUT_P("f(c)+f'(c)(x-c)", G1, cx - 4, 167, 1, c_fml);
+
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Calculus('x^3-3*x^2-9*x+5')", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 6 (CLC) - PAGE 17: Calculus II (Integrals, Curvature, Diff & SHM)
+    //=========================================================================
+    IF page == 17 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(155, 30, 30), RGB(155, 30, 30));
+      TEXTOUT_P("=== [6B/18] CALCULUS II: INT, CURV & SHM ===", G1, 16, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("1. INTEGRALS, FTC, AVERAGE VALUE & GEOMETRY:", G1, 6, 21, 1, c_sec);
+      RECT_P(G1, 4, 32, 315, 62, c_box, c_bg);
+      cx := draw_lbl("• Power", "", 8, 43);
+      cx := draw_frac("x^(n+1)", "n + 1", cx - 4, 46, c_fml);
+      cx := draw_txt("+C", cx, 46, c_fml);
+      cx := draw_pip(cx - 8, 46, 1);
+      cx := draw_lbl("f_avg", "", cx - 8, 43);
+      draw_frac("1", "b - a", cx - 4, 46, c_fml);
+      TEXTOUT_P("∫[a..b] f(x) dx", G1, cx + 32, 43, 1, c_fml);
+
+      LINE_P(G1, 158, 66, 158, 102, c_pip);
+      draw_lbl("• Arc Length", "(L)", 6, 66);
+      TEXTOUT_P("∫[a..b] √(1 + [f'(x)]²) dx", G1, 10, 79, 1, c_fml);
+      draw_lbl("Disk Volume", "(V_x)", 164, 66);
+      TEXTOUT_P("π ∫[a..b] [f(x)]² dx", G1, 164, 79, 1, c_fml);
+
+      TEXTOUT_P("FTC: F(b) - F(a)", G1, 10, 91, 1, c_qsg);
+      TEXTOUT_P("Unsigned: ∫|f(x)| dx", G1, 164, 91, 1, c_qsg);
+
+      LINE_P(G1, 4, 105, 315, 105, RGB(55, 65, 90));
+
+      TEXTOUT_P("2. CURVATURE, DIFFERENTIALS & KINEMATICS:", G1, 6, 109, 1, c_sec);
+      RECT_P(G1, 4, 121, 315, 151, c_box, c_bg);
+      cx := draw_lbl("• Curv", "(κ)", 8, 132);
+      cx := draw_frac("|f''(x)|", "(1 + (f')²)^(3/2)", cx - 4, 135, c_fml);
+      cx := draw_pip(cx - 8, 135, 1);
+      cx := draw_lbl("Rad", "(R)", cx - 8, 132);
+      draw_frac("1", "κ", cx - 4, 135, c_fml);
+
+      LINE_P(G1, 158, 155, 158, 184, c_pip);
+      draw_lbl("• Differentials", "", 6, 156);
+      TEXTOUT_P("dy = f'(c)dx | Δy=f(c+dx)-f(c)", G1, 8, 169, 1, c_fml);
+      draw_lbl("Kinematics", "", 164, 156);
+      TEXTOUT_P("v=s', a=s'', v·a>0 SpeedUp", G1, 164, 169, 1, c_fml);
+
+      LINE_P(G1, 4, 187, 315, 187, RGB(55, 65, 90));
+      cx := draw_lbl("• Command", "", 6, 194);
+      TEXTOUT_P("a1Solve_Calculus('x^2', 0, 2, 'int')", G1, cx, 194, 1, c_cm1);
+    END;
+
+    //=========================================================================
+    //  TAB 6 (CLC) - PAGE 18: Complete 14-Suite Command Directory
+    //=========================================================================
+    IF page == 18 THEN
+      RECT_P(G1, 0, 0, 319, 18, RGB(20, 110, 130), RGB(20, 110, 130));
+      TEXTOUT_P("=== [6C/18] FULL 14-SUITE COMMAND LIST ===", G1, 22, 3, 1, RGB(255, 230, 100));
+
+      TEXTOUT_P("ALL 14 SUITES + UTILITIES (0 ARGS = MODE HELP):", G1, 6, 21, 1, c_sec);
+      draw_cmd("• Func/Log", "", "a1Solve_Function(f, [g/'comp'])", 32, c_cm1);
+      draw_cmd("• Lines", "", "a1Solve_Line('Ax+By=C' | x1,y1,x2,y2)", 43, c_cm2);
+      draw_cmd("• Poly", "", "b1Build_Poly(P | 'div'|'zeros')", 54, c_cm1);
+      draw_cmd("• Data/Fin", "", "b1Build_Data(xL,yL | 'fin'|'exp'|'logi')", 65, c_cm2);
+      draw_cmd("• Trig", "", "a1Solve_Trig('sin',-3/5,3 | 'LHS=RHS')", 76, c_cm1);
+      draw_cmd("• Waves", "", "b1Build_Trig('2*sin(3*x - pi)')", 87, c_cm2);
+      draw_cmd("• Arcs", "", "b1Build_Arc('asin', A, ω, h, B)", 98, c_cm1);
+      draw_cmd("• Triangle", "", "a1Solve_Triangles('b=6','c=7','B=20')", 109, c_cm2);
+      draw_cmd("• Polar", "", "a1Solve_Polar('r=2+4cosθ' | z,n,'roots')", 120, c_cm1);
+      draw_cmd("• Vectors", "", "a1Solve_Vectors(u, v | P1,P2,'pos')", 131, c_cm2);
+      draw_cmd("• Conics", "", "a1Solve_Conics('4x^2-9y^2-16x=20')", 142, c_cm1);
+      draw_cmd("• Systems", "", "a1Solve_Systems({{1,2,5},{3,-1,1}},'rref')", 153, c_cm2);
+      draw_cmd("• Discrete", "", "a1Solve_Discrete({3,7,11,15}, 20)", 164, c_cm1);
+      draw_cmd("• Calculus", "", "a1Solve_Calculus(f, [c/a,b], 'lim'|'int')", 175, c_cm2);
+      LINE_P(G1, 4, 186, 315, 186, RGB(55, 65, 90));
+      draw_cmd("• Visuals", "", "r0Ref_UnitCircle() | r0Ref_PolarLab()", 189, c_qsg);
+      draw_cmd("• Maint", "", "a00System_Maintenance() | h0Help()", 200, c_qsg);
+    END;
+
+    //=========================================================================
+    //  Bottom 6 Softkey Tab Bar (y: 212..239) — Each Tab Cycles A -> B -> C
+    //=========================================================================
+    RECT_P(G1, 0, 212, 319, 239, RGB(25, 27, 36), RGB(25, 27, 36));
+    LINE_P(G1, 0, 212, 319, 212, RGB(75, 85, 110));
+
+    IF (page >= 1) AND (page <= 3) THEN
+      RECT_P(G1, 2, 215, 45, 237, RGB(90, 170, 255), RGB(30, 80, 145));
+      TEXTOUT_P("1:ALG" + STRING(page), G1, 5, 221, 1, RGB(255, 230, 100));
+    ELSE
+      RECT_P(G1, 2, 215, 45, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+      TEXTOUT_P("1:ALG", G1, 7, 221, 1, RGB(255, 255, 255));
+    END;
+
+    IF (page >= 4) AND (page <= 6) THEN
+      RECT_P(G1, 47, 215, 90, 237, RGB(60, 220, 140), RGB(25, 105, 75));
+      TEXTOUT_P("2:EXP" + STRING(page - 3), G1, 50, 221, 1, RGB(255, 230, 100));
+    ELSE
+      RECT_P(G1, 47, 215, 90, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+      TEXTOUT_P("2:EXP", G1, 52, 221, 1, RGB(255, 255, 255));
+    END;
+
+    IF (page >= 7) AND (page <= 9) THEN
+      RECT_P(G1, 92, 215, 135, 237, RGB(190, 110, 255), RGB(85, 35, 125));
+      TEXTOUT_P("3:TRG" + STRING(page - 6), G1, 95, 221, 1, RGB(255, 230, 100));
+    ELSE
+      RECT_P(G1, 92, 215, 135, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+      TEXTOUT_P("3:TRG", G1, 97, 221, 1, RGB(255, 255, 255));
+    END;
+
+    IF (page >= 10) AND (page <= 12) THEN
+      RECT_P(G1, 137, 215, 180, 237, RGB(255, 170, 50), RGB(140, 75, 20));
+      TEXTOUT_P("4:ARC" + STRING(page - 9), G1, 140, 221, 1, RGB(255, 230, 100));
+    ELSE
+      RECT_P(G1, 137, 215, 180, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+      TEXTOUT_P("4:ARC", G1, 142, 221, 1, RGB(255, 255, 255));
+    END;
+
+    IF (page >= 13) AND (page <= 15) THEN
+      RECT_P(G1, 182, 215, 225, 237, RGB(80, 200, 230), RGB(40, 95, 115));
+      TEXTOUT_P("5:GEO" + STRING(page - 12), G1, 185, 221, 1, RGB(255, 230, 100));
+    ELSE
+      RECT_P(G1, 182, 215, 225, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+      TEXTOUT_P("5:GEO", G1, 187, 221, 1, RGB(255, 255, 255));
+    END;
+
+    IF (page >= 16) AND (page <= 18) THEN
+      RECT_P(G1, 227, 215, 274, 237, RGB(255, 90, 90), RGB(155, 30, 30));
+      TEXTOUT_P("6:CLC" + STRING(page - 15), G1, 230, 221, 1, RGB(255, 230, 100));
+    ELSE
+      RECT_P(G1, 227, 215, 274, 237, RGB(65, 75, 100), RGB(38, 42, 58));
+      TEXTOUT_P("6:CLC", G1, 233, 221, 1, RGB(255, 255, 255));
+    END;
+
+    RECT_P(G1, 276, 215, 317, 237, RGB(180, 60, 70), RGB(75, 25, 30));
+    TEXTOUT_P("EXIT", G1, 284, 221, 1, RGB(255, 220, 220));
+
+    BLIT_P(G0, 0, 0, 320, 240, G1, 0, 0, 320, 240);
+
+    // One-Shot Stitched Capture Mode (6 Tab Strips x 320x720)
+    IF rf_shot == 1 THEN
+      s_tab := IP((page - 1) / 3) + 1;
+      s_sub := page - (s_tab - 1) * 3;
+      BLIT_P(G3, 0, (s_sub - 1) * 240, 320, s_sub * 240, G1, 0, 0, 320, 240);
+      IF s_sub == 3 THEN
+        s_name := "01_rf_ALG.png";
+        IF s_tab == 2 THEN s_name := "02_rf_EXP.png"; END;
+        IF s_tab == 3 THEN s_name := "03_rf_TRG.png"; END;
+        IF s_tab == 4 THEN s_name := "04_rf_ARC.png"; END;
+        IF s_tab == 5 THEN s_name := "05_rf_GEO.png"; END;
+        IF s_tab == 6 THEN s_name := "06_rf_CLC.png"; END;
+        IFERR AFiles(s_name) := G3; THEN END;
+        PRINT("Saved PNG: " + s_name + " (320x720)");
+      END;
+      IF page >= 18 THEN running := 0; ELSE page := page + 1; END;
+      CONTINUE;
+    END;
+
+    //=========================================================================
+    //  Event Handler (Touch Tabs Cycle A->B->C, Arrows Cycle 1..18, Numpad 1-6)
+    //=========================================================================
+    ev  := WAIT(-1);
+    key := -1;
+
+    IF TYPE(ev) == 6 THEN
+      IF SIZE(ev) >= 3 THEN
+        etype := ev(1);
+        tx    := ev(2);
+        ty    := ev(3);
+        IF ((etype == 0) OR (etype == 3) OR (etype == 5)) AND (ty >= 210) THEN
+          IF tx <= 45 THEN
+            IF (page >= 1) AND (page < 3) THEN page := page + 1; ELSE page := 1; END;
+          END;
+          IF (tx >= 46) AND (tx <= 90) THEN
+            IF (page >= 4) AND (page < 6) THEN page := page + 1; ELSE page := 4; END;
+          END;
+          IF (tx >= 91) AND (tx <= 135) THEN
+            IF (page >= 7) AND (page < 9) THEN page := page + 1; ELSE page := 7; END;
+          END;
+          IF (tx >= 136) AND (tx <= 180) THEN
+            IF (page >= 10) AND (page < 12) THEN page := page + 1; ELSE page := 10; END;
+          END;
+          IF (tx >= 181) AND (tx <= 225) THEN
+            IF (page >= 13) AND (page < 15) THEN page := page + 1; ELSE page := 13; END;
+          END;
+          IF (tx >= 226) AND (tx <= 274) THEN
+            IF (page >= 16) AND (page < 18) THEN page := page + 1; ELSE page := 16; END;
+          END;
+          IF tx >= 275 THEN running := 0; END;
+        END;
+      END;
+    ELSE
+      key := ev;
+    END;
+
+    IF (key == 4) OR (key == 30) THEN running := 0; END;
+    IF (key == 7) OR (key == 2) THEN page := page - 1; IF page < 1 THEN page := 18; END; END;
+    IF (key == 8) OR (key == 12) THEN page := page + 1; IF page > 18 THEN page := 1; END; END;
+
+    IF key == 42 THEN IF (page >= 1) AND (page < 3) THEN page := page + 1; ELSE page := 1; END; END;
+    IF key == 43 THEN IF (page >= 4) AND (page < 6) THEN page := page + 1; ELSE page := 4; END; END;
+    IF key == 44 THEN IF (page >= 7) AND (page < 9) THEN page := page + 1; ELSE page := 7; END; END;
+    IF key == 37 THEN IF (page >= 10) AND (page < 12) THEN page := page + 1; ELSE page := 10; END; END;
+    IF key == 38 THEN IF (page >= 13) AND (page < 15) THEN page := page + 1; ELSE page := 13; END; END;
+    IF key == 39 THEN IF (page >= 16) AND (page < 18) THEN page := page + 1; ELSE page := 16; END; END;
+    IF key == 32 THEN page := 18; END;
+  END;
+
+  DIMGROB_P(G1, 1, 1, 0);
+  DIMGROB_P(G2, 1, 1, 0);
+  IF rf_shot == 1 THEN DIMGROB_P(G3, 1, 1, 0); END;
+  RETURN "Ref Closed";
+END;
+
+// Captures all 18 pages into 6 stitched 320x720 Tab PNGs in one shot
+EXPORT suite_shots()
+BEGIN
+  LOCAL f_list, f_cnt, f_idx, f_name;
+  IFERR
+    f_list := AFiles;
+    f_cnt  := SIZE(f_list);
+    IF f_cnt > 0 THEN
+      FOR f_idx FROM 1 TO f_cnt DO
+        f_name := f_list(f_idx);
+        IF (TYPE(f_name) == 2) AND (INSTRING(f_name, "_rf_") > 0) THEN
+          DelAFiles(f_name);
+        END;
+      END;
+    END;
+  THEN
+  END;
+  PRINT();
+  rf_shot := 1;
+  r0Ref();
+  rf_shot := 0;
+  RETURN AFiles;
+END;
+
+//=============================================================================
+//  Local Helper Subroutines (Defined After EXPORT per Manual p. 559)
+//=============================================================================
+draw_frac(n_str, d_str, fx, fy, col)
+BEGIN
+  LOCAL nw, dw, fw, nx, dx;
+  nw := TEXTOUT_P(n_str, G2, 0, 0, 1, col);
+  dw := TEXTOUT_P(d_str, G2, 0, 0, 1, col);
+  IF nw > dw THEN fw := nw + 4; ELSE fw := dw + 4; END;
+  nx := fx + IP((fw - nw) / 2);
+  dx := fx + IP((fw - dw) / 2);
+  TEXTOUT_P(n_str, G1, nx, fy - 9, 1, col);
+  LINE_P(G1, fx, fy + 2, fx + fw, fy + 2, col);
+  TEXTOUT_P(d_str, G1, dx, fy + 4, 1, col);
+  RETURN fx + fw + 4;
+END;
+
+draw_txt(t_str, tx, ty, col)
+BEGIN
+  RETURN TEXTOUT_P(t_str, G1, tx, ty - 3, 1, col) + 2;
+END;
+
+draw_pip(px, py, is_card)
+BEGIN
+  LOCAL yy;
+  IF is_card == 1 THEN yy := py - 3; ELSE yy := py; END;
+  TEXTOUT_P("|", G1, px + 14, yy, 1, RGB(80, 92, 115));
+  RETURN px + 32;
+END;
+
+draw_exp(b_str, e_str, ex, ey, col)
+BEGIN
+  LOCAL nx, ex_end;
+  nx := TEXTOUT_P(b_str, G1, ex, ey, 1, col);
+  ex_end := TEXTOUT_P(e_str, G1, nx + 1, ey - 3, 1, col);
+  RETURN ex_end + 1;
+END;
+
+draw_sub(b_str, s_str, sx, sy, col)
+BEGIN
+  LOCAL nx;
+  nx := TEXTOUT_P(b_str, G1, sx, sy, 1, col);
+  nx := TEXTOUT_P(s_str, G1, nx, sy + 2, 1, col);
+  RETURN nx + 1;
+END;
+
+draw_logb(b_str, a_str, lx, ly, col)
+BEGIN
+  LOCAL nx;
+  nx := TEXTOUT_P("log", G1, lx, ly, 1, col);
+  nx := TEXTOUT_P(b_str, G1, nx + 1, ly + 2, 1, col);
+  nx := TEXTOUT_P(a_str, G1, nx + 1, ly, 1, col);
+  RETURN nx + 2;
+END;
+
+// Draws custom script 'ln' (with cursive top/bottom serif on 'l') + argument
+draw_ln(a_str, lx, ly, col)
+BEGIN
+  LOCAL nx;
+  PIXON_P(G1, lx, ly + 1, col);
+  LINE_P(G1, lx + 1, ly, lx + 1, ly + 7, col);
+  PIXON_P(G1, lx + 2, ly + 8, col);
+  PIXON_P(G1, lx + 3, ly + 7, col);
+  nx := TEXTOUT_P("n" + a_str, G1, lx + 4, ly, 1, col);
+  RETURN nx + 1;
+END;
+
+// Draws custom pixel-crafted italic Euler's 'e' + optional raised exponent
+draw_eu(e_str, ex, ey, col)
+BEGIN
+  LOCAL nx;
+  LINE_P(G1, ex + 1, ey + 2, ex + 3, ey + 2, col);
+  PIXON_P(G1, ex + 4, ey + 3, col);
+  LINE_P(G1, ex + 1, ey + 4, ex + 4, ey + 4, col);
+  LINE_P(G1, ex, ey + 3, ex, ey + 6, col);
+  LINE_P(G1, ex + 1, ey + 7, ex + 4, ey + 7, col);
+  nx := ex + 6;
+  IF e_str <> "" THEN
+    nx := TEXTOUT_P(e_str, G1, nx, ey - 3, 1, col) + 1;
+  END;
+  RETURN nx;
+END;
+
+draw_lbl(l_str, s_str, lx, ly)
+BEGIN
+  LOCAL nx;
+  nx := TEXTOUT_P(l_str, G1, lx, ly, 1, RGB(215, 225, 240));
+  IF s_str <> "" THEN
+    nx := TEXTOUT_P(" " + s_str, G1, nx, ly, 1, RGB(130, 142, 165));
+  END;
+  nx := TEXTOUT_P(":", G1, nx, ly, 1, RGB(215, 225, 240));
+  RETURN nx + 10;
+END;
+
+draw_bndt(b_str, bx, by, col)
+BEGIN
+  LOCAL pos, s1, s2, nx;
+  pos := INSTRING(b_str, "≠");
+  IF pos == 0 THEN
+    RETURN TEXTOUT_P(b_str, G1, bx, by, 1, col);
+  END;
+  s1 := LEFT(b_str, pos - 1);
+  s2 := MID(b_str, pos + 1);
+  nx := TEXTOUT_P(s1, G1, bx, by, 1, col);
+  nx := TEXTOUT_P("≠", G1, nx, by, 1, RGB(255, 75, 75));
+  RETURN TEXTOUT_P(s2, G1, nx, by, 1, col);
+END;
+
+draw_dr_v(d_str, r_str, vx, vy)
+BEGIN
+  LOCAL nx;
+  nx := TEXTOUT_P("D:  ", G1, vx, vy, 1, RGB(190, 135, 30));
+  draw_bndt(d_str, nx, vy, RGB(255, 195, 60));
+  nx := TEXTOUT_P("R:  ", G1, vx, vy + 11, 1, RGB(190, 135, 30));
+  draw_bndt(r_str, nx, vy + 11, RGB(255, 195, 60));
+END;
+
+draw_cmd(l_str, s_str, c_str, ry, col)
+BEGIN
+  draw_lbl(l_str, s_str, 6, ry);
+  TEXTOUT_P(c_str, G1, 74, ry, 1, col);
+END;

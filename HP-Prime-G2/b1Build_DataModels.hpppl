@@ -1,0 +1,1395 @@
+//=============================================================================
+//   HP Prime G2 | b1Build_Data.hpppl (v3.0)
+//   Applied & Data Models Suite - Regression, Finance, Growth, Cooling, Logistic
+//   Clean-Room 3.0 - UI v12.4 | Zero Calculus (Keeps AROC & Logistic bc/4)
+//                         Matched Inverse Variables t(A), t(u), t(P)
+//                         Muted Model Lines | 38-Ch Flat Banners | Red NONE
+//                         Clean a(b)^x Float Display | Native @U@ Subscripts
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Core Helpers, 6-Dec Evaluator, Fast Formatters & OLS Engine
+//=============================================================================
+
+// Checks whether expression contains ln or exp tokens
+bm_has_ln() :=
+BEGIN
+  local argValues, strVal;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  strVal := cat("", argValues[2]);
+  if inString(strVal, "ln") > 0 or inString(strVal, "exp") > 0 or inString(strVal, "e^") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Rounds numeric/rational/transcendental value or list to 6 decimal places
+bm_r6() :=
+BEGIN
+  local argValues, idxJ, inVal, resVal;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  inVal := argValues[2];
+
+  if type(inVal) == DOM_STRING or type(inVal) == DOM_INT then return inVal; end;
+  if type(inVal) == DOM_LIST then
+    if size(inVal) == 0 then return {}; end;
+    resVal := {};
+    for idxJ from 1 to size(inVal) do
+      resVal := append(resVal, bm_r6(inVal[idxJ]));
+    end;
+    approx_mode := 0;
+    return resVal;
+  end;
+
+  approx_mode := 1;
+  resVal := evalf(inVal);
+  if type(resVal) == DOM_FLOAT then
+    resVal := round(resVal * 1000000) / 1000000.0;
+  end;
+  approx_mode := 0;
+  if type(resVal) == DOM_FLOAT then
+    if abs(resVal - round(resVal)) < 1e-9 then
+      return exact(round(resVal));
+    end;
+  end;
+  return resVal;
+END;
+
+// Parses inputs while keeping decimals as 6-dec floats (preserves 0.05, 0.032)
+bm_in() :=
+BEGIN
+  local argValues, idxJ, inVal, strVal, outList, opHead;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  inVal := argValues[2];
+
+  if type(inVal) == DOM_INT then return inVal; end;
+  if type(inVal) == DOM_FLOAT or type(inVal) == DOM_RAT then return bm_r6(inVal); end;
+  if type(inVal) == DOM_LIST then
+    if size(inVal) == 0 then return {}; end;
+    outList := {};
+    for idxJ from 1 to size(inVal) do
+      outList := append(outList, bm_in(inVal[idxJ]));
+    end;
+    return outList;
+  end;
+  if type(inVal) == DOM_STRING then
+    strVal := ts_norm_str(inVal);
+    return bm_in(expr(strVal));
+  end;
+  if type(inVal) == DOM_SYMBOLIC then
+    opHead := cat("", part(inVal, 0));
+    if opHead == "quote" or opHead == "QUOTE" then
+      strVal := ts_norm_str(cat("", part(inVal, 1)));
+      return bm_in(expr(strVal));
+    end;
+    return bm_r6(inVal);
+  end;
+  return inVal;
+END;
+
+// Fast-exit cleaner mapping exp(...) to e^(...) for clean textbook display
+bm_clean_str() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := cat("", argValues[2]);
+  if inString(workStr, "exp(") == 0 then return workStr; end;
+  return ts_swap_all(workStr, "exp(", "e^(");
+END;
+
+// Fast O(1) scalar, list, or expression formatter
+bm_fmt() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_INT or type(inVal) == DOM_FLOAT then return cat("", inVal); end;
+  if type(inVal) == DOM_LIST then return bm_clean_str(ui_fmt_brace(inVal)); end;
+  return bm_clean_str(fmt_num(inVal));
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+bm_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := bm_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+bm_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", bm_fmt(inVal), ui_cstr(inVal));
+END;
+
+bm_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 3) == "N/A" or
+       left(inVal, 3) == "Req" or left(inVal, 3) == "Out" or left(inVal, 3) == "Exc" then
+      return inVal;
+    end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", bm_fmt(inVal));
+END;
+
+bm_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Normalizes mode tag into data, fin, exp, cool, logi, test, or empty
+bm_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opHead;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return ""; end;
+  rawVal := argValues[2];
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opHead := cat("", part(rawVal, 0));
+      if opHead == "quote" or opHead == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "test" or tagStr == "TEST" then return "test"; end;
+  if tagStr == "DATA" or tagStr == "data" or tagStr == "LIN" or tagStr == "lin" or
+     tagStr == "LINEAR" or tagStr == "linear" or tagStr == "LOG" or tagStr == "log" or
+     tagStr == "PWR" or tagStr == "pwr" or tagStr == "POWER" or tagStr == "power" then
+    return "data";
+  end;
+  if tagStr == "FIN" or tagStr == "fin" or tagStr == "FINANCE" or tagStr == "finance" or
+     tagStr == "PV" or tagStr == "pv" or tagStr == "INF" or tagStr == "inf" then
+    return "fin";
+  end;
+  if tagStr == "EXP" or tagStr == "exp" or tagStr == "GD" or tagStr == "gd" or
+     tagStr == "GROWTH" or tagStr == "growth" or tagStr == "DECAY" or tagStr == "decay" then
+    return "exp";
+  end;
+  if tagStr == "COOL" or tagStr == "cool" or tagStr == "NEWTON" or tagStr == "newton" then
+    return "cool";
+  end;
+  if tagStr == "LOGI" or tagStr == "logi" or tagStr == "LOGISTIC" or tagStr == "logistic" then
+    return "logi";
+  end;
+  return "";
+END;
+
+// Exact & Numerical Least-Squares Engine -> [xBar, yBar, sXX, sYY, sXY, m, b, r, r2]
+bm_ols() :=
+BEGIN
+  local argValues, xList, yList, ptCnt, idxJ, workSlots;
+  local outPack;
+  approx_mode := 0;
+  argValues := args;
+  xList     := argValues[2];
+  yList     := argValues[3];
+  ptCnt     := size(xList);
+  workSlots := ui_zeros_list(10);
+
+  workSlots[1] := 0;
+  workSlots[2] := 0;
+  for idxJ from 1 to ptCnt do
+    workSlots[1] := workSlots[1] + xList[idxJ];
+    workSlots[2] := workSlots[2] + yList[idxJ];
+  end;
+  workSlots[1] := workSlots[1] / ptCnt;
+  workSlots[2] := workSlots[2] / ptCnt;
+
+  workSlots[3] := 0;
+  workSlots[4] := 0;
+  workSlots[5] := 0;
+  for idxJ from 1 to ptCnt do
+    workSlots[3] := workSlots[3] + (xList[idxJ] - workSlots[1])^2;
+    workSlots[4] := workSlots[4] + (yList[idxJ] - workSlots[2])^2;
+    workSlots[5] := workSlots[5] + (xList[idxJ] - workSlots[1]) * (yList[idxJ] - workSlots[2]);
+  end;
+
+  if bm_has_ln(workSlots[1]) == 0 and bm_has_ln(workSlots[2]) == 0 then
+    workSlots[1] := ratnormal(workSlots[1]);
+    workSlots[2] := ratnormal(workSlots[2]);
+    workSlots[3] := ratnormal(workSlots[3]);
+    workSlots[4] := ratnormal(workSlots[4]);
+    workSlots[5] := ratnormal(workSlots[5]);
+    if ts_is0(workSlots[3]) == 1 then
+      workSlots[6] := 0;
+      workSlots[7] := workSlots[2];
+      workSlots[8] := 0;
+      workSlots[9] := 0;
+    else
+      workSlots[6] := ratnormal(workSlots[5] / workSlots[3]);
+      workSlots[7] := ratnormal(workSlots[2] - workSlots[6] * workSlots[1]);
+      if ts_is0(workSlots[4]) == 1 then
+        workSlots[8] := 0;
+        workSlots[9] := 0;
+      else
+        workSlots[8] := simplify(workSlots[5] / sqrt(ratnormal(workSlots[3] * workSlots[4])));
+        workSlots[9] := ratnormal((workSlots[5]^2) / (workSlots[3] * workSlots[4]));
+      end;
+    end;
+  else
+    if ts_is0(workSlots[3]) == 1 then
+      workSlots[6] := 0;
+      workSlots[7] := workSlots[2];
+      workSlots[8] := 0;
+      workSlots[9] := 0;
+    else
+      workSlots[6] := workSlots[5] / workSlots[3];
+      workSlots[7] := workSlots[2] - workSlots[6] * workSlots[1];
+      if ts_is0(workSlots[4]) == 1 then
+        workSlots[8] := 0;
+        workSlots[9] := 0;
+      else
+        workSlots[8] := workSlots[5] / sqrt(workSlots[3] * workSlots[4]);
+        workSlots[9] := (workSlots[5]^2) / (workSlots[3] * workSlots[4]);
+      end;
+    end;
+  end;
+
+  outPack   := [workSlots[1], workSlots[2], workSlots[3], workSlots[4], workSlots[5], workSlots[6], workSlots[7], workSlots[8], workSlots[9]];
+  workSlots := 0;
+  approx_mode := 0;
+  return outPack;
+END;
+
+//=============================================================================
+//  2. Mode 1 - All 5 Data Regression Models & Exact Graph Fit (bm_data)
+//=============================================================================
+bm_data() :=
+BEGIN
+  local argValues, paramList, paramCnt, idxJ, ptCnt, xList;
+  local yList, workSlots, packSlots, olsRes, cardRows, ptPairs;
+  local isList2, isPairList, baseExact, initExact, topBan, expDisp;
+  local pwrDisp, pwrInvDisp, expOk, pwrOk;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(t);
+
+  argValues := args;
+  paramList := argValues[2];
+  paramCnt  := size(paramList);
+  if paramCnt < 1 then
+    return ui_out("Error: Provide {xList}, {yList} or {{x1,y1}, {x2,y2}, ...}.", "DATA MODELS", "1:MML", "2:EXPLG", "3:OTHER", "4:STATS", "bm_fml");
+  end;
+
+  packSlots := ui_zeros_list(12);
+  isList2   := 0;
+  if paramCnt >= 2 then
+    if type(paramList[2]) == DOM_LIST or type(paramList[2]) == DOM_MATRIX then
+      isList2 := 1;
+    end;
+  end;
+
+  packSlots[5] := ts_ex(paramList[1]);
+  if isList2 == 1 then
+    packSlots[6] := ts_ex(paramList[2]);
+    packSlots[7] := 3;
+  else
+    isPairList := 0;
+    if type(packSlots[5]) == DOM_LIST then
+      if size(packSlots[5]) >= 2 then
+        if type(packSlots[5][1]) == DOM_LIST then
+          if size(packSlots[5][1]) == 2 then isPairList := 1; end;
+        end;
+      end;
+    end;
+    if isPairList == 1 then
+      xList := {};
+      yList := {};
+      for idxJ from 1 to size(packSlots[5]) do
+        xList := append(xList, packSlots[5][idxJ][1]);
+        yList := append(yList, packSlots[5][idxJ][2]);
+      end;
+      packSlots[5] := xList;
+      packSlots[6] := yList;
+      packSlots[7] := 2;
+    else
+      packSlots := 0;
+      return ui_out("Error: Provide {xList}, {yList} or {{x1,y1}, {x2,y2}, ...}.", "DATA MODELS", "1:MML", "2:EXPLG", "3:OTHER", "4:STATS", "bm_fml");
+    end;
+  end;
+
+  ptCnt := size(packSlots[5]);
+  if ptCnt != size(packSlots[6]) or ptCnt < 2 then
+    packSlots := 0;
+    return ui_out("Error: Data lists must have equal length >= 2.", "DATA MODELS", "1:MML", "2:EXPLG", "3:OTHER", "4:STATS", "bm_fml");
+  end;
+
+  xList   := {};
+  yList   := {};
+  ptPairs := {};
+  for idxJ from 1 to ptCnt do
+    xList   := append(xList, packSlots[5][idxJ]);
+    yList   := append(yList, packSlots[6][idxJ]);
+    ptPairs := append(ptPairs, {bm_r6(packSlots[5][idxJ]), bm_r6(packSlots[6][idxJ])});
+  end;
+
+  workSlots    := ui_zeros_list(88);
+  workSlots[1] := ptCnt;
+  if paramCnt >= packSlots[7] then workSlots[2] := bm_in(paramList[packSlots[7]]); else workSlots[2] := bm_r6(xList[ptCnt]); end;
+  if paramCnt >= packSlots[7] + 1 then workSlots[3] := bm_in(paramList[packSlots[7] + 1]); else workSlots[3] := 0; end;
+  if paramCnt >= packSlots[7] + 2 then workSlots[4] := bm_in(paramList[packSlots[7] + 2]); else workSlots[4] := bm_r6(yList[ptCnt]); end;
+
+  // 1. Linear Regression
+  olsRes        := bm_ols(xList, yList);
+  workSlots[52] := olsRes[1];
+  workSlots[53] := olsRes[2];
+  workSlots[54] := bm_r6(sqrt(ratnormal(olsRes[3] / (ptCnt - 1))));
+  workSlots[55] := bm_r6(sqrt(ratnormal(olsRes[4] / (ptCnt - 1))));
+  workSlots[56] := bm_r6(olsRes[5] / (ptCnt - 1));
+  workSlots[40] := bm_r6(olsRes[6]);
+  workSlots[41] := bm_r6(olsRes[7]);
+  workSlots[42] := bm_r6(olsRes[8]);
+  workSlots[43] := bm_r6(olsRes[9]);
+  workSlots[68] := bm_r6(olsRes[6] * workSlots[2] + olsRes[7]);
+  if ts_is0(olsRes[6]) == 0 then
+    workSlots[69] := bm_r6((workSlots[4] - olsRes[7]) / olsRes[6]);
+    workSlots[70] := bm_r6(-olsRes[7] / olsRes[6]);
+    workSlots[85] := bm_r6(1 / workSlots[40]) * (x - workSlots[41]);
+  else
+    workSlots[69] := "NONE    (m = 0)";
+    workSlots[70] := "NONE";
+    workSlots[85] := "NONE    (m = 0)";
+  end;
+  workSlots[84] := workSlots[40] * x + workSlots[41];
+
+  // 2. Exponential Fit y = a * b^x
+  expOk := 0;
+  if ts_sgn(min(yList)) == 1 then
+    expOk         := 1;
+    workSlots[50] := {};
+    for idxJ from 1 to ptCnt do
+      workSlots[50] := append(workSlots[50], ln(yList[idxJ]));
+    end;
+    olsRes        := bm_ols(xList, workSlots[50]);
+    workSlots[8]  := bm_r6(olsRes[6]);
+    workSlots[6]  := bm_r6(exp(olsRes[6]));
+    workSlots[7]  := bm_r6(exp(olsRes[7]));
+    workSlots[9]  := bm_r6(olsRes[8]);
+    workSlots[10] := bm_r6(olsRes[9]);
+    workSlots[11] := bm_r6(exp(olsRes[7] + olsRes[6] * workSlots[2]));
+    if ts_sgn(workSlots[4]) == 1 then
+      if ts_is0(olsRes[6]) == 0 then
+        workSlots[12] := bm_r6((ln(workSlots[4]) - olsRes[7]) / olsRes[6]);
+      else
+        workSlots[12] := "NONE    (k = 0)";
+      end;
+    else
+      workSlots[12] := "Requires y > 0";
+    end;
+    if ts_is0(workSlots[8]) == 0 then
+      workSlots[13] := bm_r6(1 / workSlots[8]) * ln(bm_r6(1 / workSlots[7]) * x);
+      workSlots[59] := bm_r6(ln(2) / abs(olsRes[6]));
+      workSlots[60] := bm_r6(ln(3) / abs(olsRes[6]));
+    else
+      workSlots[13] := "NONE    (k = 0)";
+      workSlots[59] := "N/A";
+      workSlots[60] := "N/A";
+    end;
+    workSlots[57] := bm_r6((exp(olsRes[6]) - 1) * 100);
+    if ts_sgn(olsRes[6]) == 1 then
+      packSlots[1] := "Exponential Growth (b > 1)";
+      packSlots[2] := "Doubling Time";
+    else
+      packSlots[1] := "Exponential Decay (0 < b < 1)";
+      packSlots[2] := "Half-Life";
+    end;
+    baseExact := ratnormal((yList[2] / yList[1]) ^ (1 / (xList[2] - xList[1])));
+    initExact := ratnormal(yList[1] / (baseExact ^ xList[1]));
+    if (type(baseExact) == DOM_INT or type(baseExact) == DOM_RAT) and ts_is0(workSlots[10] - 1) == 1 then
+      if ts_is0(initExact - 1) == 1 then
+        workSlots[80] := baseExact ^ x;
+        expDisp       := cat(bm_fmt(baseExact), "^x");
+      else
+        workSlots[80] := initExact * (baseExact ^ x);
+        expDisp       := cat(bm_fmt(initExact), "(", bm_fmt(baseExact), ")^x");
+      end;
+    else
+      if ts_is0(workSlots[7] - 1) == 1 then
+        workSlots[80] := workSlots[6] ^ x;
+        expDisp       := cat("(", bm_fmt(workSlots[6]), ")^x");
+      else
+        workSlots[80] := workSlots[7] * (workSlots[6] ^ x);
+        expDisp       := cat(bm_fmt(workSlots[7]), "(", bm_fmt(workSlots[6]), ")^x");
+      end;
+    end;
+    workSlots[81] := workSlots[7] * exp(workSlots[8] * t);
+  else
+    workSlots[6]  := "N/A"; workSlots[7] := "N/A"; workSlots[8] := "N/A";
+    workSlots[9]  := 0; workSlots[10] := 0;
+    workSlots[11] := "Requires Y > 0"; workSlots[12] := "Requires Y > 0";
+    workSlots[13] := "N/A"; workSlots[57] := "N/A";
+    workSlots[59] := "N/A"; workSlots[60] := "N/A";
+    packSlots[1]  := "Requires All Y > 0"; packSlots[2] := "N/A";
+    workSlots[80] := "Requires Y > 0"; workSlots[81] := "N/A";
+    expDisp       := "Requires Y > 0";
+  end;
+
+  // 3. Logarithmic Fit y = a + b * ln(x)
+  if ts_sgn(min(xList)) == 1 then
+    workSlots[51] := {};
+    for idxJ from 1 to ptCnt do
+      workSlots[51] := append(workSlots[51], ln(xList[idxJ]));
+    end;
+    olsRes        := bm_ols(workSlots[51], yList);
+    workSlots[15] := bm_r6(olsRes[6]);
+    workSlots[16] := bm_r6(olsRes[7]);
+    workSlots[17] := bm_r6(olsRes[8]);
+    workSlots[18] := bm_r6(olsRes[9]);
+    if ts_is0(olsRes[6]) == 0 then
+      workSlots[20] := bm_r6(exp((workSlots[4] - olsRes[7]) / olsRes[6]));
+      workSlots[21] := bm_r6(exp(-olsRes[7] / olsRes[6]));
+      workSlots[23] := exp(bm_r6(1 / workSlots[15]) * (x - workSlots[16]));
+    else
+      workSlots[20] := "NONE";
+      workSlots[21] := "NONE";
+      workSlots[23] := "NONE";
+    end;
+    if ts_sgn(workSlots[2]) == 1 then
+      workSlots[19] := bm_r6(olsRes[7] + olsRes[6] * ln(workSlots[2]));
+    else
+      workSlots[19] := "Undef (x_0 ≤ 0)";
+    end;
+    workSlots[22] := workSlots[16] + workSlots[15] * ln(x);
+  else
+    workSlots[15] := "N/A"; workSlots[16] := "N/A";
+    workSlots[17] := 0; workSlots[18] := 0;
+    workSlots[19] := "Requires X > 0"; workSlots[20] := "Requires X > 0";
+    workSlots[21] := "N/A"; workSlots[22] := "Requires X > 0";
+    workSlots[23] := "N/A";
+  end;
+
+  // 4. Logistic Fit y = c / (1 + a * e^(-b*x))
+  workSlots[24] := bm_r6(max(yList));
+  if ts_sgn(workSlots[3] - workSlots[24]) <= 0 then
+    workSlots[3] := bm_r6(2 * workSlots[24]);
+  end;
+
+  if ts_sgn(min(yList)) == 1 then
+    workSlots[30] := {};
+    for idxJ from 1 to ptCnt do
+      workSlots[30] := append(workSlots[30], ln((workSlots[3] - yList[idxJ]) / yList[idxJ]));
+    end;
+    olsRes        := bm_ols(xList, workSlots[30]);
+    workSlots[32] := bm_r6(-olsRes[6]);
+    workSlots[33] := bm_r6(exp(olsRes[7]));
+    workSlots[34] := bm_r6(olsRes[8]);
+    workSlots[35] := bm_r6(olsRes[9]);
+    workSlots[36] := bm_r6(workSlots[3] / (1 + exp(olsRes[7] + olsRes[6] * workSlots[2])));
+    workSlots[63] := bm_r6(workSlots[3] / (1 + exp(olsRes[7])));
+    if ts_is0(olsRes[6]) == 0 then
+      workSlots[64] := bm_r6(-olsRes[7] / olsRes[6]);
+    else
+      workSlots[64] := "N/A";
+    end;
+    workSlots[65] := bm_r6(workSlots[3] / 2);
+    workSlots[66] := bm_r6((-olsRes[6] * workSlots[3]) / 4);
+    if ts_sgn(workSlots[4]) == 1 then
+      if ts_sgn(workSlots[3] - workSlots[4]) == 1 then
+        workSlots[37] := bm_r6((olsRes[7] - ln((workSlots[3] - workSlots[4]) / workSlots[4])) / (-olsRes[6]));
+      else
+        workSlots[37] := "Out of Range (0, c)";
+      end;
+    else
+      workSlots[37] := "Out of Range (0, c)";
+    end;
+    if ts_is0(workSlots[32]) == 0 then
+      workSlots[38] := bm_r6(-1 / workSlots[32]) * ln(bm_r6(1 / workSlots[33]) * (workSlots[3] / x - 1));
+    else
+      workSlots[38] := "N/A";
+    end;
+    workSlots[83] := workSlots[3] / (1 + workSlots[33] * exp(-workSlots[32] * x));
+  else
+    workSlots[32] := "N/A"; workSlots[33] := "N/A"; workSlots[34] := 0; workSlots[35] := 0;
+    workSlots[36] := "Requires Y > 0"; workSlots[37] := "Requires Y > 0";
+    workSlots[38] := "N/A"; workSlots[63] := "N/A"; workSlots[64] := "N/A";
+    workSlots[65] := "N/A"; workSlots[66] := "N/A";
+    workSlots[83] := "Requires 0 < Y < c";
+  end;
+
+  // 5. Power Fit y = a * x^b
+  pwrOk := 0;
+  if ts_sgn(min(xList)) == 1 and ts_sgn(min(yList)) == 1 then
+    pwrOk         := 1;
+    olsRes        := bm_ols(workSlots[51], workSlots[50]);
+    workSlots[72] := bm_r6(olsRes[6]);
+    workSlots[73] := bm_r6(exp(olsRes[7]));
+    workSlots[44] := bm_r6(olsRes[8]);
+    workSlots[45] := bm_r6(olsRes[9]);
+    workSlots[74] := workSlots[73] * (x ^ workSlots[72]);
+    pwrDisp       := cat(bm_fmt(workSlots[73]), "x^(", bm_fmt(workSlots[72]), ")");
+    if ts_is0(workSlots[72]) == 0 then
+      workSlots[75] := (bm_r6(1 / workSlots[73]) * x) ^ bm_r6(1 / workSlots[72]);
+      pwrInvDisp    := cat("(", bm_fmt(bm_r6(1 / workSlots[73])), "x)^(", bm_fmt(bm_r6(1 / workSlots[72])), ")");
+    else
+      workSlots[75] := "N/A";
+      pwrInvDisp    := "N/A";
+    end;
+    if ts_sgn(workSlots[2]) == 1 then
+      workSlots[76] := bm_r6(exp(olsRes[7]) * (workSlots[2] ^ olsRes[6]));
+    else
+      workSlots[76] := "Undef (x_0 ≤ 0)";
+    end;
+    if ts_sgn(workSlots[4]) == 1 then
+      if ts_is0(olsRes[6]) == 0 then
+        workSlots[77] := bm_r6((workSlots[4] / exp(olsRes[7])) ^ (1 / olsRes[6]));
+      else
+        workSlots[77] := "N/A";
+      end;
+    else
+      workSlots[77] := "Requires y > 0";
+    end;
+  else
+    workSlots[44] := 0; workSlots[45] := 0;
+    workSlots[72] := "N/A"; workSlots[73] := "N/A";
+    workSlots[74] := "Requires X > 0 & Y > 0"; workSlots[75] := "N/A";
+    workSlots[76] := "N/A"; workSlots[77] := "N/A";
+    pwrDisp       := "Requires X > 0 & Y > 0";
+    pwrInvDisp    := "N/A";
+  end;
+
+  // Compare R^2 to select Best Fit Winner
+  workSlots[46] := workSlots[10];
+  workSlots[47] := "Exponential";
+  packSlots[3]  := abs(workSlots[9]);
+  if workSlots[18] > workSlots[46] then workSlots[46] := workSlots[18]; packSlots[3] := abs(workSlots[17]); workSlots[47] := "Logarithmic"; end;
+  if workSlots[35] > workSlots[46] then workSlots[46] := workSlots[35]; packSlots[3] := abs(workSlots[34]); workSlots[47] := "Logistic"; end;
+  if workSlots[43] > workSlots[46] then workSlots[46] := workSlots[43]; packSlots[3] := abs(workSlots[42]); workSlots[47] := "Linear"; end;
+  if workSlots[45] > workSlots[46] then workSlots[46] := workSlots[45]; packSlots[3] := abs(workSlots[44]); workSlots[47] := "Power"; end;
+
+  topBan := cat("n = ", fmt_num(ptCnt), " Pts | Best: ", workSlots[47]);
+  if size(topBan) > 38 then topBan := cat("Best: ", workSlots[47]); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if expOk == 1 then
+    cardRows := cat(cardRows, ui_row("1. Exponential Model @S@a · b^x@S@:", cat("@F@", expDisp, ui_cstr(workSlots[80])), cat("@B@@L@@N@@M@{a, b} = ", ui_fmt_brace({workSlots[7], workSlots[6]}), "  |  R^2 = ", bm_fmt(workSlots[10])), "Exp Fit"));
+  else
+    cardRows := cat(cardRows, ui_row("1. Exponential Model @S@a · b^x@S@:", expDisp, cat("@B@@L@@N@@M@{a, b} = ", ui_fmt_brace({workSlots[7], workSlots[6]}), "  |  R^2 = ", bm_fmt(workSlots[10])), "Exp Fit"));
+  end;
+  cardRows := cat(cardRows, ui_row("2. Logarithmic Model @S@a + b·ln(x)@S@:", bm_fcard(workSlots[22]), cat("@B@@L@@N@@M@{a, b} = ", ui_fmt_brace({workSlots[16], workSlots[15]}), "  |  R^2 = ", bm_fmt(workSlots[18])), "Log Fit"));
+  cardRows := cat(cardRows, ui_row("3. Linear Model @S@mx + b@S@:", bm_fcard(workSlots[84]), cat("@B@@L@@N@@M@{m, b} = ", ui_fmt_brace({workSlots[40], workSlots[41]}), "  |  R^2 = ", bm_fmt(workSlots[43])), "Linear Fit"));
+  cardRows := cat(cardRows, ui_row("4. Logistic Model @S@c / (1 + a·e^(-bx))@S@:", bm_fcard(workSlots[83]), cat("@B@@L@@N@@M@{c, a, b} = ", ui_fmt_brace({workSlots[3], workSlots[33], workSlots[32]}), "  |  R^2 = ", bm_fmt(workSlots[35])), "Logistic Fit"));
+  if pwrOk == 1 then
+    cardRows := cat(cardRows, ui_row("5. Power Model @S@a · x^b@S@:", cat("@F@", pwrDisp, ui_cstr(workSlots[74])), cat("@B@@L@@N@@M@{a, b} = ", ui_fmt_brace({workSlots[73], workSlots[72]}), "  |  R^2 = ", bm_fmt(workSlots[45])), "Power Fit"));
+  else
+    cardRows := cat(cardRows, ui_row("5. Power Model @S@a · x^b@S@:", pwrDisp, cat("@B@@L@@N@@M@{a, b} = ", ui_fmt_brace({workSlots[73], workSlots[72]}), "  |  R^2 = ", bm_fmt(workSlots[45])), "Power Fit"));
+  end;
+  cardRows := cat(cardRows, ui_row("6. Best Fit Winner:", cat("@V@", workSlots[47]), cat("@B@@L@@N@@M@Best |r| = ", bm_fmt(packSlots[3]), "  |  Best R^2 = ", bm_fmt(workSlots[46])), "Max R^2"));
+
+  cardRows := cat(cardRows, ui_row("#1. EXP & LOG MODEL DETAILS", "", "", cat("AT x_0 = ", bm_flat(workSlots[2]))));
+  cardRows := cat(cardRows, ui_row("Exp Continuous & Rate:", cat("Cont: ", bm_fcard(workSlots[81])), cat("@B@@L@@N@@M@k = ", bm_fmt(workSlots[8]), "  |  Pct Rate = ", bm_fmt(workSlots[57]), "%"), packSlots[1]));
+  cardRows := cat(cardRows, ui_row("Exp Inverse & Eval:", cat("f⁻¹(x): ", bm_fcard(workSlots[13])), cat("@B@@L@f(x_0): ", bm_vcard(workSlots[11]), ";;f⁻¹(y_0): ", bm_vcard(workSlots[12])), packSlots[2]));
+  cardRows := cat(cardRows, ui_row("Exp Timing & Bounds:", cat("T@U@2@U@: ", bm_vcard(workSlots[59]), ";;T@U@3@U@: ", bm_vcard(workSlots[60])), "@B@@L@D: (-∞@,@∞);;R: (0@,@∞)", "HA: y = 0"));
+  cardRows := cat(cardRows, ui_row("Log Inverse & Eval:", cat("f⁻¹(x): ", bm_fcard(workSlots[23])), cat("@B@@L@f(x_0): ", bm_vcard(workSlots[19]), ";;f⁻¹(y_0): ", bm_vcard(workSlots[20])), "VA: x = 0"));
+
+  cardRows := cat(cardRows, ui_row("#2. LOGISTIC, LINEAR & POWER", "", "", cat("CAP c = ", bm_flat(workSlots[3]))));
+  cardRows := cat(cardRows, ui_row("Logistic Max Growth & Eval:", cat("Half-Cap: @Y@{@g@", bm_fmt(workSlots[64]), "@,@", bm_fmt(workSlots[65]), "@g@}"), cat("@B@@L@f(x_0): ", bm_vcard(workSlots[36]), ";;f⁻¹(y_0): ", bm_vcard(workSlots[37])), "Max Rate bc/4"));
+  cardRows := cat(cardRows, ui_row("Logistic Inverse & Bounds:", bm_fcard(workSlots[38]), cat("@B@@L@D: (-∞@,@∞);;R: (0@,@", bm_fmt(workSlots[3]), ")"), "HAs: 0 & c"));
+  cardRows := cat(cardRows, ui_row("Linear Inverse & Eval:", cat("f⁻¹(x): ", bm_fcard(workSlots[85])), cat("@B@@L@f(x_0): ", bm_vcard(workSlots[68]), ";;f⁻¹(y_0): ", bm_vcard(workSlots[69])), "Linear"));
+  if pwrOk == 1 and pwrInvDisp != "N/A" then
+    cardRows := cat(cardRows, ui_row("Power Inverse & Eval:", cat("f⁻¹(x): @F@", pwrInvDisp, ui_cstr(workSlots[75])), cat("@B@@L@f(x_0): ", bm_vcard(workSlots[76]), ";;f⁻¹(y_0): ", bm_vcard(workSlots[77])), "Power"));
+  else
+    cardRows := cat(cardRows, ui_row("Power Inverse & Eval:", cat("f⁻¹(x): ", pwrInvDisp), cat("@B@@L@f(x_0): ", bm_vcard(workSlots[76]), ";;f⁻¹(y_0): ", bm_vcard(workSlots[77])), "Power"));
+  end;
+
+  cardRows := cat(cardRows, ui_row("#3. INPUT DATA & SUMMARY STATS", "", "", "TAP -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Input Data Points:", bm_pts_card(ptPairs), "", "Tap -> M1-M9"));
+  cardRows := cat(cardRows, ui_row("Means & Sample StdDev:", cat("Means {x̄, ȳ}: ", bm_vcard({bm_r6(workSlots[52]), bm_r6(workSlots[53])})), cat("@B@@L@@N@StdDev {s@U@x@U@, s@U@y@U@}: ", bm_vcard({workSlots[54], workSlots[55]}), "@L@@b@@L@@N@@M@Sample Cov = ", bm_fmt(workSlots[56])), "Stats"));
+
+  workSlots := 0; packSlots := 0; xList := 0; yList := 0; olsRes := 0;
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "DATA MODELS SUITE", "1:MML", "2:EXPLG", "3:OTHER", "4:STATS", "bm_fml");
+END;
+
+//=============================================================================
+//  3. Mode 2 - Financial, Purchasing Power & Compound Interest (bm_fin)
+//=============================================================================
+bm_fin() :=
+BEGIN
+  local argValues, paramList, paramCnt, workSlots, utilSlots, cardRows;
+  local topBan, compDisp, contDisp, invComp, invCont, pctRate;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(t);
+
+  argValues := args;
+  paramList := argValues[2];
+  paramCnt  := size(paramList);
+  if paramCnt < 3 then
+    return ui_out("Error: Provide (P, r, t, [n=1], [targetA]).", "FINANCE SUITE", "1:MML", "2:COMP", "3:PV", "4:TIME", "bm_fml");
+  end;
+
+  workSlots := ui_zeros_list(58);
+  utilSlots := ui_zeros_list(12);
+
+  workSlots[1] := bm_in(paramList[1]);
+  workSlots[2] := bm_in(paramList[2]);
+  if ts_sgn(workSlots[2] - 1) >= 0 then
+    workSlots[2] := bm_r6(workSlots[2] / 100);
+  end;
+  workSlots[3] := bm_in(paramList[3]);
+  if paramCnt >= 4 then workSlots[4] := bm_in(paramList[4]); else workSlots[4] := 1; end;
+  if paramCnt >= 5 then workSlots[5] := bm_in(paramList[5]); else workSlots[5] := bm_r6(2 * workSlots[1]); end;
+
+  if ts_sgn(workSlots[1]) <= 0 or ts_sgn(workSlots[2]) <= 0 or ts_sgn(workSlots[3]) <= 0 or ts_sgn(workSlots[4]) <= 0 then
+    workSlots := 0; utilSlots := 0;
+    return ui_out("Error: P, r, t, and n must all be positive.", "FINANCE SUITE", "1:MML", "2:COMP", "3:PV", "4:TIME", "bm_fml");
+  end;
+
+  utilSlots[8]  := bm_r6(workSlots[2]);
+  pctRate       := bm_r6(workSlots[2] * 100);
+  workSlots[33] := bm_r6(workSlots[2] / workSlots[4]);
+  workSlots[34] := bm_r6(workSlots[4] * workSlots[3]);
+  utilSlots[1]  := 1 + workSlots[2] / workSlots[4];
+  utilSlots[2]  := 1 + workSlots[2];
+  utilSlots[3]  := 1 + workSlots[2] / 2;
+  utilSlots[4]  := 1 + workSlots[2] / 4;
+  utilSlots[5]  := 1 + workSlots[2] / 12;
+  utilSlots[6]  := 1 + workSlots[2] / 52;
+  utilSlots[7]  := 1 + workSlots[2] / 365;
+  utilSlots[9]  := bm_r6(workSlots[5] / workSlots[1]);
+
+  workSlots[6]  := bm_r6(workSlots[1] * workSlots[2] * workSlots[3]);
+  workSlots[7]  := bm_r6(workSlots[1] + workSlots[6]);
+
+  workSlots[8]  := bm_r6(workSlots[1] * exp(workSlots[34] * ln(utilSlots[1])));
+  workSlots[9]  := bm_r6(workSlots[1] * exp(workSlots[2] * workSlots[3]));
+  workSlots[31] := bm_r6(workSlots[8] - workSlots[1]);
+  workSlots[32] := bm_r6(workSlots[9] - workSlots[1]);
+
+  workSlots[10] := bm_r6(workSlots[1] * exp(workSlots[3] * ln(utilSlots[2])));
+  workSlots[11] := bm_r6(workSlots[1] * exp(2 * workSlots[3] * ln(utilSlots[3])));
+  workSlots[12] := bm_r6(workSlots[1] * exp(4 * workSlots[3] * ln(utilSlots[4])));
+  workSlots[13] := bm_r6(workSlots[1] * exp(12 * workSlots[3] * ln(utilSlots[5])));
+  workSlots[35] := bm_r6(workSlots[1] * exp(52 * workSlots[3] * ln(utilSlots[6])));
+  workSlots[14] := bm_r6(workSlots[1] * exp(365 * workSlots[3] * ln(utilSlots[7])));
+
+  workSlots[15] := bm_r6(exp(workSlots[4] * ln(utilSlots[1])) - 1);
+  workSlots[16] := bm_r6(exp(workSlots[2]) - 1);
+  workSlots[36] := pctRate;
+  workSlots[37] := bm_r6((exp(2 * ln(utilSlots[3])) - 1) * 100);
+  workSlots[38] := bm_r6((exp(4 * ln(utilSlots[4])) - 1) * 100);
+  workSlots[39] := bm_r6((exp(12 * ln(utilSlots[5])) - 1) * 100);
+
+  workSlots[17] := bm_r6(workSlots[1] * exp(-workSlots[34] * ln(utilSlots[1])));
+  workSlots[18] := bm_r6(workSlots[1] * exp(-workSlots[2] * workSlots[3]));
+  workSlots[42] := bm_r6(workSlots[5] * exp(-workSlots[34] * ln(utilSlots[1])));
+  workSlots[43] := bm_r6(workSlots[5] * exp(-workSlots[2] * workSlots[3]));
+
+  workSlots[19] := bm_r6(ln(2) / (workSlots[4] * ln(utilSlots[1])));
+  workSlots[20] := bm_r6(ln(2) / workSlots[2]);
+  workSlots[21] := bm_r6(ln(3) / (workSlots[4] * ln(utilSlots[1])));
+  workSlots[22] := bm_r6(ln(3) / workSlots[2]);
+  if ts_sgn(workSlots[5]) == 1 then
+    workSlots[23] := bm_r6(ln(utilSlots[9]) / (workSlots[4] * ln(utilSlots[1])));
+    workSlots[24] := bm_r6(ln(utilSlots[9]) / workSlots[2]);
+    workSlots[46] := bm_r6(workSlots[4] * (exp(ln(utilSlots[9]) / workSlots[34]) - 1));
+    workSlots[47] := bm_r6(ln(utilSlots[9]) / workSlots[3]);
+  else
+    workSlots[23] := "Requires A > 0";
+    workSlots[24] := "Requires A > 0";
+    workSlots[46] := "Requires A > 0";
+    workSlots[47] := "Requires A > 0";
+  end;
+
+  workSlots[25] := bm_r6(workSlots[4] * (exp(ln(2) / workSlots[34]) - 1));
+  workSlots[26] := bm_r6(ln(2) / workSlots[3]);
+  workSlots[44] := bm_r6(workSlots[4] * (exp(ln(3) / workSlots[34]) - 1));
+  workSlots[45] := bm_r6(ln(3) / workSlots[3]);
+
+  workSlots[27] := workSlots[1] * (bm_r6(utilSlots[1]) ^ (workSlots[4] * t));
+  workSlots[29] := workSlots[1] * exp(utilSlots[8] * t);
+  workSlots[28] := bm_r6(1 / (workSlots[4] * ln(utilSlots[1]))) * ln(x / workSlots[1]);
+  workSlots[30] := bm_r6(1 / utilSlots[8]) * ln(x / workSlots[1]);
+
+  if ts_is0(workSlots[4] - 1) == 1 then
+    compDisp := cat(bm_fmt(workSlots[1]), "(", bm_fmt(bm_r6(utilSlots[1])), ")^t");
+  else
+    compDisp := cat(bm_fmt(workSlots[1]), "(", bm_fmt(bm_r6(utilSlots[1])), ")^(", bm_fmt(workSlots[4]), "t)");
+  end;
+  contDisp := cat(bm_fmt(workSlots[1]), "e^(", bm_fmt(utilSlots[8]), "t)");
+  invComp  := ts_swap_all(bm_fmt(workSlots[28]), "x", "A");
+  invCont  := ts_swap_all(bm_fmt(workSlots[30]), "x", "A");
+
+  workSlots[50] := bm_r6(workSlots[31] / workSlots[3]);
+  workSlots[51] := bm_r6(workSlots[32] / workSlots[3]);
+  workSlots[52] := round(workSlots[8] * 100) / 100.0;
+  workSlots[53] := round(workSlots[17] * 100) / 100.0;
+  workSlots[54] := round(workSlots[9] * 100) / 100.0;
+  workSlots[55] := round(workSlots[18] * 100) / 100.0;
+
+  topBan := cat("P=", bm_flat(workSlots[1]), ", r=", bm_flat(pctRate), "%, t=", bm_flat(workSlots[3]), ", n=", bm_flat(workSlots[4]));
+  if size(topBan) > 38 then topBan := cat("P=", bm_flat(workSlots[1]), ", r=", bm_flat(pctRate), "%"); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row("1. Purchasing Power / PV:", cat("Periodic: @V@", bm_fmt(workSlots[53]), ";;Cont: @V@", bm_fmt(workSlots[55])), cat("@B@@L@@N@@M@6-Dec Periodic = ", bm_fmt(workSlots[17]), "  |  Cont = ", bm_fmt(workSlots[18])), "Nearest Cent"));
+  cardRows := cat(cardRows, ui_row(cat("2. Future Value @S@A(", bm_fmt(workSlots[3]), ")@S@:"), cat("Periodic: @V@", bm_fmt(workSlots[52]), ";;Cont: @V@", bm_fmt(workSlots[54])), cat("@B@@L@@N@@M@6-Dec Periodic = ", bm_fmt(workSlots[8]), "  |  Int = ", bm_fmt(workSlots[31])), "Nearest Cent"));
+  cardRows := cat(cardRows, ui_row("3. Years to Target & Double:", cat("Target: ", bm_vcard(workSlots[23]), ";;Double: ", bm_vcard(workSlots[19])), cat("@B@@L@@N@@M@Cont: Target = ", bm_fmt(workSlots[24]), "y  |  Double = ", bm_fmt(workSlots[20]), "y"), cat("A = ", bm_fmt(workSlots[5]))));
+  cardRows := cat(cardRows, ui_row("4. Effective Rate @S@(APY %)@S@:", cat("Periodic: @V@", bm_fmt(bm_r6(workSlots[15] * 100)), "%;;Cont: @V@", bm_fmt(bm_r6(workSlots[16] * 100)), "%"), cat("@B@@L@@N@@M@Decimal: Periodic = ", bm_fmt(workSlots[15]), "  |  Cont = ", bm_fmt(workSlots[16])), "APY"));
+  cardRows := cat(cardRows, ui_row("5. Compound & Continuous @S@A(t)@S@:", cat("Comp: @F@", compDisp, ui_cstr(workSlots[27])), cat("@B@@L@@N@Cont: @F@", contDisp, ui_cstr(workSlots[29]), "@L@@b@@L@@N@@M@Model:  A(t) = P(1 + r/n)^(nt)  |  P·e^(rt)"), "Growth Models"));
+
+  cardRows := cat(cardRows, ui_row("#1. COMPOUNDING FREQUENCIES", "", "", cat("t = ", bm_flat(workSlots[3]), " YEARS")));
+  cardRows := cat(cardRows, ui_row("Annual (n=1) & Semi (n=2):", cat("n=1: ", bm_vcard(workSlots[10]), ";;n=2: ", bm_vcard(workSlots[11])), "", "Low Freq"));
+  cardRows := cat(cardRows, ui_row("Quarterly (n=4) & Monthly (n=12):", cat("n=4: ", bm_vcard(workSlots[12]), ";;n=12: ", bm_vcard(workSlots[13])), "", "Mid Freq"));
+  cardRows := cat(cardRows, ui_row("Weekly (n=52) & Daily (n=365):", cat("n=52: ", bm_vcard(workSlots[35]), ";;n=365: ", bm_vcard(workSlots[14])), "", "High Freq"));
+  cardRows := cat(cardRows, ui_row("Simple Interest & Cont Gain:", cat("Simple A: ", bm_vcard(workSlots[7]), ";;Cont - Comp: ", bm_vcard(bm_r6(workSlots[9] - workSlots[8]))), cat("@B@@L@@N@@M@Simple I = ", bm_fmt(workSlots[6]), "  |  Periodic i = ", bm_fmt(workSlots[33]), "  |  N = ", bm_fmt(workSlots[34])), "Baseline"));
+
+  cardRows := cat(cardRows, ui_row("#2. PV, RATES & INVERSE TIME", "", "", "ANALYSIS"));
+  cardRows := cat(cardRows, ui_row(cat("PV to Reach Target @S@A = ", bm_fmt(workSlots[5]), "@S@:"), cat("Periodic: ", bm_vcard(workSlots[42]), ";;Cont: ", bm_vcard(workSlots[43])), "@B@@L@@N@@M@Initial Deposit Needed Today", "Discounted PV"));
+  cardRows := cat(cardRows, ui_row("APY % Grid @S@(n = 1, 2, 4, 12)@S@:", cat("n=1: @V@", bm_fmt(workSlots[36]), "%;;n=2: @V@", bm_fmt(workSlots[37]), "%"), cat("@B@@L@n=4: @V@", bm_fmt(workSlots[38]), "%;;n=12: @V@", bm_fmt(workSlots[39]), "%"), "Effective %"));
+  cardRows := cat(cardRows, ui_row("Inverse Time @S@t(A)@S@:", cat("Comp: @F@", invComp, ui_cstr(workSlots[28])), cat("@B@@L@@N@Cont: @F@", invCont, ui_cstr(workSlots[30])), "Solve for t"));
+  cardRows := cat(cardRows, ui_row("Average Growth Rate & Bounds:", cat("AROC: ", bm_vcard(workSlots[50]), ";;Cont AROC: ", bm_vcard(workSlots[51])), cat("@B@@L@D: [0@,@∞);;R: [", bm_fmt(workSlots[1]), "@,@∞)"), "t ≥ 0"));
+
+  cardRows := cat(cardRows, ui_row("#3. TIME & RATE SOLVERS", "", "", "SOLVE t & r"));
+  cardRows := cat(cardRows, ui_row("Years to Double & Triple:", cat("Double: ", bm_vcard(workSlots[19]), ";;Triple: ", bm_vcard(workSlots[21])), cat("@B@@L@@N@@M@Cont: Double = ", bm_fmt(workSlots[20]), "y  |  Triple = ", bm_fmt(workSlots[22]), "y"), "Periodic n"));
+  cardRows := cat(cardRows, ui_row(cat("Years to Target @S@A = ", bm_fmt(workSlots[5]), "@S@:"), cat("Periodic: ", bm_vcard(workSlots[23]), ";;Cont: ", bm_vcard(workSlots[24])), cat("@B@@L@@N@@M@Target Ratio = ", bm_fmt(utilSlots[9])), "Log Solver"));
+  cardRows := cat(cardRows, ui_row(cat("Rate r to Double / Triple in ", bm_fmt(workSlots[3]), "y:"), cat("Double: ", bm_vcard(workSlots[25]), ";;Triple: ", bm_vcard(workSlots[44])), cat("@B@@L@@N@@M@Cont: Double = ", bm_fmt(workSlots[26]), "  |  Triple = ", bm_fmt(workSlots[45])), "Required r"));
+  cardRows := cat(cardRows, ui_row(cat("Rate r for ", bm_fmt(workSlots[5]), " in ", bm_fmt(workSlots[3]), "y:"), cat("Periodic: ", bm_vcard(workSlots[46]), ";;Cont: ", bm_vcard(workSlots[47])), "", "Target Rate"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "FINANCE SUITE", "1:MML", "2:COMP", "3:PV", "4:TIME", "bm_fml");
+END;
+
+//=============================================================================
+//  4. Mode 3 - Uninhibited Growth, Decay & Carbon-14 Suite (bm_exp)
+//     Zero Calculus - Keeps AROC, Half-Life / Doubling Time & t(A)
+//=============================================================================
+bm_exp() :=
+BEGIN
+  local argValues, paramList, paramCnt, workSlots, utilSlots, cardRows;
+  local topBan, contDisp, facDisp, invDisp;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(t);
+
+  argValues := args;
+  paramList := argValues[2];
+  paramCnt  := size(paramList);
+  if paramCnt < 2 then
+    return ui_out("Error: Provide (A0, kOrT1, [A1=0], [t0=1], [targetA]).", "GROWTH / DECAY", "1:MML", "2:RATE", "3:EVAL", "4:C14", "bm_fml");
+  end;
+
+  workSlots := ui_zeros_list(36);
+  utilSlots := ui_zeros_list(8);
+
+  workSlots[1] := bm_in(paramList[1]);
+  workSlots[2] := bm_in(paramList[2]);
+  if paramCnt >= 3 then workSlots[3] := bm_in(paramList[3]); else workSlots[3] := 0; end;
+  if paramCnt >= 4 then workSlots[4] := bm_in(paramList[4]); else workSlots[4] := 1; end;
+  if paramCnt >= 5 then workSlots[5] := bm_in(paramList[5]); else workSlots[5] := bm_r6(2 * workSlots[1]); end;
+
+  if ts_sgn(workSlots[1]) <= 0 then
+    workSlots := 0; utilSlots := 0;
+    return ui_out("Error: Initial amount A0 must be positive.", "GROWTH / DECAY", "1:MML", "2:RATE", "3:EVAL", "4:C14", "bm_fml");
+  end;
+
+  utilSlots[3] := bm_r6(workSlots[5] / workSlots[1]);
+  if ts_sgn(workSlots[3]) == 1 then
+    if ts_is0(workSlots[2]) == 1 then
+      workSlots := 0; utilSlots := 0;
+      return ui_out("Error: Time t1 must be non-zero when A1 is provided.", "GROWTH / DECAY", "1:MML", "2:RATE", "3:EVAL", "4:C14", "bm_fml");
+    end;
+    utilSlots[4]  := bm_r6(workSlots[3] / workSlots[1]);
+    workSlots[6]  := ln(utilSlots[4]) / workSlots[2];
+    workSlots[21] := cat("From (", bm_fmt(workSlots[2]), ", ", bm_fmt(workSlots[3]), ")");
+  else
+    workSlots[6]  := workSlots[2];
+    workSlots[21] := "Direct Rate k";
+  end;
+
+  if ts_is0(workSlots[6]) == 1 then
+    workSlots := 0; utilSlots := 0;
+    return ui_out("Error: Growth/decay rate k must be non-zero.", "GROWTH / DECAY", "1:MML", "2:RATE", "3:EVAL", "4:C14", "bm_fml");
+  end;
+
+  workSlots[7]  := bm_r6(workSlots[6]);
+  workSlots[8]  := bm_r6(exp(workSlots[6]));
+  workSlots[9]  := bm_r6(workSlots[6] * 100);
+  workSlots[22] := bm_r6((exp(workSlots[6]) - 1) * 100);
+  workSlots[10] := bm_r6(ln(2) / abs(workSlots[6]));
+  workSlots[11] := bm_r6(ln(3) / abs(workSlots[6]));
+  workSlots[13] := bm_r6(-ln(2) / 5730);
+  if ts_sgn(workSlots[5]) == 1 then
+    workSlots[14] := bm_r6((-5730 * ln(utilSlots[3])) / ln(2));
+    workSlots[17] := bm_r6(ln(utilSlots[3]) / workSlots[6]);
+  else
+    workSlots[14] := "Requires A > 0";
+    workSlots[17] := "Requires A > 0";
+  end;
+  workSlots[23] := bm_r6(100 * (2 ^ (-workSlots[4] / 5730)));
+
+  workSlots[15] := bm_r6(workSlots[1] * exp(workSlots[6] * workSlots[4]));
+  workSlots[25] := bm_r6(exp(workSlots[6] * workSlots[4]) * 100);
+  workSlots[26] := bm_r6(workSlots[15] - workSlots[1]);
+  if ts_is0(workSlots[4]) == 0 then
+    workSlots[27] := bm_r6(workSlots[26] / workSlots[4]);
+  else
+    workSlots[27] := "N/A    (t_0 = 0)";
+  end;
+
+  workSlots[19] := workSlots[1] * exp(workSlots[7] * t);
+  workSlots[28] := workSlots[1] * (workSlots[8] ^ t);
+  workSlots[20] := bm_r6(1 / workSlots[7]) * ln(x / workSlots[1]);
+
+  contDisp := cat(bm_fmt(workSlots[1]), "e^(", bm_fmt(workSlots[7]), "t)");
+  facDisp  := cat(bm_fmt(workSlots[1]), "(", bm_fmt(workSlots[8]), ")^t");
+  invDisp  := ts_swap_all(bm_fmt(workSlots[20]), "x", "A");
+
+  workSlots[29] := bm_r6(ln(10) / abs(workSlots[6]));
+  workSlots[30] := bm_r6(ln(4) / abs(workSlots[6]));
+  workSlots[31] := workSlots[10];
+  workSlots[32] := bm_r6(-ln(0.75) / abs(workSlots[6]));
+  workSlots[33] := bm_r6(-ln(0.9) / abs(workSlots[6]));
+
+  if ts_sgn(workSlots[6]) == 1 then
+    utilSlots[1] := "Exponential Growth (k > 0)";
+    utilSlots[2] := cat("[", bm_fmt(workSlots[1]), "@,@∞)");
+    utilSlots[5] := "Doubling Time";
+  else
+    utilSlots[1] := "Exponential Decay (k < 0)";
+    utilSlots[2] := cat("(0@,@", bm_fmt(workSlots[1]), "]");
+    utilSlots[5] := "Half-Life";
+  end;
+
+  topBan := cat("A@U@0@U@=", bm_flat(workSlots[1]), ", k=", bm_flat(workSlots[7]));
+  if size(topBan) > 38 then topBan := cat("A@U@0@U@=", bm_flat(workSlots[1])); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row("1. Model @S@A(t) = A@U@0@U@·e^(kt)@S@:", cat("Cont: @F@", contDisp, ui_cstr(workSlots[19])), cat("@B@@L@@N@Factor: @F@", facDisp, ui_cstr(workSlots[28]), "@L@@b@@L@@N@@M@Model:  A(t) = A@U@0@U@·e^(kt)  |  A@U@0@U@·b^t"), utilSlots[1]));
+  cardRows := cat(cardRows, ui_row(cat("2. Amount @S@A(", bm_fmt(workSlots[4]), ")@S@:"), bm_vcard(workSlots[15]), cat("@B@@L@@N@@M@Net Change = ", bm_fmt(workSlots[26]), "  |  Pct of A@U@0@U@ = ", bm_fmt(workSlots[25]), "%"), "Evaluated"));
+  cardRows := cat(cardRows, ui_row(cat("3. Time to Reach @S@A = ", bm_fmt(workSlots[5]), "@S@:"), bm_vcard(workSlots[17]), cat("@B@@L@@N@@M@", utilSlots[5], " = ", bm_fmt(workSlots[10]), "  |  Triple = ", bm_fmt(workSlots[11])), "Target Time"));
+  cardRows := cat(cardRows, ui_row("4. Rate k & Factor b:", cat("Rate k: ", bm_vcard(workSlots[7]), ";;Base b: ", bm_vcard(workSlots[8])), cat("@B@@L@@N@@M@", workSlots[21]), "Parameters"));
+  cardRows := cat(cardRows, ui_row("5. Inverse @S@t(A)@S@ & Bounds:", cat("@F@", invDisp, ui_cstr(workSlots[20])), cat("@B@@L@D: [0@,@∞);;R: ", utilSlots[2]), "t ≥ 0"));
+
+  cardRows := cat(cardRows, ui_row("#1. RATES & MILESTONES", "", "", "RATES"));
+  cardRows := cat(cardRows, ui_row("Nominal vs Effective % Rate:", cat("Nominal: @V@", bm_fmt(workSlots[9]), "%;;Effective: @V@", bm_fmt(workSlots[22]), "%"), "@B@@L@@N@@M@Continuous 100k vs Per-Step 100(e^k - 1)", "% Rates"));
+  cardRows := cat(cardRows, ui_row("Milestone Decay / Growth Times:", cat("90%: ", bm_vcard(workSlots[33]), ";;75%: ", bm_vcard(workSlots[32])), cat("@B@@L@50%: ", bm_vcard(workSlots[31]), ";;25%: ", bm_vcard(workSlots[30]), "@L@@b@@L@@N@10%: ", bm_vcard(workSlots[29])), "Key Times"));
+
+  cardRows := cat(cardRows, ui_row("#2. EVALUATION & AROC AT t_0", "", "", cat("AT t_0 = ", bm_flat(workSlots[4]))));
+  cardRows := cat(cardRows, ui_row(cat("Average Rate on [0, ", bm_fmt(workSlots[4]), "]:"), cat("AROC: ", bm_vcard(workSlots[27]), ";;Net ΔA: ", bm_vcard(workSlots[26])), cat("@B@@L@@N@@M@Model:  (A(t_0) - A(0)) / t_0"), "Precalc AROC"));
+  cardRows := cat(cardRows, ui_row("Initial Anchor Point:", bm_pts_card({{0, workSlots[1]}}, "Anchor "), cat("@B@@L@@N@@M@Target Ratio A / A@U@0@U@ = ", bm_fmt(utilSlots[3])), "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#3. CARBON-14 DATING", "", "", "T@U@half@U@ = 5730y"));
+  cardRows := cat(cardRows, ui_row("C-14 Constant & Age:", cat("k@U@C14@U@: ", bm_vcard(workSlots[13]), ";;Age: ", bm_vcard(workSlots[14])), cat("@B@@L@@N@@M@Using Ratio A / A@U@0@U@ = ", bm_fmt(utilSlots[3])), "Radiocarbon"));
+  cardRows := cat(cardRows, ui_row(cat("C-14 % Left at t_0 = ", bm_fmt(workSlots[4]), "y:"), cat("@V@", bm_fmt(workSlots[23]), "%"), "@B@@L@@N@@M@Model:  100 · 2^(-t / 5730)", "% Remaining"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "GROWTH / DECAY", "1:MML", "2:RATE", "3:EVAL", "4:C14", "bm_fml");
+END;
+
+//=============================================================================
+//  5. Mode 4 - Newton Law of Cooling / Warming Suite (bm_cool)
+//     Zero Calculus - Keeps AROC, Thermal Milestones & t(u)
+//=============================================================================
+bm_cool() :=
+BEGIN
+  local argValues, paramList, paramCnt, workSlots, utilSlots, cardRows;
+  local topBan, contDisp, facDisp, invDisp, ratioT;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(t);
+
+  argValues := args;
+  paramList := argValues[2];
+  paramCnt  := size(paramList);
+  if paramCnt < 3 then
+    return ui_out("Error: Provide (T, u0, kOrT1, [u1=0], [t0=10], [uTarg]).", "NEWTON COOLING", "1:MML", "2:RATE", "3:EVAL", "4:MILE", "bm_fml");
+  end;
+
+  workSlots := ui_zeros_list(36);
+  utilSlots := ui_zeros_list(8);
+
+  workSlots[1] := bm_in(paramList[1]);
+  workSlots[2] := bm_in(paramList[2]);
+  workSlots[3] := bm_in(paramList[3]);
+  if paramCnt >= 4 then workSlots[4] := bm_in(paramList[4]); else workSlots[4] := 0; end;
+  if paramCnt >= 5 then workSlots[5] := bm_in(paramList[5]); else workSlots[5] := 10; end;
+  if paramCnt >= 6 then workSlots[6] := bm_in(paramList[6]); else workSlots[6] := bm_r6((workSlots[2] + workSlots[1]) / 2); end;
+
+  workSlots[7] := bm_r6(workSlots[2] - workSlots[1]);
+  if ts_is0(workSlots[7]) == 1 then
+    workSlots := 0; utilSlots := 0;
+    return ui_out("Error: Initial temp u(0) cannot equal ambient temp T.", "NEWTON COOLING", "1:MML", "2:RATE", "3:EVAL", "4:MILE", "bm_fml");
+  end;
+
+  if ts_is0(workSlots[4]) == 0 then
+    if ts_is0(workSlots[3]) == 1 then
+      workSlots := 0; utilSlots := 0;
+      return ui_out("Error: Time t1 must be non-zero when u1 is provided.", "NEWTON COOLING", "1:MML", "2:RATE", "3:EVAL", "4:MILE", "bm_fml");
+    end;
+    utilSlots[5] := bm_r6((workSlots[4] - workSlots[1]) / workSlots[7]);
+    if ts_sgn(utilSlots[5]) <= 0 then
+      workSlots := 0; utilSlots := 0;
+      return ui_out("Error: Observed temp u1 must lie between u(0) and ambient T.", "NEWTON COOLING", "1:MML", "2:RATE", "3:EVAL", "4:MILE", "bm_fml");
+    end;
+    workSlots[8]  := ln(utilSlots[5]) / workSlots[3];
+    workSlots[17] := cat("From u(", bm_fmt(workSlots[3]), ") = ", bm_fmt(workSlots[4]));
+  else
+    workSlots[8]  := workSlots[3];
+    workSlots[17] := "Direct Cooling Rate k";
+  end;
+
+  if ts_is0(workSlots[8]) == 1 then
+    workSlots := 0; utilSlots := 0;
+    return ui_out("Error: Thermal rate k must be non-zero.", "NEWTON COOLING", "1:MML", "2:RATE", "3:EVAL", "4:MILE", "bm_fml");
+  end;
+
+  workSlots[9]  := bm_r6(workSlots[8]);
+  workSlots[18] := bm_r6(exp(workSlots[8]));
+  workSlots[19] := bm_r6((1 - exp(workSlots[8])) * 100);
+  workSlots[21] := bm_r6(workSlots[7] * exp(workSlots[8] * workSlots[5]));
+  workSlots[10] := bm_r6(workSlots[1] + workSlots[21]);
+  workSlots[22] := bm_r6(exp(workSlots[8] * workSlots[5]) * 100);
+  workSlots[30] := bm_r6(workSlots[10] - workSlots[2]);
+  if ts_is0(workSlots[5]) == 0 then
+    workSlots[23] := bm_r6(workSlots[30] / workSlots[5]);
+  else
+    workSlots[23] := "N/A    (t_0 = 0)";
+  end;
+
+  ratioT := bm_r6((workSlots[6] - workSlots[1]) / workSlots[7]);
+  if ts_sgn(ratioT) == 1 then
+    workSlots[12] := bm_r6(ln(ratioT) / workSlots[8]);
+  else
+    workSlots[12] := "Out of Thermal Range";
+  end;
+
+  workSlots[13] := bm_r6(-ln(2) / workSlots[8]);
+  workSlots[24] := bm_r6(ln(0.75) / workSlots[8]);
+  workSlots[25] := bm_r6(-ln(4) / workSlots[8]);
+  workSlots[26] := bm_r6(-ln(10) / workSlots[8]);
+  workSlots[27] := bm_r6(-ln(20) / workSlots[8]);
+  workSlots[28] := bm_r6(-ln(100) / workSlots[8]);
+
+  workSlots[15] := workSlots[1] + workSlots[7] * exp(workSlots[9] * t);
+  workSlots[29] := workSlots[1] + workSlots[7] * (workSlots[18] ^ t);
+  workSlots[16] := bm_r6(1 / workSlots[9]) * ln((x - workSlots[1]) / workSlots[7]);
+  invDisp       := ts_swap_all(bm_fmt(workSlots[16]), "x", "u");
+
+  if ts_sgn(workSlots[7]) == 1 then
+    contDisp     := cat(bm_fmt(workSlots[1]), " + ", bm_fmt(workSlots[7]), "e^(", bm_fmt(workSlots[9]), "t)");
+    facDisp      := cat(bm_fmt(workSlots[1]), " + ", bm_fmt(workSlots[7]), "(", bm_fmt(workSlots[18]), ")^t");
+    utilSlots[1] := "Cooling Process (u(0) > T)";
+    utilSlots[4] := cat("(", bm_fmt(workSlots[1]), "@,@", bm_fmt(workSlots[2]), "]");
+  else
+    contDisp     := cat(bm_fmt(workSlots[1]), " - ", bm_fmt(-workSlots[7]), "e^(", bm_fmt(workSlots[9]), "t)");
+    facDisp      := cat(bm_fmt(workSlots[1]), " - ", bm_fmt(-workSlots[7]), "(", bm_fmt(workSlots[18]), ")^t");
+    utilSlots[1] := "Warming Process (u(0) < T)";
+    utilSlots[4] := cat("[", bm_fmt(workSlots[2]), "@,@", bm_fmt(workSlots[1]), ")");
+  end;
+
+  topBan := cat("T=", bm_flat(workSlots[1]), ", u(0)=", bm_flat(workSlots[2]), ", k=", bm_flat(workSlots[9]));
+  if size(topBan) > 38 then topBan := cat("T=", bm_flat(workSlots[1]), ", u(0)=", bm_flat(workSlots[2])); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row("1. Model @S@u(t) = T + D@U@0@U@·e^(kt)@S@:", cat("Cont: @F@", contDisp, ui_cstr(workSlots[15])), cat("@B@@L@@N@Factor: @F@", facDisp, ui_cstr(workSlots[29]), "@L@@b@@L@@N@@M@Model:  u(t) = T + (u(0) - T)·e^(kt)"), utilSlots[1]));
+  cardRows := cat(cardRows, ui_row(cat("2. Temp @S@u(", bm_fmt(workSlots[5]), ")@S@:"), bm_vcard(workSlots[10]), cat("@B@@L@@N@@M@Gap Left = ", bm_fmt(workSlots[21]), "  |  Pct Gap = ", bm_fmt(workSlots[22]), "%"), "Evaluated"));
+  cardRows := cat(cardRows, ui_row(cat("3. Time to Reach @S@u = ", bm_fmt(workSlots[6]), "@S@:"), bm_vcard(workSlots[12]), cat("@B@@L@@N@@M@Half-Gap Time = ", bm_fmt(workSlots[13])), "Target Time"));
+  cardRows := cat(cardRows, ui_row("4. Thermal Rate k & Initial Gap:", cat("Rate k: ", bm_vcard(workSlots[9]), ";;Gap D@U@0@U@: ", bm_vcard(workSlots[7])), cat("@B@@L@@N@@M@", workSlots[17], "  |  Step Loss = ", bm_fmt(workSlots[19]), "%"), "Parameters"));
+  cardRows := cat(cardRows, ui_row("5. Inverse @S@t(u)@S@ & Bounds:", cat("@F@", invDisp, ui_cstr(workSlots[16])), cat("@B@@L@D: [0@,@∞);;R: ", utilSlots[4]), cat("HA: y = ", bm_fmt(workSlots[1]))));
+
+  cardRows := cat(cardRows, ui_row("#1. THERMAL PARAMETERS & ANCHOR", "", "", "THERMAL"));
+  cardRows := cat(cardRows, ui_row("Per-Step Retention & Loss:", cat("Factor b: ", bm_vcard(workSlots[18]), ";;Step Loss: @V@", bm_fmt(workSlots[19]), "%"), "@B@@L@@N@@M@b = e^k  |  Per-Unit Gap Drop = 100(1 - e^k)%", "Decay Factor"));
+  cardRows := cat(cardRows, ui_row("Initial Anchor Point:", bm_pts_card({{0, workSlots[2]}}, "Anchor "), cat("@B@@L@@N@@M@Ambient Asymptote T = ", bm_fmt(workSlots[1])), "Tap -> M1-M9"));
+
+  cardRows := cat(cardRows, ui_row("#2. EVALUATION & AROC AT t_0", "", "", cat("AT t_0 = ", bm_flat(workSlots[5]))));
+  cardRows := cat(cardRows, ui_row(cat("Average Thermal Rate [0, ", bm_fmt(workSlots[5]), "]:"), cat("AROC: ", bm_vcard(workSlots[23]), ";;Net Δu: ", bm_vcard(workSlots[30])), "@B@@L@@N@@M@Model:  (u(t_0) - u(0)) / t_0", "Precalc AROC"));
+  cardRows := cat(cardRows, ui_row(cat("Target Temp @S@u = ", bm_fmt(workSlots[6]), "@S@:"), cat("Time t: ", bm_vcard(workSlots[12])), cat("@B@@L@@N@@M@Target Gap Ratio = ", bm_fmt(ratioT)), "Log Solver"));
+
+  cardRows := cat(cardRows, ui_row("#3. THERMAL LOSS MILESTONES", "", "", "GAP DECAY"));
+  cardRows := cat(cardRows, ui_row("25%, 50% & 75% Gap Lost:", cat("25%: ", bm_vcard(workSlots[24]), ";;50%: ", bm_vcard(workSlots[13])), cat("@B@@L@75%: ", bm_vcard(workSlots[25]), ";;u(50%): ", bm_vcard(bm_r6(workSlots[1] + 0.5 * workSlots[7]))), "Mid Milestones"));
+  cardRows := cat(cardRows, ui_row("90%, 95% & 99% Gap Lost:", cat("90%: ", bm_vcard(workSlots[26]), ";;95%: ", bm_vcard(workSlots[27])), cat("@B@@L@99%: ", bm_vcard(workSlots[28]), ";;u(99%): ", bm_vcard(bm_r6(workSlots[1] + 0.01 * workSlots[7]))), "Near Ambient"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "NEWTON COOLING", "1:MML", "2:RATE", "3:EVAL", "4:MILE", "bm_fml");
+END;
+
+//=============================================================================
+//  6. Mode 5 - Logistic Growth & Decay Suite (bm_logi)
+//     Zero Calculus - Keeps AROC, Half-Cap Point (ln(a)/b, c/2), bc/4 & t(P)
+//=============================================================================
+bm_logi() :=
+BEGIN
+  local argValues, paramList, paramCnt, workSlots, utilSlots, cardRows;
+  local topBan, stdDisp, posDisp, invDisp;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(t);
+
+  argValues := args;
+  paramList := argValues[2];
+  paramCnt  := size(paramList);
+  if paramCnt < 3 then
+    return ui_out("Error: Provide (c, a, b, [t0=1], [targetP]).", "LOGISTIC SUITE", "1:MML", "2:FORM", "3:EVAL", "4:MILE", "bm_fml");
+  end;
+
+  workSlots := ui_zeros_list(38);
+  utilSlots := ui_zeros_list(8);
+
+  workSlots[1] := bm_in(paramList[1]);
+  workSlots[2] := bm_in(paramList[2]);
+  workSlots[3] := bm_in(paramList[3]);
+  if paramCnt >= 4 then workSlots[4] := bm_in(paramList[4]); else workSlots[4] := 1; end;
+  if paramCnt >= 5 then workSlots[5] := bm_in(paramList[5]); else workSlots[5] := bm_r6(workSlots[1] / 2); end;
+
+  if ts_sgn(workSlots[1]) <= 0 or ts_is0(workSlots[3]) == 1 or ts_is0(1 + workSlots[2]) == 1 then
+    workSlots := 0; utilSlots := 0;
+    return ui_out("Error: Capacity c > 0, rate b != 0, and a != -1 required.", "LOGISTIC SUITE", "1:MML", "2:FORM", "3:EVAL", "4:MILE", "bm_fml");
+  end;
+
+  utilSlots[3]  := bm_r6(workSlots[3]);
+  utilSlots[4]  := workSlots[1] / (1 + workSlots[2]);
+  workSlots[6]  := bm_r6(utilSlots[4]);
+  workSlots[25] := bm_r6((utilSlots[4] / workSlots[1]) * 100);
+  workSlots[8]  := bm_r6(workSlots[1] / 2);
+
+  if ts_sgn(workSlots[2]) == 1 then
+    workSlots[7] := bm_r6(ln(workSlots[2]) / workSlots[3]);
+  else
+    workSlots[7] := "NONE";
+  end;
+
+  workSlots[9]  := bm_r6((workSlots[3] * workSlots[1]) / 4);
+  utilSlots[5]  := workSlots[1] / (1 + workSlots[2] * exp(-workSlots[3] * workSlots[4]));
+  workSlots[10] := bm_r6(utilSlots[5]);
+  workSlots[29] := bm_r6((utilSlots[5] / workSlots[1]) * 100);
+  workSlots[30] := bm_r6(workSlots[1] - utilSlots[5]);
+  workSlots[35] := bm_r6(utilSlots[5] - utilSlots[4]);
+  if ts_is0(workSlots[4]) == 0 then
+    workSlots[31] := bm_r6(workSlots[35] / workSlots[4]);
+  else
+    workSlots[31] := "N/A    (t_0 = 0)";
+  end;
+
+  workSlots[12] := "Out of Range (0, c)";
+  workSlots[24] := "Out of Range (0, c)";
+  if ts_sgn(workSlots[5]) == 1 then
+    if ts_sgn(workSlots[1] - workSlots[5]) == 1 then
+      if ts_sgn(workSlots[2]) == 1 then
+        utilSlots[6]  := bm_r6((workSlots[1] / workSlots[5] - 1) / workSlots[2]);
+        workSlots[12] := bm_r6(-ln(utilSlots[6]) / workSlots[3]);
+        workSlots[24] := cat("-ln(", bm_fmt(utilSlots[6]), ") / ", bm_fmt(workSlots[3]));
+      end;
+    end;
+  end;
+
+  workSlots[32] := "Exceeds Cap c";
+  if ts_sgn(workSlots[1] - 2 * utilSlots[4]) == 1 then
+    if ts_sgn(workSlots[2]) == 1 then
+      workSlots[32] := bm_r6(-ln((workSlots[1] / (2 * utilSlots[4]) - 1) / workSlots[2]) / workSlots[3]);
+    end;
+  end;
+  workSlots[33] := "Exceeds Cap c";
+  if ts_sgn(workSlots[1] - 3 * utilSlots[4]) == 1 then
+    if ts_sgn(workSlots[2]) == 1 then
+      workSlots[33] := bm_r6(-ln((workSlots[1] / (3 * utilSlots[4]) - 1) / workSlots[2]) / workSlots[3]);
+    end;
+  end;
+
+  if ts_sgn(workSlots[2]) == 1 then
+    workSlots[13] := bm_r6(ln(workSlots[2] / 9) / workSlots[3]);
+    workSlots[14] := bm_r6(ln(workSlots[2] / 3) / workSlots[3]);
+    workSlots[15] := bm_r6(ln(workSlots[2]) / workSlots[3]);
+    workSlots[16] := bm_r6(ln(3 * workSlots[2]) / workSlots[3]);
+    workSlots[17] := bm_r6(ln(9 * workSlots[2]) / workSlots[3]);
+    workSlots[18] := bm_r6(ln(19 * workSlots[2]) / workSlots[3]);
+    workSlots[19] := bm_r6(ln(99 * workSlots[2]) / workSlots[3]);
+  else
+    workSlots[13] := "N/A"; workSlots[14] := "N/A"; workSlots[15] := "N/A";
+    workSlots[16] := "N/A"; workSlots[17] := "N/A"; workSlots[18] := "N/A";
+    workSlots[19] := "N/A";
+  end;
+
+  workSlots[21] := workSlots[1] / (1 + workSlots[2] * exp(-utilSlots[3] * t));
+  workSlots[34] := (workSlots[1] * exp(utilSlots[3] * t)) / (exp(utilSlots[3] * t) + workSlots[2]);
+  workSlots[22] := bm_r6(-1 / utilSlots[3]) * ln(bm_r6(1 / workSlots[2]) * (workSlots[1] / x - 1));
+
+  stdDisp := ui_frac(workSlots[1], cat("1 + ", bm_fmt(workSlots[2]), "e^(", bm_fmt(-utilSlots[3]), "t)"));
+  posDisp := ui_frac(cat(bm_fmt(workSlots[1]), "e^(", bm_fmt(utilSlots[3]), "t)"), cat("e^(", bm_fmt(utilSlots[3]), "t) + ", bm_fmt(workSlots[2])));
+  invDisp := ts_swap_all(bm_fmt(workSlots[22]), "x", "P");
+
+  if ts_sgn(workSlots[3]) == 1 then
+    utilSlots[1] := "Logistic Growth (b > 0)";
+    utilSlots[2] := cat("[", bm_fmt(workSlots[6]), "@,@", bm_fmt(workSlots[1]), ")");
+  else
+    utilSlots[1] := "Logistic Decay (b < 0)";
+    utilSlots[2] := cat("(0@,@", bm_fmt(workSlots[6]), "]");
+  end;
+
+  topBan := cat("c=", bm_flat(workSlots[1]), ", a=", bm_flat(workSlots[2]), ", b=", bm_flat(utilSlots[3]));
+  if size(topBan) > 38 then topBan := cat("c=", bm_flat(workSlots[1]), ", b=", bm_flat(utilSlots[3])); end;
+
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  cardRows := cat(cardRows, ui_row("1. Initial @S@P(0)@S@ & Capacity @S@c@S@:", cat("P(0): ", bm_vcard(workSlots[6]), ";;Cap c: ", bm_vcard(workSlots[1])), cat("@B@@L@@N@@M@Initial = ", bm_fmt(workSlots[25]), "% of Carrying Capacity"), utilSlots[1]));
+  cardRows := cat(cardRows, ui_row(cat("2. Population @S@P(", bm_fmt(workSlots[4]), ")@S@:"), bm_vcard(workSlots[10]), cat("@B@@L@@N@@M@Pct of c = ", bm_fmt(workSlots[29]), "%  |  Headroom = ", bm_fmt(workSlots[30])), "Evaluated"));
+  cardRows := cat(cardRows, ui_row(cat("3. Time to Reach @S@P = ", bm_fmt(workSlots[5]), "@S@:"), bm_vcard(workSlots[12]), cat("@B@@L@@N@@M@Double P(0) = ", bm_fmt(workSlots[32]), "  |  Triple = ", bm_fmt(workSlots[33])), "Target Time"));
+  if type(workSlots[7]) != DOM_STRING then
+    cardRows := cat(cardRows, ui_row("4. Max Growth Point & Rate:", bm_pts_card({{workSlots[7], workSlots[8]}}, "Half-Cap "), cat("@B@@L@@N@@M@Max Growth Rate bc/4 = ", bm_fmt(workSlots[9])), "Peak Growth"));
+  else
+    cardRows := cat(cardRows, ui_row("4. Max Growth Point & Rate:", "NONE    (a ≤ 0)", cat("@B@@L@@N@@M@Max Growth Rate bc/4 = ", bm_fmt(workSlots[9])), "Peak Growth"));
+  end;
+  cardRows := cat(cardRows, ui_row("5. Logistic Model @S@P(t)@S@:", cat("@F@", stdDisp, ui_cstr(workSlots[21])), cat("@B@@L@D: [0@,@∞);;R: ", utilSlots[2], "@L@@b@@L@@N@@M@Model:  P(t) = c / (1 + a·e^(-bt))"), "HAs: 0 & c"));
+
+  cardRows := cat(cardRows, ui_row("#1. EQUIVALENT FORMS & INVERSE", "", "", "FORMS"));
+  cardRows := cat(cardRows, ui_row("Positive-Exponent Form:", cat("@F@", posDisp, ui_cstr(workSlots[34])), "@B@@L@@N@@M@Multiply numerator & denominator by e^(bt)", "Alternate Form"));
+  cardRows := cat(cardRows, ui_row("Inverse Function @S@t(P)@S@:", cat("@F@", invDisp, ui_cstr(workSlots[22])), cat("@B@@L@@N@@M@Half-Cap Time t = ln(a)/b = ", bm_fmt(workSlots[7])), "Solve for t"));
+
+  cardRows := cat(cardRows, ui_row("#2. EVALUATION & AROC AT t_0", "", "", cat("AT t_0 = ", bm_flat(workSlots[4]))));
+  cardRows := cat(cardRows, ui_row(cat("Average Rate on [0, ", bm_fmt(workSlots[4]), "]:"), cat("AROC: ", bm_vcard(workSlots[31]), ";;Net ΔP: ", bm_vcard(workSlots[35])), "@B@@L@@N@@M@Model:  (P(t_0) - P(0)) / t_0", "Precalc AROC"));
+  cardRows := cat(cardRows, ui_row(cat("Target Solver @S@P = ", bm_fmt(workSlots[5]), "@S@:"), cat("Time t: ", bm_vcard(workSlots[12])), cat("@B@@L@@N@@M@", workSlots[24]), "Target Pop"));
+
+  cardRows := cat(cardRows, ui_row("#3. CAPACITY MILESTONES", "", "", "% OF CAP c"));
+  cardRows := cat(cardRows, ui_row("10%, 25% & 50% of Capacity:", cat("10%: ", bm_vcard(workSlots[13]), ";;25%: ", bm_vcard(workSlots[14])), cat("@B@@L@50%: ", bm_vcard(workSlots[15]), ";;Pop 50%: ", bm_vcard(workSlots[8])), "Lower Cap"));
+  cardRows := cat(cardRows, ui_row("75%, 90%, 95% & 99% of Cap:", cat("75%: ", bm_vcard(workSlots[16]), ";;90%: ", bm_vcard(workSlots[17])), cat("@B@@L@95%: ", bm_vcard(workSlots[18]), ";;99%: ", bm_vcard(workSlots[19])), "Upper Cap"));
+
+  workSlots := 0; utilSlots := 0;
+  purge(x); purge(t);
+  approx_mode := 0;
+  return ui_out(cardRows, "LOGISTIC SUITE", "1:MML", "2:FORM", "3:EVAL", "4:MILE", "bm_fml");
+END;
+
+//=============================================================================
+//  7. Sole Master Entry Point (b1Build_Data)
+//=============================================================================
+b1Build_Data() :=
+BEGIN
+  local argValues, argCount, idxJ, tagStr, paramBag, cardRows;
+  local isDataLists;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(t);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML DATA REGRESSION", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Exact Exp Graph Fit:", "@F@b1Build_Data({0, 1, 2}, {1, 4, 16})", "@B@@L@@N@@M@Fits Exp, Log, Lin, Logistic & Power + Best R^2!", "2-List Fit"));
+    cardRows := cat(cardRows, ui_row("2. Coordinate Pair Fit:", "@F@b1Build_Data({{1, 2}, {2, 5}, {3, 11}, {4, 23}})", "@B@@L@@N@@M@Optional trailing [x_0, cap_c, y_0] for eval & solve", "Pair List"));
+    cardRows := cat(cardRows, ui_row("3. All 5 Regressions:", "@F@b1Build_Data({1, 2, 3, 4}, {3, 7, 16, 35})", "@B@@L@@N@@M@Compares |r| & R^2 across all 5 curve families!", "Best Model"));
+
+    cardRows := cat(cardRows, ui_row("#1. FINANCE, GROWTH, COOLING & LOGISTIC", "", "", "APPLIED MODES"));
+    cardRows := cat(cardRows, ui_row("4. Finance / Inflation / PV:", "@F@b1Build_Data('fin', 2000, 4, 5)", "@B@@L@@N@@M@('fin', P, r, t, [n=1], [targetA]) — r=4 auto-converts!", "Compound / PV"));
+    cardRows := cat(cardRows, ui_row("5. Compound Interest Full:", "@F@b1Build_Data('fin', 1000, 5, 10, 12, 2000)", "@B@@L@@N@@M@FV, PV, APY %, doubling time & n=1..365 grid!", "Finance"));
+    cardRows := cat(cardRows, ui_row("6. Growth / Decay / C-14:", "@F@b1Build_Data('exp', 150, 0.032, 0, 7, 345)", "@B@@L@@N@@M@('exp', A@U@0@U@, kOrT1, [A1=0], [t_0], [targetA])", "Exp / C-14"));
+    cardRows := cat(cardRows, ui_row("7. Newton Cooling / Warming:", "@F@b1Build_Data('cool', 40, 120, 8, 100, 10, 75)", "@B@@L@@N@@M@('cool', T, u0, kOrT1, [u1=0], [t_0], [uTarg])", "Thermal"));
+    cardRows := cat(cardRows, ui_row("8. Logistic Growth / Decay:", "@F@b1Build_Data('logi', 1000, 9, 0.4, 5, 800)", "@B@@L@@N@@M@('logi', c, a, b, [t_0], [targetP])", "Carrying Cap"));
+
+    cardRows := cat(cardRows, ui_row("#2. MODE TAGS & SHORTCUTS", "", "", "FLEXIBLE INPUT"));
+    cardRows := cat(cardRows, ui_row("Recognized Tags:", "@V@'data', 'fin', 'exp', 'cool', 'logi'", "@B@@L@@N@@M@Bare numbers (P, r, t) auto-route to Finance!", "Auto-Route"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Pink Formula:", "@F@Copies exact CAS formula to input line or bm_fml", "", "Touch Copy"));
+    cardRows := cat(cardRows, ui_row("Tap Yellow Points:", "@Y@Auto-saves data or half-cap pts into M1 - M9!", "", "Touch Points"));
+    return ui_out(cardRows, "DATA MODELS HELP", "1:FIT", "2:APPL", "3:TAGS", "4:TIPS", "bm_fml");
+  end;
+
+  tagStr := bm_tag(argValues[2]);
+  if tagStr == "test" then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "DATA MODELS", "1:MML;;2:SEC1;;3:SEC2;;4:SEC3", "bm_fml");
+  end;
+
+  if type(argValues[2]) == DOM_LIST or type(argValues[2]) == DOM_MATRIX then
+    paramBag := {};
+    for idxJ from 2 to argCount do
+      paramBag := append(paramBag, argValues[idxJ]);
+    end;
+    return bm_data(paramBag);
+  end;
+
+  if tagStr != "" then
+    paramBag := {};
+    for idxJ from 3 to argCount do
+      paramBag := append(paramBag, argValues[idxJ]);
+    end;
+    isDataLists := 0;
+    if argCount >= 4 then
+      if type(argValues[3]) == DOM_LIST then
+        if type(argValues[4]) == DOM_LIST then isDataLists := 1; end;
+      end;
+    end;
+    if isDataLists == 1 then return bm_data(paramBag); end;
+    if tagStr == "data" then return bm_data(paramBag); end;
+    if tagStr == "fin"  then return bm_fin(paramBag);  end;
+    if tagStr == "exp"  then return bm_exp(paramBag);  end;
+    if tagStr == "cool" then return bm_cool(paramBag); end;
+    if tagStr == "logi" then return bm_logi(paramBag); end;
+  end;
+
+  paramBag := {};
+  for idxJ from 2 to argCount do
+    paramBag := append(paramBag, argValues[idxJ]);
+  end;
+  if argCount >= 4 then
+    if type(argValues[2]) == DOM_INT or type(argValues[2]) == DOM_FLOAT or type(argValues[2]) == DOM_RAT then
+      return bm_fin(paramBag);
+    end;
+  end;
+  return bm_data(paramBag);
+END;
+
+// Native CAS 10-Command Benchmark Runner - Run bm_bench() in CAS View
+bm_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := b1Build_Data();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data({0, 1, 2}, {1, 4, 16});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Exp_GraphFit", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data({1, 2, 3, 4}, {3, 7, 16, 35});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_All5_Regress", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data({{1, 2}, {2, 5}, {3, 11}, {4, 23}});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Data_Pairs  ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data("fin", 2000, 4, 5);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Fin_Infl_PV ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data("fin", 1000, 5, 10, 12, 2000);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Fin_CompInt ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data("exp", 150, 0.032, 0, 7, 345);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Exp_Growth  ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data("exp", 100, 5, 60, 10, 25);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Exp_2PtDecay", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data("cool", 40, 120, 8, 100, 10, 75);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Newton_Cool ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Data("logi", 1000, 9, 0.4, 5, 800);
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Logistic_Mod", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Data & Applied modes
+bm_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_bm_Help");
+  dummyRes := b1Build_Data();
+
+  uishot_set("02_bm_ExpFit");
+  dummyRes := b1Build_Data({0, 1, 2}, {1, 4, 16});
+
+  uishot_set("03_bm_RegAll");
+  dummyRes := b1Build_Data({1, 2, 3, 4}, {3, 7, 16, 35});
+
+  uishot_set("04_bm_Pairs");
+  dummyRes := b1Build_Data({{1, 2}, {2, 5}, {3, 11}, {4, 23}});
+
+  uishot_set("05_bm_FinPV");
+  dummyRes := b1Build_Data("fin", 2000, 4, 5);
+
+  uishot_set("06_bm_FinComp");
+  dummyRes := b1Build_Data("fin", 1000, 5, 10, 12, 2000);
+
+  uishot_set("07_bm_ExpGrow");
+  dummyRes := b1Build_Data("exp", 150, 0.032, 0, 7, 345);
+
+  uishot_set("08_bm_ExpDec");
+  dummyRes := b1Build_Data("exp", 100, 5, 60, 10, 25);
+
+  uishot_set("09_bm_Cool");
+  dummyRes := b1Build_Data("cool", 40, 120, 8, 100, 10, 75);
+
+  uishot_set("10_bm_Logi");
+  dummyRes := b1Build_Data("logi", 1000, 9, 0.4, 5, 800);
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end

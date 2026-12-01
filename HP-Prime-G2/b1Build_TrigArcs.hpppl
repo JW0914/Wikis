@@ -1,0 +1,1134 @@
+//=============================================================================
+//   HP Prime G2 | b1Build_TrigArcs.hpppl (v3.0)
+//   Inverse Trig Models Suite - asin, acos, atan, acot, asec, acsc
+//   Clean-Room 3.0 - UI v12.4 | Zero Calculus | Always-Decimal ba_deg()
+//                         Safe floor() ba_cot_ref() & Quadrantal Badges
+//                         Variable-First Forward Inverse | 38-Ch Flat Banners
+//                         Split Wide atan/acot 5-Pt Grids | Red NONE Safety
+//   Requires - a00All_References.hpppl (UI v12.4+)
+//   Strict Rules - Max 6 Locals Per Line | Zero Hashes/Colons/Quotes in Comments
+//=============================================================================
+#cas
+
+//=============================================================================
+//  1. Fast Helpers, Clean Arc Displayers & Always-Decimal Angle Analyzers
+//=============================================================================
+
+// Checks whether an expression contains trig or arc-trig tokens
+ba_has_trig() :=
+BEGIN
+  local argValues, rawStr;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawStr := ts_norm_str(cat("", argValues[2]));
+  if inString(rawStr, "sin") > 0 or inString(rawStr, "cos") > 0 or inString(rawStr, "tan") > 0 or
+     inString(rawStr, "csc") > 0 or inString(rawStr, "sec") > 0 or inString(rawStr, "cot") > 0 or
+     inString(rawStr, "asin") > 0 or inString(rawStr, "acos") > 0 or inString(rawStr, "atan") > 0 or
+     inString(rawStr, "acsc") > 0 or inString(rawStr, "asec") > 0 or inString(rawStr, "acot") > 0 then
+    return 1;
+  end;
+  return 0;
+END;
+
+// Fast-exit cleaner for inverse trig names into MyMathLab superscript -1
+ba_clean_arc() :=
+BEGIN
+  local argValues, outStr;
+  approx_mode := 0;
+  argValues := args;
+  outStr    := cat("", argValues[2]);
+  if inString(outStr, "a") == 0 then return outStr; end;
+  if inString(outStr, "asin(") > 0 then outStr := ts_swap_all(outStr, "asin(", "sin⁻¹("); end;
+  if inString(outStr, "acos(") > 0 then outStr := ts_swap_all(outStr, "acos(", "cos⁻¹("); end;
+  if inString(outStr, "atan(") > 0 then outStr := ts_swap_all(outStr, "atan(", "tan⁻¹("); end;
+  if inString(outStr, "acot(") > 0 then outStr := ts_swap_all(outStr, "acot(", "cot⁻¹("); end;
+  if inString(outStr, "asec(") > 0 then outStr := ts_swap_all(outStr, "asec(", "sec⁻¹("); end;
+  if inString(outStr, "acsc(") > 0 then outStr := ts_swap_all(outStr, "acsc(", "csc⁻¹("); end;
+  return outStr;
+END;
+
+// Fast O(1) scalar, equation, or list formatter
+ba_fmt() :=
+BEGIN
+  local argValues, inVal, opHead;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0"; end;
+  inVal := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  if type(inVal) == DOM_LIST then
+    return ba_clean_arc(ui_fmt_brace(inVal));
+  end;
+  if type(inVal) == DOM_SYMBOLIC then
+    opHead := cat("", part(inVal, 0));
+    if opHead == "=" then
+      return cat(ba_fmt(part(inVal, 1)), " = ", ba_fmt(part(inVal, 2)));
+    end;
+  end;
+  return ba_clean_arc(fmt_num(inVal));
+END;
+
+// Strips @Q@/@D@ into flat a/b text so 18px section banners never clip
+ba_flat() :=
+BEGIN
+  local argValues, workStr;
+  approx_mode := 0;
+  argValues := args;
+  workStr   := ba_fmt(argValues[2]);
+  if inString(workStr, "@Q@") > 0 then
+    workStr := ts_swap_all(workStr, "@Q@", "");
+    workStr := ts_swap_all(workStr, "@D@", "/");
+  end;
+  return workStr;
+END;
+
+ba_fcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then return inVal; end;
+  return cat("@F@", ba_fmt(inVal), ui_cstr(inVal));
+END;
+
+ba_vcard() :=
+BEGIN
+  local argValues, inVal;
+  approx_mode := 0;
+  argValues := args;
+  inVal     := argValues[2];
+  if type(inVal) == DOM_STRING then
+    if left(inVal, 4) == "NONE" or left(inVal, 5) == "Undef" or left(inVal, 7) == "Outside" then
+      return inVal;
+    end;
+    return cat("@V@", inVal);
+  end;
+  return cat("@V@", ba_fmt(inVal));
+END;
+
+// Builds clean A*arcName(innerEx) + B display string without Giac rewriting acot/asec/acsc
+ba_arc_disp() :=
+BEGIN
+  local argValues, arcName, ampA, innerEx, shiftB, inStr;
+  local outStr;
+  approx_mode := 0;
+  argValues := args;
+  arcName   := argValues[2];
+  ampA      := argValues[3];
+  innerEx   := argValues[4];
+  shiftB    := argValues[5];
+  inStr     := ba_fmt(innerEx);
+
+  if ts_is0(ampA - 1) == 1 then
+    outStr := cat(arcName, "(", inStr, ")");
+  else
+    if ts_is0(ampA + 1) == 1 then
+      outStr := cat("-", arcName, "(", inStr, ")");
+    else
+      outStr := cat(ba_fmt(ampA), arcName, "(", inStr, ")");
+    end;
+  end;
+
+  if ts_is0(shiftB) == 0 then
+    if ts_sgn(shiftB) == 1 then
+      outStr := cat(outStr, " + ", ba_fmt(shiftB));
+    else
+      outStr := cat(outStr, " - ", ba_fmt(-shiftB));
+    end;
+  end;
+  return outStr;
+END;
+
+// Builds clean Cofunction display (B + A*pi/2) - A*coName(innerEx)
+ba_cof_disp() :=
+BEGIN
+  local argValues, coName, ampA, innerEx, shiftB, constP;
+  local inStr, termS;
+  approx_mode := 0;
+  argValues := args;
+  coName    := argValues[2];
+  ampA      := argValues[3];
+  innerEx   := argValues[4];
+  shiftB    := argValues[5];
+  constP    := ratnormal(shiftB + (ampA * pi) / 2);
+  inStr     := ba_fmt(innerEx);
+
+  if ts_is0(abs(ampA) - 1) == 1 then
+    termS := cat(coName, "(", inStr, ")");
+  else
+    termS := cat(ba_fmt(abs(ampA)), coName, "(", inStr, ")");
+  end;
+
+  if ts_is0(constP) == 1 then
+    if ts_sgn(ampA) == 1 then return cat("-", termS); end;
+    return termS;
+  end;
+  if ts_sgn(ampA) == 1 then
+    return cat(ba_fmt(constP), " - ", termS);
+  end;
+  return cat(ba_fmt(constP), " + ", termS);
+END;
+
+// Builds variable-first Forward Inverse x = (1/w)*fnName((1/A)y - B/A) + h
+ba_fwd_disp() :=
+BEGIN
+  local argValues, fnName, ampA, freqW, hShift, shiftB;
+  local invW, invA, cTerm, yStr, argStr, wStr;
+  local outStr;
+  approx_mode := 0;
+  argValues := args;
+  fnName    := argValues[2];
+  ampA      := argValues[3];
+  freqW     := argValues[4];
+  hShift    := argValues[5];
+  shiftB    := argValues[6];
+  invW      := ratnormal(1 / freqW);
+  invA      := ratnormal(1 / ampA);
+  cTerm     := ratnormal(-shiftB / ampA);
+
+  if ts_is0(invA - 1) == 1 then
+    yStr := "y";
+  else
+    if ts_is0(invA + 1) == 1 then
+      yStr := "-y";
+    else
+      if type(invA) == DOM_RAT then
+        if ts_sgn(invA) == -1 then
+          yStr := cat("-", ui_frac(abs(numer(invA)), denom(invA)), "y");
+        else
+          yStr := cat(ui_frac(numer(invA), denom(invA)), "y");
+        end;
+      else
+        yStr := cat(ba_fmt(invA), "y");
+      end;
+    end;
+  end;
+
+  if ts_is0(cTerm) == 1 then
+    argStr := yStr;
+  else
+    if ts_sgn(cTerm) == 1 then
+      argStr := cat(yStr, " + ", ba_fmt(cTerm));
+    else
+      argStr := cat(yStr, " - ", ba_fmt(-cTerm));
+    end;
+  end;
+
+  if ts_is0(invW - 1) == 1 then
+    outStr := cat("x = ", fnName, "(", argStr, ")");
+  else
+    if ts_is0(invW + 1) == 1 then
+      outStr := cat("x = -", fnName, "(", argStr, ")");
+    else
+      if type(invW) == DOM_RAT then
+        if ts_sgn(invW) == -1 then
+          wStr := cat("-", ui_frac(abs(numer(invW)), denom(invW)));
+        else
+          wStr := ui_frac(numer(invW), denom(invW));
+        end;
+      else
+        wStr := ba_fmt(invW);
+      end;
+      outStr := cat("x = ", wStr, fnName, "(", argStr, ")");
+    end;
+  end;
+
+  if ts_is0(hShift) == 0 then
+    if ts_sgn(hShift) == 1 then
+      outStr := cat(outStr, " + ", ba_fmt(hShift));
+    else
+      outStr := cat(outStr, " - ", ba_fmt(-hShift));
+    end;
+  end;
+  return outStr;
+END;
+
+// Formats {{x1, y1}, ...} coordinate list into stacked yellow UI lines + M-slot tag
+ba_pts_card() :=
+BEGIN
+  local argValues, ptList, pfxStr;
+  approx_mode := 0;
+  argValues := args;
+  ptList    := argValues[2];
+  pfxStr    := "Point ";
+  if size(argValues) >= 3 then
+    if type(argValues[3]) == DOM_STRING then pfxStr := argValues[3]; end;
+  end;
+  if type(ptList) != DOM_LIST then return "NONE    (0 Points)"; end;
+  if size(ptList) == 0 then return "NONE    (0 Points)"; end;
+  return cat(ui_pts_lines(ptList, pfxStr), ui_pstr(ptList));
+END;
+
+// Always-decimal degree formatter (exact integers stay integers, never prints a/b deg)
+ba_deg() :=
+BEGIN
+  local argValues, radVal, fltVal;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return "0°"; end;
+  radVal := argValues[2];
+  if type(radVal) == DOM_STRING then return radVal; end;
+  if ts_is0(radVal) == 1 then return "0°"; end;
+  approx_mode := 1;
+  fltVal := ts_r6(evalf((radVal * 180.0) / pi));
+  approx_mode := 0;
+  return cat(fmt_num(fltVal), "°");
+END;
+
+// Safe floor() Coterminal, Reference & Quadrantal Boundary analyzer (6-dec fallback)
+ba_cot_ref() :=
+BEGIN
+  local argValues, angVal, workSlots, quadLbl, outPack, fltDeg;
+  local fltSin, fltCos, fltCot, fltRef;
+  approx_mode := 0;
+  argValues := args;
+  angVal    := argValues[2];
+  workSlots := ui_zeros_list(8);
+  quadLbl   := "Q1";
+
+  if ba_has_trig(angVal) == 0 then
+    workSlots[1] := normal((angVal * 180) / pi);
+    if type(workSlots[1]) == DOM_INT or type(workSlots[1]) == DOM_RAT then
+      approx_mode  := 1;
+      workSlots[2] := exact(round(floor(evalf(workSlots[1] / 360.0))));
+      approx_mode  := 0;
+      workSlots[3] := ratnormal(workSlots[1] - 360 * workSlots[2]);
+      while ts_sgn(workSlots[3]) == -1 do
+        workSlots[3] := ratnormal(workSlots[3] + 360);
+      end;
+      while ts_sgn(workSlots[3] - 360) >= 0 do
+        workSlots[3] := ratnormal(workSlots[3] - 360);
+      end;
+      workSlots[4] := ratnormal((workSlots[3] * pi) / 180);
+
+      if ts_is0(workSlots[3]) == 1 then quadLbl := "+X-Axis  |  Q4/Q1"; workSlots[5] := 0; workSlots[6] := 0; end;
+      if ts_sgn(workSlots[3]) == 1 then
+        if ts_sgn(90 - workSlots[3]) == 1 then quadLbl := "Q1"; workSlots[5] := workSlots[3]; workSlots[6] := workSlots[4]; end;
+      end;
+      if ts_is0(workSlots[3] - 90) == 1 then quadLbl := "+Y-Axis  |  Q1/Q2"; workSlots[5] := 90; workSlots[6] := pi / 2; end;
+      if ts_sgn(workSlots[3] - 90) == 1 then
+        if ts_sgn(180 - workSlots[3]) == 1 then quadLbl := "Q2"; workSlots[5] := 180 - workSlots[3]; workSlots[6] := ratnormal(pi - workSlots[4]); end;
+      end;
+      if ts_is0(workSlots[3] - 180) == 1 then quadLbl := "-X-Axis  |  Q2/Q3"; workSlots[5] := 0; workSlots[6] := 0; end;
+      if ts_sgn(workSlots[3] - 180) == 1 then
+        if ts_sgn(270 - workSlots[3]) == 1 then quadLbl := "Q3"; workSlots[5] := workSlots[3] - 180; workSlots[6] := ratnormal(workSlots[4] - pi); end;
+      end;
+      if ts_is0(workSlots[3] - 270) == 1 then quadLbl := "-Y-Axis  |  Q3/Q4"; workSlots[5] := 90; workSlots[6] := pi / 2; end;
+      if ts_sgn(workSlots[3] - 270) == 1 then
+        if ts_sgn(360 - workSlots[3]) == 1 then quadLbl := "Q4"; workSlots[5] := 360 - workSlots[3]; workSlots[6] := ratnormal(2 * pi - workSlots[4]); end;
+      end;
+      outPack   := [workSlots[4], workSlots[6], ratnormal(workSlots[3]), ratnormal(workSlots[5]), quadLbl];
+      workSlots := 0;
+      approx_mode := 0;
+      return outPack;
+    end;
+  end;
+
+  approx_mode  := 1;
+  fltDeg       := evalf((angVal * 180.0) / pi);
+  workSlots[2] := exact(round(floor(fltDeg / 360.0)));
+  fltSin       := evalf(sin(angVal));
+  fltCos       := evalf(cos(angVal));
+  fltCot       := evalf(angVal - 2 * pi * workSlots[2]);
+  fltRef       := evalf(asin(abs(fltSin)));
+  approx_mode  := 0;
+
+  workSlots[7] := ts_sgn(fltSin);
+  workSlots[8] := ts_sgn(fltCos);
+  workSlots[4] := ts_r6(fltCot);
+  workSlots[3] := ts_r6(fltDeg - 360.0 * workSlots[2]);
+  workSlots[6] := ts_r6(fltRef);
+  workSlots[5] := ts_r6((fltRef * 180.0) / pi);
+
+  if workSlots[7] == 0 then
+    if workSlots[8] >= 0 then quadLbl := "+X-Axis  |  Q4/Q1"; else quadLbl := "-X-Axis  |  Q2/Q3"; end;
+  else
+    if workSlots[8] == 0 then
+      if workSlots[7] >= 0 then quadLbl := "+Y-Axis  |  Q1/Q2"; else quadLbl := "-Y-Axis  |  Q3/Q4"; end;
+    else
+      if workSlots[8] > 0 then
+        if workSlots[7] > 0 then quadLbl := "Q1"; else quadLbl := "Q4"; end;
+      else
+        if workSlots[7] > 0 then quadLbl := "Q2"; else quadLbl := "Q3"; end;
+      end;
+    end;
+  end;
+  outPack     := [workSlots[4], workSlots[6], workSlots[3], workSlots[5], quadLbl];
+  workSlots   := 0;
+  approx_mode := 0;
+  return outPack;
+END;
+
+// Formats 5-point key partition grid (2-col compact OR split range for wide atan/acot)
+ba_grid_card() :=
+BEGIN
+  local argValues, xList, yList, startK, endK, idxK;
+  local cells, finPts, curCell, outStr;
+  approx_mode := 0;
+  argValues := args;
+  xList     := argValues[2];
+  yList     := argValues[3];
+  startK    := 1;
+  endK      := 5;
+  if size(argValues) >= 5 then
+    startK := argValues[4];
+    endK   := argValues[5];
+  end;
+
+  cells  := {};
+  finPts := {};
+  for idxK from startK to endK do
+    if type(xList[idxK]) == DOM_STRING then
+      curCell := cat("Pt ", fmt_num(idxK), ": @M@", xList[idxK]);
+    else
+      curCell := cat("Pt ", fmt_num(idxK), ": @Y@{@g@", ba_fmt(xList[idxK]), "@,@", ba_fmt(yList[idxK]), "@g@}");
+      finPts  := append(finPts, {xList[idxK], yList[idxK]});
+    end;
+    cells := append(cells, curCell);
+  end;
+
+  if startK == 1 and endK == 5 then
+    outStr := cat(
+      cells[1], ";;@G@", cells[2],
+      "@L@@b@@L@@N@", cells[3], ";;@G@", cells[4],
+      "@L@@b@@L@@N@", cells[5]
+    );
+  else
+    outStr := cells[1];
+    for idxK from 2 to size(cells) do
+      outStr := cat(outStr, "@L@@B@@L@@N@", cells[idxK]);
+    end;
+  end;
+
+  if size(finPts) > 0 then
+    outStr := cat(outStr, ui_pstr(finPts));
+  end;
+  return outStr;
+END;
+
+// Normalizes mode tag into modeId 1..6 (1=asin..6=acsc), -1=test, or 0
+ba_tag() :=
+BEGIN
+  local argValues, rawVal, tagStr, opHead;
+  approx_mode := 0;
+  argValues := args;
+  if size(argValues) < 2 then return 0; end;
+  rawVal := argValues[2];
+  if type(rawVal) == DOM_INT then
+    if rawVal >= 1 then
+      if rawVal <= 6 then return rawVal; end;
+    end;
+    return 0;
+  end;
+  if type(rawVal) == DOM_STRING then
+    tagStr := rawVal;
+  else
+    tagStr := cat("", rawVal);
+    if type(rawVal) == DOM_SYMBOLIC then
+      opHead := cat("", part(rawVal, 0));
+      if opHead == "quote" or opHead == "QUOTE" then
+        tagStr := cat("", part(rawVal, 1));
+      end;
+    end;
+  end;
+  tagStr := ts_swap_all(tagStr, char(39), "");
+  tagStr := ts_swap_all(tagStr, char(34), "");
+  tagStr := ts_swap_all(tagStr, " ", "");
+
+  if tagStr == "test" or tagStr == "TEST" then return -1; end;
+  if tagStr == "asin" or tagStr == "ASIN" or tagStr == "sin^-1" or tagStr == "sin⁻¹" or tagStr == "1" then return 1; end;
+  if tagStr == "acos" or tagStr == "ACOS" or tagStr == "cos^-1" or tagStr == "cos⁻¹" or tagStr == "2" then return 2; end;
+  if tagStr == "atan" or tagStr == "ATAN" or tagStr == "tan^-1" or tagStr == "tan⁻¹" or tagStr == "3" then return 3; end;
+  if tagStr == "acot" or tagStr == "ACOT" or tagStr == "cot^-1" or tagStr == "cot⁻¹" or tagStr == "4" then return 4; end;
+  if tagStr == "asec" or tagStr == "ASEC" or tagStr == "sec^-1" or tagStr == "sec⁻¹" or tagStr == "5" then return 5; end;
+  if tagStr == "acsc" or tagStr == "ACSC" or tagStr == "csc^-1" or tagStr == "csc⁻¹" or tagStr == "6" then return 6; end;
+  return 0;
+END;
+
+//=============================================================================
+//  2. Core Inverse Trig Engine (ba_core) - v3.0 Zero Calculus
+//     Mode IDs 1..6 = asin, acos, atan, acot, asec, acsc
+//     Supports (tag, A, w, {h, B}, {x0, y0}), flat args, or (L1, L2) lists
+//=============================================================================
+ba_core() :=
+BEGIN
+  local argValues, paramList, paramCnt, idxJ, workSlots, utilSlots;
+  local noteSlots, cardRows, suiteName, fullBan, topBan, isList2;
+  local outDom, cenCot, predCot, solCot, dispFac, dispExp;
+  local dispCof, dispFwd, monoDir, fltY, fltX, dirSign;
+
+  approx_mode  := 0;
+  angle_radian := 1;
+  purge(x); purge(y);
+
+  argValues := args;
+  workSlots := ui_zeros_list(95);
+  utilSlots := ui_zeros_list(20);
+  noteSlots := ui_zeros_list(12);
+
+  workSlots[91] := argValues[2];
+  paramList     := argValues[3];
+  paramCnt      := size(paramList);
+
+  if paramCnt < 1 then
+    workSlots := 0; utilSlots := 0; noteSlots := 0;
+    return ui_out("Error: Provide parameters (A, w, [h, B]) or key point lists (L1, L2).", "ARC MODELS SUITE", "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+  end;
+
+  // Branch A - Key Point Lists (L1, L2) or Single Y-List (L2)
+  if type(paramList[1]) == DOM_LIST then
+    isList2 := 0;
+    if paramCnt >= 2 then
+      if type(paramList[2]) == DOM_LIST then isList2 := 1; end;
+    end;
+    if isList2 == 1 then
+      utilSlots[1]  := ts_ex(paramList[1]);
+      utilSlots[2]  := ts_ex(paramList[2]);
+      workSlots[92] := 3;
+    else
+      utilSlots[2]  := ts_ex(paramList[1]);
+      workSlots[92] := 2;
+      if workSlots[91] <= 4 then
+        utilSlots[1] := {-1, 0, 1};
+      else
+        if size(utilSlots[2]) == 2 then
+          utilSlots[1] := {-1, 1};
+        else
+          utilSlots[1] := {-2, -1, 1, 2};
+        end;
+      end;
+    end;
+
+    workSlots[1] := size(utilSlots[1]);
+    workSlots[2] := size(utilSlots[2]);
+    if workSlots[1] != workSlots[2] then
+      workSlots := 0; utilSlots := 0; noteSlots := 0;
+      return ui_out("Error: Lists L1 and L2 must have equal length.", "ARC MODELS SUITE", "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+    end;
+    if workSlots[91] <= 4 then
+      if workSlots[1] < 3 then
+        workSlots := 0; utilSlots := 0; noteSlots := 0;
+        return ui_out("Error: Provide 3 key points {Left, Center, Right}.", "ARC MODELS SUITE", "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+      end;
+    else
+      if workSlots[1] < 2 then
+        workSlots := 0; utilSlots := 0; noteSlots := 0;
+        return ui_out("Error: Provide at least 2 boundary points.", "ARC MODELS SUITE", "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+      end;
+    end;
+
+    workSlots[81] := {};
+    workSlots[82] := {};
+    for idxJ from 1 to workSlots[1] do
+      workSlots[81] := append(workSlots[81], utilSlots[1][idxJ]);
+      workSlots[82] := append(workSlots[82], utilSlots[2][idxJ]);
+    end;
+
+    if workSlots[91] == 1 then
+      workSlots[13] := ratnormal((workSlots[81][1] + workSlots[81][workSlots[1]]) / 2);
+      workSlots[12] := ratnormal((workSlots[81][workSlots[1]] - workSlots[81][1]) / 2);
+      workSlots[11] := ratnormal(1 / workSlots[12]);
+      workSlots[10] := ratnormal((workSlots[82][1] + workSlots[82][workSlots[1]]) / 2);
+      workSlots[9]  := ratnormal((workSlots[82][workSlots[1]] - workSlots[82][1]) / pi);
+    end;
+    if workSlots[91] == 2 then
+      workSlots[13] := ratnormal((workSlots[81][1] + workSlots[81][workSlots[1]]) / 2);
+      workSlots[12] := ratnormal((workSlots[81][workSlots[1]] - workSlots[81][1]) / 2);
+      workSlots[11] := ratnormal(1 / workSlots[12]);
+      workSlots[10] := ratnormal(workSlots[82][workSlots[1]]);
+      workSlots[9]  := ratnormal((workSlots[82][1] - workSlots[82][workSlots[1]]) / pi);
+    end;
+    if workSlots[91] == 3 then
+      workSlots[13] := ratnormal((workSlots[81][1] + workSlots[81][workSlots[1]]) / 2);
+      workSlots[12] := ratnormal((workSlots[81][workSlots[1]] - workSlots[81][1]) / 2);
+      workSlots[11] := ratnormal(1 / workSlots[12]);
+      workSlots[10] := ratnormal((workSlots[82][1] + workSlots[82][workSlots[1]]) / 2);
+      workSlots[9]  := ratnormal((2 * (workSlots[82][workSlots[1]] - workSlots[82][1])) / pi);
+    end;
+    if workSlots[91] == 4 then
+      workSlots[13] := ratnormal((workSlots[81][1] + workSlots[81][workSlots[1]]) / 2);
+      workSlots[12] := ratnormal((workSlots[81][workSlots[1]] - workSlots[81][1]) / 2);
+      workSlots[11] := ratnormal(1 / workSlots[12]);
+      workSlots[9]  := ratnormal((2 * (workSlots[82][1] - workSlots[82][workSlots[1]])) / pi);
+      workSlots[10] := ratnormal(workSlots[82][2] - (workSlots[9] * pi) / 2);
+    end;
+    if workSlots[91] == 5 then
+      if workSlots[1] == 2 then
+        workSlots[13] := ratnormal((workSlots[81][1] + workSlots[81][2]) / 2);
+        workSlots[12] := ratnormal(abs(workSlots[81][2] - workSlots[81][1]) / 2);
+        workSlots[10] := ratnormal(workSlots[82][2]);
+        workSlots[9]  := ratnormal((workSlots[82][1] - workSlots[82][2]) / pi);
+      else
+        workSlots[13] := ratnormal((workSlots[81][2] + workSlots[81][3]) / 2);
+        workSlots[12] := ratnormal(abs(workSlots[81][3] - workSlots[81][2]) / 2);
+        workSlots[10] := ratnormal(workSlots[82][3]);
+        workSlots[9]  := ratnormal((workSlots[82][2] - workSlots[82][3]) / pi);
+      end;
+      workSlots[11] := ratnormal(1 / workSlots[12]);
+    end;
+    if workSlots[91] == 6 then
+      if workSlots[1] == 2 then
+        workSlots[13] := ratnormal((workSlots[81][1] + workSlots[81][2]) / 2);
+        workSlots[12] := ratnormal(abs(workSlots[81][2] - workSlots[81][1]) / 2);
+        workSlots[10] := ratnormal((workSlots[82][1] + workSlots[82][2]) / 2);
+        workSlots[9]  := ratnormal((workSlots[82][2] - workSlots[82][1]) / pi);
+      else
+        workSlots[13] := ratnormal((workSlots[81][2] + workSlots[81][3]) / 2);
+        workSlots[12] := ratnormal(abs(workSlots[81][3] - workSlots[81][2]) / 2);
+        workSlots[10] := ratnormal((workSlots[82][2] + workSlots[82][3]) / 2);
+        workSlots[9]  := ratnormal((workSlots[82][3] - workSlots[82][2]) / pi);
+      end;
+      workSlots[11] := ratnormal(1 / workSlots[12]);
+    end;
+
+    if paramCnt >= workSlots[92] then
+      utilSlots[3] := paramList[workSlots[92]];
+      if type(utilSlots[3]) == DOM_LIST then utilSlots[3] := utilSlots[3][1]; end;
+      workSlots[4] := ratnormal(ts_ex(utilSlots[3]));
+    else
+      if workSlots[91] <= 4 then
+        workSlots[4] := ratnormal(workSlots[13] + workSlots[12] / 2);
+      else
+        workSlots[4] := ratnormal(workSlots[13] + 2 * workSlots[12]);
+      end;
+    end;
+    if paramCnt >= workSlots[92] + 1 then
+      utilSlots[4] := paramList[workSlots[92] + 1];
+      if type(utilSlots[4]) == DOM_LIST then utilSlots[4] := utilSlots[4][1]; end;
+      workSlots[5] := ratnormal(ts_ex(utilSlots[4]));
+    else
+      workSlots[5] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 4);
+    end;
+  else
+    // Branch B - Parameters (A, w, {h, B}, {x0, y0}) OR Flat (A, w, h, B, x0, y0)
+    if paramCnt < 2 then
+      workSlots := 0; utilSlots := 0; noteSlots := 0;
+      return ui_out("Error: Parameter mode requires at least (A, w).", "ARC MODELS SUITE", "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+    end;
+    workSlots[9]  := ratnormal(ts_ex(paramList[1]));
+    workSlots[11] := ratnormal(ts_ex(paramList[2]));
+    if ts_is0(workSlots[9]) == 1 or ts_is0(workSlots[11]) == 1 then
+      workSlots := 0; utilSlots := 0; noteSlots := 0;
+      return ui_out("Error: Stretch A and scale w must be non-zero.", "ARC MODELS SUITE", "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+    end;
+    workSlots[12] := ratnormal(abs(1 / workSlots[11]));
+    workSlots[13] := 0;
+    workSlots[10] := 0;
+    if workSlots[91] <= 4 then workSlots[4] := ratnormal(workSlots[12] / 2); else workSlots[4] := ratnormal(2 * workSlots[12]); end;
+    workSlots[5] := ratnormal((workSlots[9] * pi) / 4);
+
+    if paramCnt >= 3 then
+      if type(paramList[3]) == DOM_LIST then
+        if size(paramList[3]) >= 2 then
+          workSlots[13] := ratnormal(ts_ex(paramList[3][1]));
+          workSlots[10] := ratnormal(ts_ex(paramList[3][2]));
+        else
+          if size(paramList[3]) == 1 then
+            workSlots[13] := ratnormal(ts_ex(paramList[3][1]));
+          end;
+        end;
+        if workSlots[91] <= 4 then workSlots[4] := ratnormal(workSlots[13] + workSlots[12] / 2); else workSlots[4] := ratnormal(workSlots[13] + 2 * workSlots[12]); end;
+        workSlots[5] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 4);
+        if paramCnt >= 4 then
+          if type(paramList[4]) == DOM_LIST then
+            if size(paramList[4]) >= 1 then workSlots[4] := ratnormal(ts_ex(paramList[4][1])); end;
+            if size(paramList[4]) >= 2 then workSlots[5] := ratnormal(ts_ex(paramList[4][2])); end;
+          else
+            workSlots[4] := ratnormal(ts_ex(paramList[4]));
+            if paramCnt >= 5 then workSlots[5] := ratnormal(ts_ex(paramList[5])); end;
+          end;
+        end;
+      else
+        if paramCnt >= 4 then
+          workSlots[13] := ratnormal(ts_ex(paramList[3]));
+          workSlots[10] := ratnormal(ts_ex(paramList[4]));
+          if workSlots[91] <= 4 then workSlots[4] := ratnormal(workSlots[13] + workSlots[12] / 2); else workSlots[4] := ratnormal(workSlots[13] + 2 * workSlots[12]); end;
+          workSlots[5] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 4);
+          if paramCnt >= 5 then workSlots[4] := ratnormal(ts_ex(paramList[5])); end;
+          if paramCnt >= 6 then workSlots[5] := ratnormal(ts_ex(paramList[6])); end;
+        else
+          workSlots[4] := ratnormal(ts_ex(paramList[3]));
+        end;
+      end;
+    end;
+
+    if workSlots[91] <= 4 then
+      workSlots[81] := {ratnormal(workSlots[13] - workSlots[12]), workSlots[13], ratnormal(workSlots[13] + workSlots[12])};
+      if workSlots[91] == 1 then workSlots[82] := {ratnormal(workSlots[10] - (workSlots[9] * pi) / 2), workSlots[10], ratnormal(workSlots[10] + (workSlots[9] * pi) / 2)}; end;
+      if workSlots[91] == 2 then workSlots[82] := {ratnormal(workSlots[10] + workSlots[9] * pi), ratnormal(workSlots[10] + (workSlots[9] * pi) / 2), workSlots[10]}; end;
+      if workSlots[91] == 3 then workSlots[82] := {ratnormal(workSlots[10] - (workSlots[9] * pi) / 4), workSlots[10], ratnormal(workSlots[10] + (workSlots[9] * pi) / 4)}; end;
+      if workSlots[91] == 4 then workSlots[82] := {ratnormal(workSlots[10] + (3 * workSlots[9] * pi) / 4), ratnormal(workSlots[10] + (workSlots[9] * pi) / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 4)}; end;
+      workSlots[1] := 3;
+      workSlots[2] := 3;
+    else
+      workSlots[81] := {ratnormal(workSlots[13] - 2 * workSlots[12]), ratnormal(workSlots[13] - workSlots[12]), ratnormal(workSlots[13] + workSlots[12]), ratnormal(workSlots[13] + 2 * workSlots[12])};
+      if workSlots[91] == 5 then
+        workSlots[82] := {ratnormal(workSlots[10] + (2 * workSlots[9] * pi) / 3), ratnormal(workSlots[10] + workSlots[9] * pi), workSlots[10], ratnormal(workSlots[10] + (workSlots[9] * pi) / 3)};
+      else
+        workSlots[82] := {ratnormal(workSlots[10] - (workSlots[9] * pi) / 6), ratnormal(workSlots[10] - (workSlots[9] * pi) / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 6)};
+      end;
+      workSlots[1] := 4;
+      workSlots[2] := 4;
+    end;
+  end;
+
+  workSlots[14] := ratnormal(workSlots[11] * workSlots[13]);
+  workSlots[15] := ratnormal(workSlots[13] - workSlots[12]);
+  workSlots[16] := ratnormal(workSlots[13] + workSlots[12]);
+  utilSlots[10] := ratnormal(workSlots[11] * (x - workSlots[13]));
+  utilSlots[11] := expand(workSlots[11] * x - workSlots[14]);
+  dirSign       := ts_sgn(workSlots[9]) * ts_sgn(workSlots[11]);
+
+  // Build Exact 2D Textbook Symbolic Expressions & Bounds for Mode 1..6 (Zero Calculus)
+  if workSlots[91] == 1 then
+    suiteName     := "ARCSINE SUITE";
+    workSlots[21] := workSlots[9] * asin(utilSlots[10]) + workSlots[10];
+    workSlots[22] := workSlots[9] * asin(utilSlots[11]) + workSlots[10];
+    dispFac       := ba_arc_disp("sin⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    dispExp       := ba_arc_disp("sin⁻¹", workSlots[9], utilSlots[11], workSlots[10]);
+    workSlots[23] := (x = ratnormal(workSlots[13] + sin(ratnormal((y - workSlots[10]) / workSlots[9])) / workSlots[11]));
+    dispFwd       := ba_fwd_disp("sin", workSlots[9], workSlots[11], workSlots[13], workSlots[10]);
+    workSlots[24] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2) - workSlots[9] * acos(utilSlots[10]);
+    dispCof       := ba_cof_disp("cos⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    workSlots[27] := {sqrt(1 - x^2), x / sqrt(1 - x^2)};
+    noteSlots[1]  := "{cos(sin⁻¹(x))@,@tan(sin⁻¹(x))}";
+    if dirSign >= 0 then monoDir := "Strictly Increasing on Domain"; else monoDir := "Strictly Decreasing on Domain"; end;
+    noteSlots[6]  := "Principal Sine Branch: [-π/2@,@π/2]  (Q4 & Q1)";
+    workSlots[31] := workSlots[10];
+    workSlots[32] := ratnormal(workSlots[10] - (abs(workSlots[9]) * pi) / 2);
+    workSlots[33] := ratnormal(workSlots[10] + (abs(workSlots[9]) * pi) / 2);
+    workSlots[37] := {{workSlots[13], workSlots[31]}};
+    workSlots[38] := {{workSlots[15], workSlots[82][1]}, {workSlots[16], workSlots[82][3]}};
+    workSlots[40] := cat("[", fmt_rad(workSlots[15]), "@,@", fmt_rad(workSlots[16]), "]");
+    workSlots[41] := cat("[", fmt_rad(workSlots[32]), "@,@", fmt_rad(workSlots[33]), "]");
+    workSlots[42] := cat("[", ba_deg(workSlots[32]), "@,@", ba_deg(workSlots[33]), "]");
+    workSlots[43] := cat("Domain Endpoints: @V@x = {", fmt_rad(workSlots[15]), "@,@", fmt_rad(workSlots[16]), "}");
+    noteSlots[4]  := "Center Pivot";
+    noteSlots[5]  := "Domain Endpoints";
+  end;
+
+  if workSlots[91] == 2 then
+    suiteName     := "ARCCOSINE SUITE";
+    workSlots[21] := workSlots[9] * acos(utilSlots[10]) + workSlots[10];
+    workSlots[22] := workSlots[9] * acos(utilSlots[11]) + workSlots[10];
+    dispFac       := ba_arc_disp("cos⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    dispExp       := ba_arc_disp("cos⁻¹", workSlots[9], utilSlots[11], workSlots[10]);
+    workSlots[23] := (x = ratnormal(workSlots[13] + cos(ratnormal((y - workSlots[10]) / workSlots[9])) / workSlots[11]));
+    dispFwd       := ba_fwd_disp("cos", workSlots[9], workSlots[11], workSlots[13], workSlots[10]);
+    workSlots[24] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2) - workSlots[9] * asin(utilSlots[10]);
+    dispCof       := ba_cof_disp("sin⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    workSlots[27] := {sqrt(1 - x^2), sqrt(1 - x^2) / x};
+    noteSlots[1]  := "{sin(cos⁻¹(x))@,@tan(cos⁻¹(x))}";
+    if dirSign >= 0 then monoDir := "Strictly Decreasing on Domain"; else monoDir := "Strictly Increasing on Domain"; end;
+    noteSlots[6]  := "Principal Cosine Branch: [0@,@π]  (Q1 & Q2)";
+    workSlots[31] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2);
+    if ts_sgn(workSlots[9]) >= 0 then
+      workSlots[32] := workSlots[10];
+      workSlots[33] := ratnormal(workSlots[10] + workSlots[9] * pi);
+    else
+      workSlots[32] := ratnormal(workSlots[10] + workSlots[9] * pi);
+      workSlots[33] := workSlots[10];
+    end;
+    workSlots[37] := {{workSlots[13], workSlots[31]}};
+    workSlots[38] := {{workSlots[15], workSlots[82][1]}, {workSlots[16], workSlots[82][3]}};
+    workSlots[40] := cat("[", fmt_rad(workSlots[15]), "@,@", fmt_rad(workSlots[16]), "]");
+    workSlots[41] := cat("[", fmt_rad(workSlots[32]), "@,@", fmt_rad(workSlots[33]), "]");
+    workSlots[42] := cat("[", ba_deg(workSlots[32]), "@,@", ba_deg(workSlots[33]), "]");
+    workSlots[43] := cat("Domain Endpoints: @V@x = {", fmt_rad(workSlots[15]), "@,@", fmt_rad(workSlots[16]), "}");
+    noteSlots[4]  := "Center Pivot";
+    noteSlots[5]  := "Domain Endpoints";
+  end;
+
+  if workSlots[91] == 3 then
+    suiteName     := "ARCTANGENT SUITE";
+    workSlots[21] := workSlots[9] * atan(utilSlots[10]) + workSlots[10];
+    workSlots[22] := workSlots[9] * atan(utilSlots[11]) + workSlots[10];
+    dispFac       := ba_arc_disp("tan⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    dispExp       := ba_arc_disp("tan⁻¹", workSlots[9], utilSlots[11], workSlots[10]);
+    workSlots[23] := (x = ratnormal(workSlots[13] + tan(ratnormal((y - workSlots[10]) / workSlots[9])) / workSlots[11]));
+    dispFwd       := ba_fwd_disp("tan", workSlots[9], workSlots[11], workSlots[13], workSlots[10]);
+    workSlots[24] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2) - workSlots[9] * acot(utilSlots[10]);
+    dispCof       := ba_cof_disp("cot⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    workSlots[27] := {x / sqrt(1 + x^2), 1 / sqrt(1 + x^2)};
+    noteSlots[1]  := "{sin(tan⁻¹(x))@,@cos(tan⁻¹(x))}";
+    if dirSign >= 0 then monoDir := "Strictly Increasing on (-∞@,@∞)"; else monoDir := "Strictly Decreasing on (-∞@,@∞)"; end;
+    noteSlots[6]  := "Principal Tangent Branch: (-π/2@,@π/2)  (Q4 & Q1)";
+    workSlots[31] := workSlots[10];
+    workSlots[32] := ratnormal(workSlots[10] - (abs(workSlots[9]) * pi) / 2);
+    workSlots[33] := ratnormal(workSlots[10] + (abs(workSlots[9]) * pi) / 2);
+    workSlots[37] := {{workSlots[13], workSlots[31]}};
+    workSlots[38] := {{workSlots[15], ratnormal(workSlots[10] - (workSlots[9] * pi) / 4)}, {workSlots[16], ratnormal(workSlots[10] + (workSlots[9] * pi) / 4)}};
+    workSlots[40] := "(-∞@,@∞)";
+    workSlots[41] := cat("(", fmt_rad(workSlots[32]), "@,@", fmt_rad(workSlots[33]), ")");
+    workSlots[42] := cat("(", ba_deg(workSlots[32]), "@,@", ba_deg(workSlots[33]), ")");
+    workSlots[43] := cat("HAs: @V@y = ", fmt_rad(workSlots[32]), "  &  y = ", fmt_rad(workSlots[33]));
+    noteSlots[4]  := "Center Pivot";
+    noteSlots[5]  := "Quarter-Scale Pts";
+  end;
+
+  if workSlots[91] == 4 then
+    suiteName     := "ARCCOTANGENT SUITE";
+    workSlots[21] := workSlots[9] * acot(utilSlots[10]) + workSlots[10];
+    workSlots[22] := workSlots[9] * acot(utilSlots[11]) + workSlots[10];
+    dispFac       := ba_arc_disp("cot⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    dispExp       := ba_arc_disp("cot⁻¹", workSlots[9], utilSlots[11], workSlots[10]);
+    workSlots[23] := (x = ratnormal(workSlots[13] + cot(ratnormal((y - workSlots[10]) / workSlots[9])) / workSlots[11]));
+    dispFwd       := ba_fwd_disp("cot", workSlots[9], workSlots[11], workSlots[13], workSlots[10]);
+    workSlots[24] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2) - workSlots[9] * atan(utilSlots[10]);
+    dispCof       := ba_cof_disp("tan⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    workSlots[27] := {1 / sqrt(1 + x^2), x / sqrt(1 + x^2)};
+    noteSlots[1]  := "{sin(cot⁻¹(x))@,@cos(cot⁻¹(x))}";
+    if dirSign >= 0 then monoDir := "Strictly Decreasing on (-∞@,@∞)"; else monoDir := "Strictly Increasing on (-∞@,@∞)"; end;
+    noteSlots[6]  := "Principal Cotangent Branch: (0@,@π)  (Q1 & Q2)";
+    workSlots[31] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2);
+    if ts_sgn(workSlots[9]) >= 0 then
+      workSlots[32] := workSlots[10];
+      workSlots[33] := ratnormal(workSlots[10] + workSlots[9] * pi);
+    else
+      workSlots[32] := ratnormal(workSlots[10] + workSlots[9] * pi);
+      workSlots[33] := workSlots[10];
+    end;
+    workSlots[37] := {{workSlots[13], workSlots[31]}};
+    workSlots[38] := {{workSlots[15], ratnormal(workSlots[10] + (3 * workSlots[9] * pi) / 4)}, {workSlots[16], ratnormal(workSlots[10] + (workSlots[9] * pi) / 4)}};
+    workSlots[40] := "(-∞@,@∞)";
+    workSlots[41] := cat("(", fmt_rad(workSlots[32]), "@,@", fmt_rad(workSlots[33]), ")");
+    workSlots[42] := cat("(", ba_deg(workSlots[32]), "@,@", ba_deg(workSlots[33]), ")");
+    workSlots[43] := cat("HAs: @V@y = ", fmt_rad(workSlots[32]), "  &  y = ", fmt_rad(workSlots[33]));
+    noteSlots[4]  := "Center Pivot";
+    noteSlots[5]  := "Quarter-Scale Pts";
+  end;
+
+  if workSlots[91] == 5 then
+    suiteName     := "ARCSECANT SUITE";
+    workSlots[21] := workSlots[9] * asec(utilSlots[10]) + workSlots[10];
+    workSlots[22] := workSlots[9] * acos(normal(1 / utilSlots[10])) + workSlots[10];
+    dispFac       := ba_arc_disp("sec⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    dispExp       := ba_arc_disp("cos⁻¹", workSlots[9], normal(1 / utilSlots[10]), workSlots[10]);
+    workSlots[23] := (x = ratnormal(workSlots[13] + (1 / cos(ratnormal((y - workSlots[10]) / workSlots[9]))) / workSlots[11]));
+    dispFwd       := ba_fwd_disp("sec", workSlots[9], workSlots[11], workSlots[13], workSlots[10]);
+    workSlots[24] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2) - workSlots[9] * acsc(utilSlots[10]);
+    dispCof       := ba_cof_disp("csc⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    workSlots[27] := {sqrt(x^2 - 1), sqrt(x^2 - 1) / x};
+    noteSlots[1]  := "{tan(sec⁻¹(x))@,@sin(sec⁻¹(x))}";
+    if dirSign >= 0 then monoDir := "Increasing on Each Branch"; else monoDir := "Decreasing on Each Branch"; end;
+    noteSlots[6]  := "Principal Secant Branch: [0@,@π/2) U (π/2@,@π]";
+    workSlots[31] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2);
+    if ts_sgn(workSlots[9]) >= 0 then
+      workSlots[32] := workSlots[10];
+      workSlots[33] := ratnormal(workSlots[10] + workSlots[9] * pi);
+    else
+      workSlots[32] := ratnormal(workSlots[10] + workSlots[9] * pi);
+      workSlots[33] := workSlots[10];
+    end;
+    workSlots[37] := {{workSlots[16], workSlots[32]}};
+    workSlots[38] := {{workSlots[15], workSlots[33]}};
+    workSlots[40] := cat("(-∞@,@", fmt_rad(workSlots[15]), "] U [", fmt_rad(workSlots[16]), "@,@∞)");
+    workSlots[41] := cat("[", fmt_rad(workSlots[32]), "@,@", fmt_rad(workSlots[31]), ") U (", fmt_rad(workSlots[31]), "@,@", fmt_rad(workSlots[33]), "]");
+    workSlots[42] := cat("[", ba_deg(workSlots[32]), "@,@", ba_deg(workSlots[31]), ") U (", ba_deg(workSlots[31]), "@,@", ba_deg(workSlots[33]), "]");
+    workSlots[43] := cat("HA: @V@y = ", fmt_rad(workSlots[31]), "    (", ba_deg(workSlots[31]), ")");
+    noteSlots[4]  := "Right Boundary (u=1)";
+    noteSlots[5]  := "Left Boundary (u=-1)";
+  end;
+
+  if workSlots[91] == 6 then
+    suiteName     := "ARCCOSECANT SUITE";
+    workSlots[21] := workSlots[9] * acsc(utilSlots[10]) + workSlots[10];
+    workSlots[22] := workSlots[9] * asin(normal(1 / utilSlots[10])) + workSlots[10];
+    dispFac       := ba_arc_disp("csc⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    dispExp       := ba_arc_disp("sin⁻¹", workSlots[9], normal(1 / utilSlots[10]), workSlots[10]);
+    workSlots[23] := (x = ratnormal(workSlots[13] + (1 / sin(ratnormal((y - workSlots[10]) / workSlots[9]))) / workSlots[11]));
+    dispFwd       := ba_fwd_disp("csc", workSlots[9], workSlots[11], workSlots[13], workSlots[10]);
+    workSlots[24] := ratnormal(workSlots[10] + (workSlots[9] * pi) / 2) - workSlots[9] * asec(utilSlots[10]);
+    dispCof       := ba_cof_disp("sec⁻¹", workSlots[9], utilSlots[10], workSlots[10]);
+    workSlots[27] := {sqrt(x^2 - 1), sqrt(x^2 - 1) / x};
+    noteSlots[1]  := "{cot(csc⁻¹(x))@,@cos(csc⁻¹(x))}";
+    if dirSign >= 0 then monoDir := "Decreasing on Each Branch"; else monoDir := "Increasing on Each Branch"; end;
+    noteSlots[6]  := "Principal Cosecant Branch: [-π/2@,@0) U (0@,@π/2]";
+    workSlots[31] := workSlots[10];
+    workSlots[32] := ratnormal(workSlots[10] - (abs(workSlots[9]) * pi) / 2);
+    workSlots[33] := ratnormal(workSlots[10] + (abs(workSlots[9]) * pi) / 2);
+    workSlots[37] := {{workSlots[16], workSlots[33]}};
+    workSlots[38] := {{workSlots[15], workSlots[32]}};
+    workSlots[40] := cat("(-∞@,@", fmt_rad(workSlots[15]), "] U [", fmt_rad(workSlots[16]), "@,@∞)");
+    workSlots[41] := cat("[", fmt_rad(workSlots[32]), "@,@", fmt_rad(workSlots[31]), ") U (", fmt_rad(workSlots[31]), "@,@", fmt_rad(workSlots[33]), "]");
+    workSlots[42] := cat("[", ba_deg(workSlots[32]), "@,@", ba_deg(workSlots[31]), ") U (", ba_deg(workSlots[31]), "@,@", ba_deg(workSlots[33]), "]");
+    workSlots[43] := cat("HA: @V@y = ", fmt_rad(workSlots[31]), "    (", ba_deg(workSlots[31]), ")");
+    noteSlots[4]  := "Right Boundary (u=1)";
+    noteSlots[5]  := "Left Boundary (u=-1)";
+  end;
+
+  cenCot := ba_cot_ref(workSlots[31]);
+
+  // Build 5-Point Key Partition Grid
+  if workSlots[91] <= 4 then
+    workSlots[50] := {ratnormal(workSlots[13] - workSlots[12]), ratnormal(workSlots[13] - workSlots[12] / 2), workSlots[13], ratnormal(workSlots[13] + workSlots[12] / 2), ratnormal(workSlots[13] + workSlots[12])};
+    if workSlots[91] == 1 then workSlots[51] := {ratnormal(workSlots[10] - (workSlots[9] * pi) / 2), ratnormal(workSlots[10] - (workSlots[9] * pi) / 6), workSlots[10], ratnormal(workSlots[10] + (workSlots[9] * pi) / 6), ratnormal(workSlots[10] + (workSlots[9] * pi) / 2)}; end;
+    if workSlots[91] == 2 then workSlots[51] := {ratnormal(workSlots[10] + workSlots[9] * pi), ratnormal(workSlots[10] + (2 * workSlots[9] * pi) / 3), ratnormal(workSlots[10] + (workSlots[9] * pi) / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 3), workSlots[10]}; end;
+    if workSlots[91] == 3 then workSlots[51] := {ratnormal(workSlots[10] - (workSlots[9] * pi) / 4), workSlots[10] - workSlots[9] * atan(1 / 2), workSlots[10], workSlots[10] + workSlots[9] * atan(1 / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 4)}; end;
+    if workSlots[91] == 4 then workSlots[51] := {ratnormal(workSlots[10] + (3 * workSlots[9] * pi) / 4), workSlots[31] + workSlots[9] * atan(1 / 2), workSlots[31], workSlots[31] - workSlots[9] * atan(1 / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 4)}; end;
+  else
+    workSlots[50] := {ratnormal(workSlots[13] - 2 * workSlots[12]), ratnormal(workSlots[13] - workSlots[12]), cat("Gap (x = ", ba_fmt(workSlots[13]), ")"), ratnormal(workSlots[13] + workSlots[12]), ratnormal(workSlots[13] + 2 * workSlots[12])};
+    if workSlots[91] == 5 then
+      workSlots[51] := {ratnormal(workSlots[10] + (2 * workSlots[9] * pi) / 3), ratnormal(workSlots[10] + workSlots[9] * pi), ratnormal(workSlots[10] + (workSlots[9] * pi) / 2), workSlots[10], ratnormal(workSlots[10] + (workSlots[9] * pi) / 3)};
+    else
+      workSlots[51] := {ratnormal(workSlots[10] - (workSlots[9] * pi) / 6), ratnormal(workSlots[10] - (workSlots[9] * pi) / 2), workSlots[10], ratnormal(workSlots[10] + (workSlots[9] * pi) / 2), ratnormal(workSlots[10] + (workSlots[9] * pi) / 6)};
+    end;
+  end;
+
+  // Predict at x0 & Solve f(x) = y0 (Zero Calculus)
+  workSlots[53] := ratnormal(workSlots[11] * (workSlots[4] - workSlots[13]));
+  outDom        := 0;
+  if workSlots[91] <= 2 then
+    if ts_sgn(abs(workSlots[53]) - 1) == 1 then outDom := 1; end;
+  end;
+  if workSlots[91] >= 5 then
+    if ts_sgn(1 - abs(workSlots[53])) == 1 then outDom := 1; end;
+  end;
+
+  fltY := 0;
+  if outDom == 1 then
+    workSlots[54] := "Outside Domain (Undefined)";
+    predCot       := [0, 0, 0, 0, "Outside Domain"];
+  else
+    if workSlots[91] == 1 then workSlots[58] := simplify(asin(workSlots[53])); end;
+    if workSlots[91] == 2 then workSlots[58] := simplify(acos(workSlots[53])); end;
+    if workSlots[91] == 3 then workSlots[58] := simplify(atan(workSlots[53])); end;
+    if workSlots[91] == 4 then workSlots[58] := simplify(pi / 2 - atan(workSlots[53])); end;
+    if workSlots[91] == 5 then workSlots[58] := simplify(acos(1 / workSlots[53])); end;
+    if workSlots[91] == 6 then workSlots[58] := simplify(asin(1 / workSlots[53])); end;
+
+    workSlots[59] := simplify(workSlots[9] * workSlots[58] + workSlots[10]);
+    predCot       := ba_cot_ref(workSlots[59]);
+    workSlots[54] := workSlots[59];
+    approx_mode   := 1;
+    fltY          := ts_r6(evalf(workSlots[59]));
+    approx_mode   := 0;
+  end;
+
+  workSlots[68] := ratnormal((workSlots[5] - workSlots[10]) / workSlots[9]);
+  solCot        := ba_cot_ref(workSlots[68]);
+  if workSlots[91] == 1 then workSlots[70] := simplify(workSlots[13] + sin(workSlots[68]) / workSlots[11]); end;
+  if workSlots[91] == 2 then workSlots[70] := simplify(workSlots[13] + cos(workSlots[68]) / workSlots[11]); end;
+  if workSlots[91] == 3 then workSlots[70] := simplify(workSlots[13] + tan(workSlots[68]) / workSlots[11]); end;
+  if workSlots[91] == 4 then workSlots[70] := simplify(workSlots[13] + (cos(workSlots[68]) / sin(workSlots[68])) / workSlots[11]); end;
+  if workSlots[91] == 5 then workSlots[70] := simplify(workSlots[13] + (1 / cos(workSlots[68])) / workSlots[11]); end;
+  if workSlots[91] == 6 then workSlots[70] := simplify(workSlots[13] + (1 / sin(workSlots[68])) / workSlots[11]); end;
+  approx_mode := 1;
+  fltX        := ts_r6(evalf(workSlots[70]));
+  approx_mode := 0;
+
+  fullBan := cat("y = ", ba_flat(dispFac));
+  topBan  := fullBan;
+  if size(topBan) > 38 then topBan := suiteName; end;
+
+  //===========================================================================
+  //  Assemble 4-Tab UI v12.4 Card Suite (Zero Calculus - 1:MML, 2:GRID, 3:IDEN, 4:SOLV)
+  //===========================================================================
+  cardRows := "";
+  cardRows := cat(cardRows, ui_row("#0. MML", "", "", topBan));
+  if size(fullBan) > 38 then
+    cardRows := cat(cardRows, ui_row("0. Given Model:", cat("@F@y = ", dispFac, ui_cstr(workSlots[21])), "", "Input"));
+  end;
+  cardRows := cat(cardRows, ui_row("1. Factored & Expanded Model:", cat("Factored: @F@", dispFac, ui_cstr(workSlots[21])), cat("@B@@L@@N@Expanded: @F@", dispExp, ui_cstr(workSlots[22]), "@L@@b@@L@@N@@M@Model:  y = A·arc(ω(x - h)) + B"), "Arc Model"));
+  cardRows := cat(cardRows, ui_row("2. Domain & Range @S@(Rad & Deg)@S@:", cat("D: ", workSlots[40]), cat("@B@@L@@N@R: ", workSlots[41], "@L@@b@@L@@N@@M@Deg Range: ", workSlots[42]), "Bounds"));
+  cardRows := cat(cardRows, ui_row("3. Asymptotes / Domain Bounds:", workSlots[43], cat("@B@@L@@N@Forward Inverse: @F@", dispFwd, ui_cstr(workSlots[23])), "Boundaries"));
+  cardRows := cat(cardRows, ui_row("4. Center / Primary Vertex:", ba_pts_card(workSlots[37], "Vertex "), cat("@B@@L@@N@@M@Deg Angle = ", ba_deg(workSlots[37][1][2])), noteSlots[4]));
+  cardRows := cat(cardRows, ui_row("5. Endpoint / Scale Vertices:", ba_pts_card(workSlots[38], "Bound "), "", noteSlots[5]));
+
+  cardRows := cat(cardRows, ui_row("#1. 5-PT GRID & PARAMETERS", "", "", "TAP -> M1-M9"));
+  if workSlots[91] == 3 or workSlots[91] == 4 then
+    cardRows := cat(cardRows, ui_row("5-Point Grid @S@(Pts 1 - 3)@S@:", ba_grid_card(workSlots[50], workSlots[51], 1, 3), "", "Tap -> M1-M9"));
+    cardRows := cat(cardRows, ui_row("5-Point Grid @S@(Pts 4 - 5)@S@:", ba_grid_card(workSlots[50], workSlots[51], 4, 5), "", "Tap -> M1-M9"));
+  else
+    cardRows := cat(cardRows, ui_row("5-Point Key Partition Grid:", ba_grid_card(workSlots[50], workSlots[51], 1, 5), "", "Tap -> M1-M9"));
+  end;
+  cardRows := cat(cardRows, ui_row("Scale & Shift Parameters:", cat("{A, ω, h, B}: ", ba_vcard({workSlots[9], workSlots[11], workSlots[13], workSlots[10]})), cat("@B@@L@@N@@M@Half-Width = ", ba_fmt(workSlots[12]), "  |  Phase φ = ", ba_fmt(workSlots[14])), "u = ω(x - h)"));
+  cardRows := cat(cardRows, ui_row("Center Angle Quadrant Info:", cat("y_0: ", ba_vcard(workSlots[31]), "    (", ba_deg(workSlots[31]), ")"), cat("@B@@L@@N@@M@Coterm: ", ba_fmt(cenCot[1]), "  |  Ref: ", ba_fmt(cenCot[2])), cenCot[5]));
+
+  cardRows := cat(cardRows, ui_row("#2. RIGHT-TRIANGLE & IDENTITIES", "", "", "IDENTITIES"));
+  cardRows := cat(cardRows, ui_row("Right-Triangle Identity @S@u = x@S@:", ba_fcard(workSlots[27]), cat("@B@@L@@N@@M@Components -> ", noteSlots[1]), "Right Triangle"));
+  if workSlots[91] <= 2 then
+    noteSlots[7] := "@B@@L@@N@@M@sin⁻¹(u) + cos⁻¹(u) = @Q@π@D@2@Q@ (90°)";
+  else
+    if workSlots[91] <= 4 then
+      noteSlots[7] := "@B@@L@@N@@M@tan⁻¹(u) + cot⁻¹(u) = @Q@π@D@2@Q@ (90°)";
+    else
+      noteSlots[7] := "@B@@L@@N@@M@sec⁻¹(u) + csc⁻¹(u) = @Q@π@D@2@Q@ (90°)";
+    end;
+  end;
+  cardRows := cat(cardRows, ui_row("Cofunction Arc Identity:", cat("@F@", dispCof, ui_cstr(workSlots[24])), noteSlots[7], "Cofunction"));
+  cardRows := cat(cardRows, ui_row("Principal Branch Behavior:", ba_vcard(monoDir), cat("@B@@L@@N@@M@", noteSlots[6]), "Monotonicity"));
+
+  cardRows := cat(cardRows, ui_row("#3. PREDICT & SOLVE TARGET", "", "", cat("AT x_0 = ", ba_flat(workSlots[4]))));
+  if outDom == 1 then
+    cardRows := cat(cardRows, ui_row(cat("Predict at @S@x_0 = ", ba_fmt(workSlots[4]), "@S@ (u = ", ba_fmt(workSlots[53]), "):"), workSlots[54], "", predCot[5]));
+  else
+    cardRows := cat(cardRows, ui_row(cat("Predict at @S@x_0 = ", ba_fmt(workSlots[4]), "@S@ (u = ", ba_fmt(workSlots[53]), "):"), cat("y(x_0): ", ba_vcard(workSlots[54]), "    (", ba_deg(workSlots[54]), ")"), cat("@B@@L@@N@@M@6-Dec y = ", fmt_num(fltY), "  |  Coterm: ", ba_fmt(predCot[1]), "  |  Ref: ", ba_fmt(predCot[2])), predCot[5]));
+  end;
+  cardRows := cat(cardRows, ui_row(cat("Solve @S@f(x) = ", ba_fmt(workSlots[5]), "@S@:"), cat("Exact x: ", ba_fcard(x = workSlots[70])), cat("@B@@L@@N@@M@6-Dec x = ", fmt_num(fltX), "  |  Carrier θ = ", ba_fmt(workSlots[68]), " (", ba_deg(workSlots[68]), ")"), solCot[5]));
+
+  workSlots := 0; utilSlots := 0; noteSlots := 0;
+  purge(x); purge(y);
+  approx_mode := 0;
+  return ui_out(cardRows, suiteName, "1:MML", "2:GRID", "3:IDEN", "4:SOLV", "ba_fml");
+END;
+
+//=============================================================================
+//  3. Sole Master Entry Point (b1Build_Arc)
+//=============================================================================
+b1Build_Arc() :=
+BEGIN
+  local argValues, argCount, modeId, idxJ, subArgs, cardRows;
+
+  uiprof_mark();
+  approx_mode := 0; angle_radian := 1;
+  complex_mode := 0; complex_variables := 0;
+  purge(x); purge(y);
+
+  argValues := args;
+  argCount  := size(argValues);
+
+  // Zero-Arg Interactive Syntax & Mode Guide
+  if argCount < 2 then
+    cardRows := "";
+    cardRows := cat(cardRows, ui_row("#0. MML PRINCIPAL ARC MODELS", "", "", "TAP = COPY"));
+    cardRows := cat(cardRows, ui_row("1. Arcsine ('asin'):", "@F@b1Build_Arc('asin', 2, 1/3, {1, pi/2}, {5/2})", "@B@@L@@N@@M@Or 3-Pt: ('asin', {-2,1,4}, {-pi/2,pi/2,3*pi/2})", "y = A·sin⁻¹(u)+B"));
+    cardRows := cat(cardRows, ui_row("2. Arccosine ('acos'):", "@F@b1Build_Arc('acos', 2, 1/3, {1, 0}, {5/2})", "@B@@L@@N@@M@Or 3-Pt: ('acos', {-2,1,4}, {2*pi,pi,0})", "y = A·cos⁻¹(u)+B"));
+    cardRows := cat(cardRows, ui_row("3. Arctangent ('atan'):", "@F@b1Build_Arc('atan', 2, 1/2, {1, pi/4}, {3})", "@B@@L@@N@@M@Or 3-Pt: ('atan', {-1,1,3}, {-pi/4,pi/4,3*pi/4})", "y = A·tan⁻¹(u)+B"));
+
+    cardRows := cat(cardRows, ui_row("#1. RECIPROCAL ARC MODELS", "", "", "COT / SEC / CSC"));
+    cardRows := cat(cardRows, ui_row("4. Arccotangent ('acot'):", "@F@b1Build_Arc('acot', 2, 1/2, {1, 0}, {3})", "@B@@L@@N@@M@Or 3-Pt: ('acot', {-1,1,3}, {3*pi/2,pi,pi/2})", "y = A·cot⁻¹(u)+B"));
+    cardRows := cat(cardRows, ui_row("5. Arcsecant ('asec'):", "@F@b1Build_Arc('asec', 1, 1/2, {1, 0}, {5})", "@B@@L@@N@@M@Or 2 or 4-Pt: ('asec', {-1, 3}, {pi, 0})", "y = A·sec⁻¹(u)+B"));
+    cardRows := cat(cardRows, ui_row("6. Arccosecant ('acsc'):", "@F@b1Build_Arc('acsc', 1, 1/2, {1, 0}, {5})", "@B@@L@@N@@M@Or 2 or 4-Pt: ('acsc', {-1, 3}, {-pi/2, pi/2})", "y = A·csc⁻¹(u)+B"));
+
+    cardRows := cat(cardRows, ui_row("#2. PARAMETER ORDER", "", "", "FLEXIBLE ARGS"));
+    cardRows := cat(cardRows, ui_row("Grouped or Flat Args:", "@V@('tag', A, ω, {h, B}, {x_0, y_0})  or  ('tag', A, ω, h, B)", "@B@@L@@N@@M@Carrier u = ω(x - h)  |  Half-Width = |1/ω|", "Both Accepted"));
+
+    cardRows := cat(cardRows, ui_row("#3. QUICK TIPS", "", "", "TOUCH ACTIONS"));
+    cardRows := cat(cardRows, ui_row("Tap Pink Formula:", "@F@Copies exact CAS formula to input line or ba_fml", "", "Touch Copy"));
+    cardRows := cat(cardRows, ui_row("Tap Yellow Points:", "@Y@Auto-saves 5-pt grid or vertices into M1 - M9!", "", "Touch Points"));
+    return ui_out(cardRows, "INVERSE ARC MODELS HELP", "1:ARC1", "2:ARC2", "3:ARGS", "4:TIPS", "ba_fml");
+  end;
+
+  modeId := ba_tag(argValues[2]);
+  if modeId == -1 then
+    return uidiag(ui_row("#0. TEST", "", "", "OK"), "ARC MODELS SUITE", "1:MML;;2:GRID;;3:IDEN;;4:SOLV", "ba_fml");
+  end;
+
+  if modeId == 0 then
+    if type(argValues[2]) == DOM_LIST then
+      subArgs := {};
+      for idxJ from 2 to argCount do
+        subArgs := append(subArgs, argValues[idxJ]);
+      end;
+      return ba_core(1, subArgs);
+    end;
+    modeId := 1;
+  end;
+
+  subArgs := {};
+  for idxJ from 3 to argCount do
+    subArgs := append(subArgs, argValues[idxJ]);
+  end;
+  return ba_core(modeId, subArgs);
+END;
+
+// Native CAS 10-Command Benchmark Runner - Run ba_bench() in CAS View
+ba_bench() :=
+BEGIN
+  local sumS1, sumS2, sumS3, sumTot, dummyRes;
+
+  approx_mode := 0;
+  sumS1 := 0; sumS2 := 0; sumS3 := 0; sumTot := 0;
+  uibench_init(1);
+
+  dummyRes := b1Build_Arc();
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("01_Help_ZeroArg", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("asin", 2, 1/3, {1, pi/2}, {5/2});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("02_Asin_Shifted", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("acos", 2, 1/3, {1, 0}, {5/2});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("03_Acos_Shifted", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("atan", 2, 1/2, {1, pi/4}, {3});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("04_Atan_Shifted", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("acot", 2, 1/2, {1, 0}, {3});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("05_Acot_Model  ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("asec", 1, 1/2, {1, 0}, {5});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("06_Asec_Model  ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("acsc", 1, 1/2, {1, 0}, {5});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("07_Acsc_Model  ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("asin", {-2, 1, 4}, {-pi/2, pi/2, 3*pi/2});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("08_Asin_3Pts   ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("atan", {-1, 1, 3}, {-pi/4, pi/4, 3*pi/4});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("09_Atan_3Pts   ", 0, 0, 0, 0);
+
+  dummyRes := b1Build_Arc("asec", {-1, 3}, {pi, 0});
+  sumS1 := sumS1 + ui_last_s1; sumS2 := sumS2 + ui_last_s2; sumS3 := sumS3 + ui_last_s3;
+  sumTot := sumTot + uibench_rec("10_Asec_2Pts   ", 0, 0, 0, 0);
+
+  uibench_rec("SUMMARY", sumS1, sumS2, sumS3, sumTot);
+  return uibench_init(0);
+END;
+
+// Captures 10 full-height stitched PNG strips across all Inverse Arc modes
+ba_shots() :=
+BEGIN
+  local dummyRes, fileList;
+
+  approx_mode := 0;
+  uishot_clear();
+
+  uishot_set("01_ba_Help");
+  dummyRes := b1Build_Arc();
+
+  uishot_set("02_ba_Asin");
+  dummyRes := b1Build_Arc("asin", 2, 1/3, {1, pi/2}, {5/2});
+
+  uishot_set("03_ba_Acos");
+  dummyRes := b1Build_Arc("acos", 2, 1/3, {1, 0}, {5/2});
+
+  uishot_set("04_ba_Atan");
+  dummyRes := b1Build_Arc("atan", 2, 1/2, {1, pi/4}, {3});
+
+  uishot_set("05_ba_Acot");
+  dummyRes := b1Build_Arc("acot", 2, 1/2, {1, 0}, {3});
+
+  uishot_set("06_ba_Asec");
+  dummyRes := b1Build_Arc("asec", 1, 1/2, {1, 0}, {5});
+
+  uishot_set("07_ba_Acsc");
+  dummyRes := b1Build_Arc("acsc", 1, 1/2, {1, 0}, {5});
+
+  uishot_set("08_ba_AsinPts");
+  dummyRes := b1Build_Arc("asin", {-2, 1, 4}, {-pi/2, pi/2, 3*pi/2});
+
+  uishot_set("09_ba_AtanPts");
+  dummyRes := b1Build_Arc("atan", {-1, 1, 3}, {-pi/4, pi/4, 3*pi/4});
+
+  uishot_set("10_ba_AsecPts");
+  dummyRes := b1Build_Arc("asec", {-1, 3}, {pi, 0});
+
+  uiprof_off();
+  fileList := AFiles;
+  return fileList;
+END;
+
+#end
